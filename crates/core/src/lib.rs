@@ -7,4 +7,5 @@
 pub mod capture_date;
 pub mod inventory;
 pub mod media_kind;
+pub mod moves;
 pub mod relative_path;

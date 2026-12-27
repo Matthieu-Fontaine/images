@@ -29,6 +29,11 @@ impl CaptureDate {
         })
     }
 
+    /// Reads back the form given by [`as_str`](Self::as_str).
+    pub fn from_iso(text: &str) -> Option<Self> {
+        Self::from_exif(&text.replace('-', ":").replace('T', " "))
+    }
+
     /// ISO form, `YYYY-MM-DDTHH:MM:SS`: its alphabetical order is chronological.
     pub fn as_str(&self) -> &str {
         &self.0
@@ -61,6 +66,7 @@ mod tests {
         let date = CaptureDate::from_exif("2020:02:29 08:05:09").unwrap();
         assert_eq!(date.as_str(), "2020-02-29T08:05:09");
         assert!(CaptureDate::from_exif("2020:02:29 08:05:09\0").is_some());
+        assert_eq!(CaptureDate::from_iso(date.as_str()), Some(date));
     }
 
     #[test]

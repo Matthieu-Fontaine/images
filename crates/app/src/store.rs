@@ -1,19 +1,22 @@
 //! SQLite index: what the application remembers about the library.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use photo_core::capture_date::CaptureDate;
 use photo_core::inventory::FileStamp;
+use photo_core::moves::choose_origin;
 use photo_core::relative_path::RelativePath;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-use crate::media::AnalysedPhoto;
+use crate::media::PhotoDetails;
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     include_str!("store/migrations/0001_inventory.sql"),
     include_str!("store/migrations/0002_processing.sql"),
+    include_str!("store/migrations/0003_moves_and_issues.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -33,6 +36,22 @@ type Result<T> = std::result::Result<T, StoreError>;
 pub struct PendingPhoto {
     pub id: i64,
     pub path: RelativePath,
+}
+
+/// What became of a processed photo in the index.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Saved {
+    InPlace,
+    /// It was a missing photo: it has been moved or renamed.
+    Moved,
+}
+
+/// A file or folder the user should know about.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Problem {
+    /// Relative to the library root; empty for the root itself.
+    pub path: String,
+    pub reason: String,
 }
 
 pub struct Store {
@@ -65,13 +84,65 @@ impl Store {
         })?;
         rows.map(|row| {
             let (id, path) = row?;
-            let path = RelativePath::new(Path::new(&path)).ok_or(StoreError::InvalidPath(path))?;
-            Ok(PendingPhoto { id, path })
+            Ok(PendingPhoto {
+                id,
+                path: stored_path(path)?,
+            })
         })
         .collect()
     }
 
-    pub fn save_done(&self, id: i64, hash: &blake3::Hash, photo: &AnalysedPhoto) -> Result<()> {
+    /// Details of the missing photos, by content hash. A new photo with the same
+    /// content does not need to be decoded again.
+    pub fn missing_photo_details(&self, root: &str) -> Result<HashMap<String, PhotoDetails>> {
+        let mut statement = self.connection.prepare(
+            "SELECT hash, iif(taken_at_source = 'exif', taken_at, NULL), width, height, incomplete
+             FROM photo JOIN library ON library.id = library_id
+             WHERE root = ?1 AND missing = 1 AND status = 'done'",
+        )?;
+        let rows = statement.query_map([root], |row| {
+            let taken: Option<String> = row.get(1)?;
+            let details = PhotoDetails {
+                taken: taken.as_deref().and_then(CaptureDate::from_iso),
+                width: row.get(2)?,
+                height: row.get(3)?,
+                incomplete: row.get(4)?,
+            };
+            Ok((row.get(0)?, details))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Saves a processed photo. If it is a missing photo found at a new place,
+    /// that photo's row takes the new path, so that everything attached to it
+    /// follows, and the row created by the inventory disappears.
+    pub fn save_done(
+        &self,
+        photo: &PendingPhoto,
+        hash: &blake3::Hash,
+        details: &PhotoDetails,
+    ) -> Result<Saved> {
+        let hash = hash.to_hex();
+        // All or nothing: a move must never leave two rows, or none.
+        let transaction = self.connection.unchecked_transaction()?;
+        let origin = choose_origin(&photo.path, &self.missing_twins(photo.id, &hash)?);
+        if let Some(origin) = origin {
+            self.connection
+                .prepare_cached(
+                    "UPDATE photo SET (size, modified_ns, last_seen_scan, missing) =
+                         (SELECT size, modified_ns, last_seen_scan, 0 FROM photo WHERE id = ?2)
+                     WHERE id = ?1",
+                )?
+                .execute([origin, photo.id])?;
+            // Two rows cannot share a path, even for a moment.
+            self.connection
+                .prepare_cached("DELETE FROM photo WHERE id = ?1")?
+                .execute([photo.id])?;
+            self.connection
+                .prepare_cached("UPDATE photo SET path = ?2 WHERE id = ?1")?
+                .execute(params![origin, photo.path.as_str()])?;
+        }
+
         // Without a camera date, SQLite converts the file's date to local time.
         self.connection
             .prepare_cached(
@@ -86,17 +157,90 @@ impl Store {
                          '1970-01-01T00:00:00'),
                      taken_at_source = iif(?3 IS NULL, 'file', 'exif'),
                      width = ?4,
-                     height = ?5
+                     height = ?5,
+                     incomplete = ?6
                  WHERE id = ?1",
             )?
             .execute(params![
-                id,
-                hash.to_hex().as_str(),
-                photo.taken.as_ref().map(CaptureDate::as_str),
-                photo.width,
-                photo.height
+                origin.unwrap_or(photo.id),
+                hash.as_str(),
+                details.taken.as_ref().map(CaptureDate::as_str),
+                details.width,
+                details.height,
+                details.incomplete
             ])?;
+        transaction.commit()?;
+        Ok(match origin {
+            Some(_) => Saved::Moved,
+            None => Saved::InPlace,
+        })
+    }
+
+    /// Missing photos with this content, provided that photo `id` is new. A photo
+    /// already known at this path keeps its own identity when its content changes.
+    fn missing_twins(&self, id: i64, hash: &str) -> Result<Vec<(i64, RelativePath)>> {
+        // Never processed means neither dated nor in error.
+        let mut statement = self.connection.prepare_cached(
+            "SELECT twin.id, twin.path
+             FROM photo AS new JOIN photo AS twin ON twin.library_id = new.library_id
+             WHERE new.id = ?1 AND new.taken_at IS NULL AND new.error IS NULL
+               AND twin.hash = ?2 AND twin.missing = 1
+             ORDER BY twin.id",
+        )?;
+        let rows = statement.query_map(params![id, hash], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, path) = row?;
+            Ok((id, stored_path(path)?))
+        })
+        .collect()
+    }
+
+    /// Remembers that a photo could not be read during this scan.
+    pub fn save_issue(&self, root: &str, path: &str, reason: &str) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "INSERT INTO scan_issue (library_id, path, reason)
+                 SELECT id, ?2, ?3 FROM library WHERE root = ?1",
+            )?
+            .execute([root, path, reason])?;
         Ok(())
+    }
+
+    /// Everything the user should know about: photos that are damaged, and
+    /// what the latest scan could not list or read.
+    pub fn problems(&self, root: &str) -> Result<Vec<Problem>> {
+        let mut statement = self.connection.prepare(
+            "SELECT path, error FROM photo JOIN library ON library.id = library_id
+             WHERE root = ?1 AND status = 'failed' AND missing = 0
+             UNION ALL
+             SELECT path, 'image incomplète, la fin du fichier manque'
+             FROM photo JOIN library ON library.id = library_id
+             WHERE root = ?1 AND status = 'done' AND incomplete = 1 AND missing = 0
+             UNION ALL
+             SELECT path, reason FROM scan_issue JOIN library ON library.id = library_id
+             WHERE root = ?1
+             ORDER BY 1",
+        )?;
+        let rows = statement.query_map([root], |row| {
+            Ok(Problem {
+                path: row.get(0)?,
+                reason: row.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Photos once processed and no longer found anywhere.
+    pub fn missing_count(&self, root: &str) -> Result<usize> {
+        let count: i64 = self.connection.query_row(
+            "SELECT count(*) FROM photo JOIN library ON library.id = library_id
+             WHERE root = ?1 AND missing = 1 AND taken_at IS NOT NULL",
+            [root],
+            |row| row.get(0),
+        )?;
+        Ok(usize::try_from(count).unwrap_or(0))
     }
 
     pub fn save_failed(&self, id: i64, hash: &blake3::Hash, error: &str) -> Result<()> {
@@ -118,12 +262,18 @@ impl Store {
             [root],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
+        // The new inventory replaces what the previous scan reported.
+        transaction.execute("DELETE FROM scan_issue WHERE library_id = ?1", [library_id])?;
         Ok(InventoryWriter {
             transaction,
             library_id,
             scan_number,
         })
     }
+}
+
+fn stored_path(path: String) -> Result<RelativePath> {
+    RelativePath::new(Path::new(&path)).ok_or(StoreError::InvalidPath(path))
 }
 
 fn migrate(connection: &mut Connection) -> Result<()> {
@@ -215,6 +365,15 @@ impl InventoryWriter<'_> {
         Ok(())
     }
 
+    pub fn save_issue(&self, path: &str, reason: &str) -> Result<()> {
+        self.transaction
+            .prepare_cached(
+                "INSERT INTO scan_issue (library_id, path, reason) VALUES (?1, ?2, ?3)",
+            )?
+            .execute(params![self.library_id, path, reason])?;
+        Ok(())
+    }
+
     /// Marks as missing the photos this inventory did not meet, and returns how
     /// many were not already missing. No row is ever deleted.
     pub fn mark_missing(&self) -> Result<usize> {
@@ -251,6 +410,8 @@ impl InventoryWriter<'_> {
 /// What tests check about a photo.
 #[cfg(test)]
 pub struct StoredPhoto {
+    pub id: i64,
+    pub missing: bool,
     pub status: String,
     pub hash: Option<String>,
     pub taken_at: Option<String>,
@@ -259,10 +420,17 @@ pub struct StoredPhoto {
 
 #[cfg(test)]
 impl Store {
+    pub fn photo_count(&self) -> i64 {
+        self.connection
+            .query_row("SELECT count(*) FROM photo", [], |row| row.get(0))
+            .unwrap()
+    }
+
     pub fn photo(&self, path: &str) -> StoredPhoto {
         self.connection
             .query_row(
-                "SELECT status, hash, taken_at, taken_at_source FROM photo WHERE path = ?1",
+                "SELECT status, hash, taken_at, taken_at_source, id, missing
+                 FROM photo WHERE path = ?1",
                 [path],
                 |row| {
                     Ok(StoredPhoto {
@@ -270,6 +438,8 @@ impl Store {
                         hash: row.get(1)?,
                         taken_at: row.get(2)?,
                         taken_at_source: row.get(3)?,
+                        id: row.get(4)?,
+                        missing: row.get(5)?,
                     })
                 },
             )

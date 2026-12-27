@@ -1,12 +1,16 @@
 //! Turns the bytes of a photo into what the gallery needs. Never touches a file.
 
+mod jpeg;
+
 use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
 
 use exif::{In, Tag, Value};
 use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageReader, Rgb, RgbImage};
+use image::{
+    DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat, ImageReader, Rgb, RgbImage,
+};
 use photo_core::capture_date::CaptureDate;
 
 /// Longest side of a thumbnail. An ordinary 3:2 photo keeps 320 pixels on its
@@ -22,13 +26,21 @@ const MAX_DECODED_BYTES: u64 = 512 * 1024 * 1024;
 /// copying into every thumbnail.
 const MAX_ICC_PROFILE_BYTES: usize = 16 * 1024;
 
-#[derive(Debug)]
-pub struct AnalysedPhoto {
+/// What the index keeps about the content of a photo.
+#[derive(Debug, Clone)]
+pub struct PhotoDetails {
     /// `None` if the camera did not record a usable date.
     pub taken: Option<CaptureDate>,
     /// Size once upright, which is not always the stored size.
     pub width: u32,
     pub height: u32,
+    /// The end of the file is missing: only part of the photo is visible.
+    pub incomplete: bool,
+}
+
+#[derive(Debug)]
+pub struct AnalysedPhoto {
+    pub details: PhotoDetails,
     /// JPEG file content.
     pub thumbnail: Vec<u8>,
 }
@@ -63,10 +75,12 @@ pub fn analyse(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
 
 fn decode(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
     // The format comes from the content: extensions are sometimes wrong.
-    let mut decoder = ImageReader::new(Cursor::new(content))
+    let reader = ImageReader::new(Cursor::new(content))
         .with_guessed_format()
-        .map_err(ImageError::IoError)?
-        .into_decoder()?;
+        .map_err(ImageError::IoError)?;
+    // The PNG decoder already refuses files that are cut short.
+    let incomplete = reader.format() == Some(ImageFormat::Jpeg) && !jpeg::is_complete(content);
+    let mut decoder = reader.into_decoder()?;
     if decoder.total_bytes() > MAX_DECODED_BYTES {
         return Err(MediaError::TooLarge);
     }
@@ -95,9 +109,12 @@ fn decode(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
         (stored_width, stored_height)
     };
     Ok(AnalysedPhoto {
-        taken,
-        width,
-        height,
+        details: PhotoDetails {
+            taken,
+            width,
+            height,
+            incomplete,
+        },
         thumbnail: encode_jpeg(&flatten(small), icc_profile)?,
     })
 }
@@ -186,17 +203,17 @@ mod tests {
         let photo = analyse(&content).unwrap();
 
         assert_eq!(
-            photo.taken.as_ref().unwrap().as_str(),
+            photo.details.taken.as_ref().unwrap().as_str(),
             "2019-07-14T10:30:00"
         );
-        assert_eq!((photo.width, photo.height), (1200, 800));
+        assert_eq!((photo.details.width, photo.details.height), (1200, 800));
         assert_eq!(thumbnail(&photo).dimensions(), (480, 320));
     }
 
     #[test]
     fn small_photo_without_date_is_not_enlarged() {
         let photo = analyse(&TestPhoto::new(60, 40).jpeg()).unwrap();
-        assert_eq!(photo.taken, None);
+        assert_eq!(photo.details.taken, None);
         assert_eq!(thumbnail(&photo).dimensions(), (60, 40));
     }
 
@@ -206,7 +223,7 @@ mod tests {
         // turn clockwise, which brings the left side to the top.
         let content = TestPhoto::new(80, 40).orientation(6).jpeg();
         let photo = analyse(&content).unwrap();
-        assert_eq!((photo.width, photo.height), (40, 80));
+        assert_eq!((photo.details.width, photo.details.height), (40, 80));
 
         let thumbnail = thumbnail(&photo);
         assert_eq!(thumbnail.dimensions(), (40, 80));
@@ -237,6 +254,19 @@ mod tests {
     fn transparent_png_is_shown_over_white() {
         let photo = analyse(&png(10, 10, [0, 0, 0, 0])).unwrap();
         assert!(thumbnail(&photo).get_pixel(5, 5)[0] > 250);
+    }
+
+    #[test]
+    fn photo_cut_short_is_shown_but_reported() {
+        let mut content = TestPhoto::new(600, 400).jpeg();
+        assert!(!analyse(&content).unwrap().details.incomplete);
+
+        content.truncate(content.len() / 2);
+        assert!(analyse(&content).unwrap().details.incomplete);
+
+        let mut png = png(50, 50, [10, 20, 30, 255]);
+        png.truncate(png.len() / 2);
+        assert!(analyse(&png).is_err());
     }
 
     #[test]

@@ -29,6 +29,15 @@ impl RelativePath {
         self.0.split('/')
     }
 
+    pub fn file_name(&self) -> &str {
+        self.0.rsplit_once('/').map_or(&self.0, |(_, name)| name)
+    }
+
+    /// Path of the folder, empty for a file at the root of the library.
+    pub fn folder(&self) -> &str {
+        self.0.rsplit_once('/').map_or("", |(folder, _)| folder)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -49,6 +58,14 @@ mod tests {
         let native: std::path::PathBuf = ["Été 2020", "plage", "a.jpg"].iter().collect();
         let path = RelativePath::new(&native).unwrap();
         assert_eq!(path.as_str(), "Été 2020/plage/a.jpg");
+    }
+
+    #[test]
+    fn separates_folder_and_name() {
+        let nested = RelativePath::new(Path::new("a/b/c.jpg")).unwrap();
+        assert_eq!((nested.folder(), nested.file_name()), ("a/b", "c.jpg"));
+        let at_root = RelativePath::new(Path::new("c.jpg")).unwrap();
+        assert_eq!((at_root.folder(), at_root.file_name()), ("", "c.jpg"));
     }
 
     #[test]

@@ -31,11 +31,15 @@ impl ThumbnailCache {
         self.folder.join(&name[..2]).join(format!("{name}.jpg"))
     }
 
+    pub fn contains(&self, hash: &blake3::Hash) -> bool {
+        self.path(hash).is_file()
+    }
+
     pub fn save(&self, hash: &blake3::Hash, content: &[u8]) -> io::Result<()> {
-        let path = self.path(hash);
-        if path.exists() {
+        if self.contains(hash) {
             return Ok(());
         }
+        let path = self.path(hash);
         let number = self.next_temporary.fetch_add(1, Ordering::Relaxed);
         let temporary = path.with_extension(format!("{number}.tmp"));
         if let Some(parent) = path.parent() {

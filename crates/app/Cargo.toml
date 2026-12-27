@@ -11,7 +11,7 @@ photo-core = { path = "../core" }
 # Web server.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 # Async runtime required by axum.
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal"] }
 # Ships the web interface inside the executable.
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 # Walks folders. Version 3 is a very recent rewrite; 2 has years of use behind it.

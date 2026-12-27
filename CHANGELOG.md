@@ -5,6 +5,9 @@
 ### Ajouté
 - Squelette du projet : logique métier et application en Rust, interface en Svelte.
 - Serveur local, accessible uniquement depuis cette machine, qui affiche une page d'accueil vide.
+- Arrêt propre du scan avec Ctrl+C, et reprise là où il s'était arrêté.
+- Reconnaissance des photos déplacées ou renommées dans l'explorateur.
+- Liste des fichiers illisibles, inaccessibles ou incomplets.
 - Lecture de chaque photo JPEG ou PNG, une seule fois : empreinte du contenu, date de prise de vue et miniature.
 - Inventaire d'un dossier (`photo-app scan <dossier>`) : photos nouvelles, modifiées, inchangées ou disparues.
 - Index SQLite conservé si le disque est absent ou l'inventaire interrompu.

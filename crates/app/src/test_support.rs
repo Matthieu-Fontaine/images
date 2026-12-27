@@ -121,6 +121,15 @@ impl TestFolder {
         fs::rename(self.path().join(from), self.path().join(to)).unwrap();
     }
 
+    pub fn copy(&self, from: &str, to: &str) {
+        let content = fs::read(self.path().join(from)).unwrap();
+        self.write(to, &content);
+    }
+
+    pub fn remove_folder(&self, relative: &str) {
+        fs::remove_dir_all(self.path().join(relative)).unwrap();
+    }
+
     pub fn set_modified(&self, relative: &str, seconds_since_1970: u64) {
         let file = fs::File::options()
             .write(true)

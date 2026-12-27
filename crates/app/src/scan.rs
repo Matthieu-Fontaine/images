@@ -4,10 +4,11 @@ mod processing;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use photo_core::inventory::{Change, compare};
 
-use crate::originals::{self, Found, Issue};
+use crate::originals::{self, Found};
 use crate::store::{Store, StoreError};
 
 pub use processing::process_pending;
@@ -25,6 +26,8 @@ pub enum ScanError {
          l'index reste inchangé"
     )]
     LooksEmpty,
+    #[error("scan interrompu pendant l'inventaire, l'index reste inchangé")]
+    Interrupted,
     #[error("impossible d'enregistrer une miniature ({0})")]
     Thumbnail(io::Error),
     #[error(transparent)]
@@ -37,7 +40,6 @@ pub enum ScanError {
 #[derive(Debug)]
 pub struct Location {
     root: PathBuf,
-    /// How the index identifies the library.
     root_name: String,
     data_dir: PathBuf,
 }
@@ -66,6 +68,11 @@ impl Location {
         Ok(location)
     }
 
+    /// How the index identifies the library.
+    pub fn root_name(&self) -> &str {
+        &self.root_name
+    }
+
     /// Checks that the library is still reachable.
     fn check(&self) -> Result<(), ScanError> {
         originals::check_root(&self.root).map_err(|source| ScanError::RootUnavailable {
@@ -85,21 +92,26 @@ pub struct InventorySummary {
     /// Photos waiting to be processed, including those of previous inventories.
     pub pending: usize,
     pub videos: usize,
-    pub issues: Vec<Issue>,
+    /// Files and folders that could not be listed; details are in the index.
+    pub issues: usize,
 }
 
 /// Compares the library with the index and records the differences.
 ///
-/// All or nothing: on error, the index stays as it was.
+/// All or nothing: on error, or once `stop` is set, the index stays as it was.
 pub fn take_inventory(
     store: &mut Store,
     location: &Location,
+    stop: &AtomicBool,
 ) -> Result<InventorySummary, ScanError> {
     let writer = store.begin_inventory(&location.root_name)?;
     let had_photos = writer.has_present_photos()?;
     let mut summary = InventorySummary::default();
 
     for found in originals::walk(&location.root, &location.data_dir) {
+        if stop.load(Ordering::Relaxed) {
+            return Err(ScanError::Interrupted);
+        }
         match found {
             Found::Photo { path, stamp } => match compare(writer.known_stamp(&path)?, stamp) {
                 Change::New => {
@@ -118,7 +130,8 @@ pub fn take_inventory(
             Found::Video => summary.videos += 1,
             Found::Issue(issue) => {
                 writer.keep_unverified(&issue.path)?;
-                summary.issues.push(issue);
+                writer.save_issue(&issue.path, &issue.reason.to_string())?;
+                summary.issues += 1;
             }
         }
     }
@@ -138,6 +151,7 @@ pub fn take_inventory(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::store::Problem;
     use crate::test_support::TestFolder;
 
     /// A temporary library and, elsewhere, a temporary data folder.
@@ -171,9 +185,13 @@ pub(crate) mod tests {
             Location::new(&self.root, self.data.path()).unwrap()
         }
 
+        pub fn problems(&self) -> Vec<Problem> {
+            self.store.problems(self.location().root_name()).unwrap()
+        }
+
         pub fn inventory(&mut self) -> Result<InventorySummary, ScanError> {
             let location = Location::new(&self.root, self.data.path())?;
-            take_inventory(&mut self.store, &location)
+            take_inventory(&mut self.store, &location, &AtomicBool::new(false))
         }
     }
 
@@ -184,7 +202,7 @@ pub(crate) mod tests {
 
         assert_eq!((summary.new, summary.videos), (2, 1));
         assert_eq!(summary.pending, 2);
-        assert!(summary.issues.is_empty());
+        assert!(fixture.problems().is_empty());
     }
 
     #[test]
@@ -244,6 +262,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn interrupted_inventory_keeps_the_previous_index() {
+        let mut fixture = Fixture::new(&["a.jpg"]);
+        fixture.inventory().unwrap();
+        fixture.library.write("b.jpg", b"content");
+
+        let location = fixture.location();
+        let stopped = take_inventory(&mut fixture.store, &location, &AtomicBool::new(true));
+        assert!(matches!(stopped, Err(ScanError::Interrupted)));
+
+        let summary = fixture.inventory().unwrap();
+        assert_eq!((summary.new, summary.unchanged), (1, 1));
+    }
+
+    #[test]
     fn data_and_system_folders_are_skipped() {
         let library = TestFolder::new();
         library.write("a.jpg", b"content");
@@ -252,8 +284,9 @@ pub(crate) mod tests {
         let data_dir = library.path().join("app").join("data");
         let mut store = Store::open(&data_dir).unwrap();
 
+        let stop = AtomicBool::new(false);
         let location = Location::new(library.path(), &data_dir).unwrap();
-        assert_eq!(take_inventory(&mut store, &location).unwrap().new, 1);
+        assert_eq!(take_inventory(&mut store, &location, &stop).unwrap().new, 1);
 
         let refused = Location::new(&data_dir, &data_dir);
         assert!(matches!(refused, Err(ScanError::RootInsideData)));
@@ -290,8 +323,12 @@ pub(crate) mod tests {
         fixture.library.set_mode("locked", 0o755);
 
         let summary = summary.unwrap();
-        assert_eq!(summary.issues.len(), 1);
-        assert_eq!(summary.issues[0].path, "locked");
+        assert_eq!(summary.issues, 1);
+        assert_eq!(fixture.problems()[0].path, "locked");
         assert_eq!(summary.newly_missing, 0);
+
+        // Readable again: no longer a problem.
+        fixture.inventory().unwrap();
+        assert!(fixture.problems().is_empty());
     }
 }

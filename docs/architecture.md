@@ -11,7 +11,7 @@ crates/app/    photo-app: everything that touches the outside world
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
-  scan         inventory and processing; cancellation (planned)
+  scan         inventory and processing
   web          HTTP server and embedded interface
 web/           Svelte + TypeScript interface
 .local/        index, thumbnails, temporary files; ignored by Git
@@ -32,15 +32,16 @@ web/           Svelte + TypeScript interface
 1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending. No file is opened. The whole inventory is one transaction: an interruption leaves the previous index intact.
 2. **Processing**: up to four threads each read a pending file once, compute its BLAKE3 hash, date and thumbnail. A single thread writes the results to the index, one by one.
    - A photo that cannot be decoded is marked `failed` and not retried until it changes. HEIC is in that case until step 7, which must set those rows back to `pending`.
-   - A photo that cannot be read (locked, changed meanwhile) stays `pending`. If the library itself has become unreachable, the scan stops.
+   - A photo that cannot be read (locked, changed meanwhile) stays `pending` and is listed in `scan_issue`, which each inventory empties. If the library itself has become unreachable, the scan stops.
 
-3. **Moves** *(planned)*: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move.
+   - A JPEG file whose end is missing is processed, since its beginning is visible, but listed as incomplete. The decoder alone would hide it. Damage in the middle of a file is not detected.
+3. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
 
 The date is the EXIF capture date, kept as the camera's local time. Without one, the file's modification date is used and marked as such.
 
 Deleting only the thumbnails is not repaired by a scan yet, since the index still says the photos are done; deleting all of `.local/data` is.
 
-A scan starts when the application opens, and on request *(planned)*. After an interruption the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
+A scan starts when the application opens, and on request *(planned)*. A requested stop (Ctrl+C) lets the photos being read finish. After an interruption, even a crash, the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
 
 ## Decisions
 
@@ -70,7 +71,7 @@ The server listens on `127.0.0.1` only. Its content security policy forbids the 
 - [x] 1. Repository, skeleton, documentation
 - [x] 2. Inventory and SQLite index
 - [x] 3. Hash, date and thumbnails (JPEG, PNG)
-- [ ] 4. Interruption, resume, unreadable files, detection of moved photos
+- [x] 4. Interruption, resume, unreadable files, detection of moved photos
 - [ ] 5. Web API, progress, scan at startup
 - [ ] 6a. Interface: folder choice, progress, timeline, error list
 - [ ] 6b. Interface: folders
