@@ -34,6 +34,9 @@ pub fn router(state: AppState) -> Router {
         .route("/library-folders", get(moves::library_folders))
         .route("/moves", post(moves::move_photos))
         .route("/moves/check", post(moves::check))
+        .route("/history", get(moves::history))
+        .route("/history/{id}", get(moves::operation))
+        .route("/history/{id}/undo", post(moves::undo))
         .route("/thumbnails/{hash}", get(thumbnail))
         .route("/originals/{hash}", get(original))
         .fallback(async || ApiError::new(StatusCode::NOT_FOUND, "Adresse inconnue."))
@@ -65,6 +68,13 @@ impl ApiError {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("Dossier inaccessible ({error})."),
+        )
+    }
+
+    fn unreadable_history(error: crate::arrange::JournalError) -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Historique illisible : {error}."),
         )
     }
 

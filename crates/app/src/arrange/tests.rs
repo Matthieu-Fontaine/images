@@ -44,7 +44,7 @@ impl Library {
     }
 
     fn move_as(&self, relocation: Relocation) -> Result<(), MoveError> {
-        let mut results = move_photos(&self.root, &[relocation]).unwrap();
+        let mut results = move_photos(&self.root, &[relocation]).unwrap().results;
         assert_eq!(results.len(), 1);
         results.remove(0)
     }
@@ -128,7 +128,7 @@ fn a_refusal_does_not_stop_the_other_photos() {
         // Two photos cannot take the same place in one operation either.
         library.relocation("b.jpg", "x/c.jpg"),
     ];
-    let results = move_photos(&library.root, &relocations).unwrap();
+    let results = move_photos(&library.root, &relocations).unwrap().results;
     let moved: Vec<_> = results.iter().map(Result::is_ok).collect();
     assert_eq!(moved, [true, false, true, false]);
     assert_eq!(library.states(), ["moved", "refused", "moved", "refused"]);
@@ -225,7 +225,7 @@ fn stopping_anywhere_loses_nothing_and_the_journal_agrees() {
             NAMES.map(|name| library.relocation(name, &format!("new/{}", path(name).file_name())));
         {
             let mut journal = Journal::open(&library.root).unwrap();
-            let ids = journal.plan(&relocations).unwrap();
+            let ids = journal.plan(&relocations).unwrap().ids;
             for step in 0..steps_done {
                 let (index, is_result) = (step / 2, step % 2 == 1);
                 if is_result {
@@ -345,7 +345,9 @@ fn a_second_instance_is_refused_and_moves_nothing() {
 fn a_library_without_moves_stays_untouched() {
     let library = Library::new(&["a.jpg"]);
     assert_eq!(recover(&library.root).unwrap(), Recovery::default());
-    assert!(move_photos(&library.root, &[]).unwrap().is_empty());
+    let report = move_photos(&library.root, &[]).unwrap();
+    assert!(report.results.is_empty() && report.operation.is_none());
+    assert!(History::open(&library.root).unwrap().is_none());
     assert!(!library.has(JOURNAL_FOLDER));
 }
 
@@ -412,11 +414,181 @@ fn the_next_scan_recognises_the_moved_photo_and_ignores_the_journal() {
         destination: path("Été/a.jpg"),
         stamp: FileStamp::new(metadata.len(), metadata.modified().unwrap()),
     };
-    move_photos(&root, &[relocation]).unwrap()[0]
+    move_photos(&root, &[relocation]).unwrap().results[0]
         .as_ref()
         .unwrap();
 
     let summary = fixture.scan();
     assert_eq!((summary.processing.moved, summary.inventory.issues), (1, 0));
     assert_eq!(fixture.store.photo("Été/a.jpg").id, id);
+}
+
+impl Library {
+    /// Goes back on an operation, with the photos as they are now on the disk.
+    fn undo(&self, operation: i64) -> Vec<Result<(), MoveError>> {
+        let moves: Vec<_> = self
+            .undoable(operation)
+            .into_iter()
+            .map(|photo| {
+                let back = self.relocation(photo.current.as_str(), photo.original.as_str());
+                (photo.relocation, back)
+            })
+            .collect();
+        undo(&self.root, operation, &moves).unwrap().results
+    }
+
+    fn history(&self) -> History {
+        History::open(&self.root).unwrap().unwrap()
+    }
+
+    fn undoable(&self, operation: i64) -> Vec<Undoable> {
+        self.history().undoable(operation).unwrap()
+    }
+}
+
+#[test]
+fn undoing_brings_everything_back() {
+    let library = Library::new(&["Été/a.jpg", "Été/b.jpg", "c.jpg"]);
+    let before = library.files();
+    let relocations = [
+        library.relocation("Été/a.jpg", "x/a.jpg"),
+        // Renamed because of a name already taken.
+        library.relocation("Été/b.jpg", "x/b (2).jpg"),
+    ];
+    let operation = move_photos(&library.root, &relocations).unwrap().operation;
+    let operation = operation.unwrap();
+    // The user removed the folder once it was empty.
+    library.folder.remove_folder("Été");
+
+    assert!(library.undo(operation).iter().all(Result::is_ok));
+    assert_eq!(library.files(), before);
+
+    let operations = library.history().operations(None).unwrap();
+    assert_eq!(operations.len(), 2);
+    let (back, forth) = (&operations[0], &operations[1]);
+    assert_eq!((forth.moved, forth.undone, forth.undoes), (2, 2, None));
+    assert_eq!((back.moved, back.undoes), (2, Some(operation)));
+    assert_eq!(forth.source.as_deref(), Some("Été"));
+    assert_eq!(back.destination.as_deref(), Some("Été"));
+    // Neither twice, nor an undo itself.
+    assert!(library.undoable(operation).is_empty());
+    assert!(library.undoable(back.id).is_empty());
+}
+
+#[test]
+fn undoing_replaces_nothing_and_can_be_finished_later() {
+    let library = Library::new(&["a.jpg", "b.jpg"]);
+    let relocations = ["a.jpg", "b.jpg"].map(|name| library.relocation(name, &format!("x/{name}")));
+    let operation = move_photos(&library.root, &relocations).unwrap().operation;
+    let operation = operation.unwrap();
+    library.folder.write("a.jpg", b"another photo");
+
+    // Latest first: b, then a.
+    let results = library.undo(operation);
+    assert!(results[0].is_ok());
+    assert!(matches!(results[1], Err(MoveError::NameTaken)));
+    assert_eq!(library.content("a.jpg"), b"another photo");
+    assert_eq!(library.content("x/a.jpg"), b"a.jpg");
+    let entries = library.history().entries(operation).unwrap();
+    let undone: Vec<_> = entries.iter().map(|entry| entry.undone).collect();
+    assert_eq!(undone, [false, true]);
+
+    library.folder.rename("a.jpg", "other.jpg");
+    assert!(library.undo(operation).iter().all(Result::is_ok));
+    assert_eq!(library.content("a.jpg"), b"a.jpg");
+}
+
+#[test]
+fn a_photo_moved_twice_comes_back_one_step_at_a_time() {
+    let library = Library::new(&["a.jpg", "other/a.jpg"]);
+    let go = |from: &str, to: &str| {
+        let report = move_photos(&library.root, &[library.relocation(from, to)]).unwrap();
+        assert!(report.results[0].is_ok());
+        report.operation.unwrap()
+    };
+    let first = go("a.jpg", "x/a.jpg");
+    let second = go("x/a.jpg", "y/a.jpg");
+    // Another photo now has the name the first one had: not to be mixed up.
+    let third = go("other/a.jpg", "x/a.jpg");
+    assert!(library.undoable(first)[0].moved_again);
+    assert!(!library.undoable(second)[0].moved_again);
+
+    for operation in [third, second] {
+        assert!(library.undo(operation).iter().all(Result::is_ok));
+    }
+    assert!(!library.undoable(first)[0].moved_again);
+    assert!(library.undo(first).iter().all(Result::is_ok));
+    assert_eq!(library.content("a.jpg"), b"a.jpg");
+    assert_eq!(library.content("other/a.jpg"), b"other/a.jpg");
+}
+
+#[test]
+fn an_interrupted_undo_is_understood() {
+    let library = Library::new(&["a.jpg", "b.jpg"]);
+    let relocations = ["a.jpg", "b.jpg"].map(|name| library.relocation(name, &format!("x/{name}")));
+    let operation = move_photos(&library.root, &relocations).unwrap().operation;
+    let operation = operation.unwrap();
+    let moves: Vec<_> = library
+        .undoable(operation)
+        .iter()
+        .map(|photo| {
+            let back = library.relocation(photo.current.as_str(), photo.original.as_str());
+            (photo.relocation, back)
+        })
+        .collect();
+    // Stopped after moving the first photo, before writing the result.
+    Journal::open(&library.root)
+        .unwrap()
+        .plan_undo(operation, &moves)
+        .unwrap();
+    files::relocate(&library.root, &moves[0].1).unwrap();
+
+    let recovery = recover(&library.root).unwrap();
+    assert_eq!((recovery.moved, recovery.not_moved), (1, 1));
+    // Only the other photo is left to bring back.
+    let left = library.undoable(operation);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].original, path("a.jpg"));
+    assert!(library.undo(operation).iter().all(Result::is_ok));
+    assert!(library.has("a.jpg") && library.has("b.jpg"));
+}
+
+#[test]
+fn a_journal_from_before_undo_is_kept_and_updated() {
+    let library = Library::new(&["x/a.jpg"]);
+    let stamp = library.relocation("x/a.jpg", "unused.jpg").stamp;
+    std::fs::create_dir(library.root.join(JOURNAL_FOLDER)).unwrap();
+    let old = rusqlite::Connection::open(journal::path(&library.root)).unwrap();
+    old.execute_batch(include_str!("journal/0001_moves.sql"))
+        .unwrap();
+    old.execute_batch(&format!(
+        "INSERT INTO operation VALUES (1, '2026-12-27T22:43:00Z');
+         INSERT INTO relocation VALUES
+             (1, 1, 'a.jpg', 'x/a.jpg', {}, {}, 'moved', NULL, '2026-12-27T22:43:01Z');
+         PRAGMA user_version = 1;",
+        stamp.size, stamp.modified_ns
+    ))
+    .unwrap();
+    drop(old);
+
+    let operations = library.history().operations(None).unwrap();
+    assert_eq!((operations[0].moved, operations[0].undone), (1, 0));
+    assert_eq!(operations[0].started_at, "2026-12-27T22:43:00Z");
+    assert!(library.undo(1).iter().all(Result::is_ok));
+    assert_eq!(library.content("a.jpg"), b"x/a.jpg");
+}
+
+#[test]
+fn the_history_comes_in_pages_and_can_be_read_twice_at_once() {
+    let library = Library::new(&["0/a.jpg"]);
+    for index in 0..25 {
+        let (from, to) = (format!("{index}/a.jpg"), format!("{}/a.jpg", index + 1));
+        library.move_one(&from, &to).unwrap();
+    }
+    let (first, second) = (library.history(), library.history());
+    let latest = first.operations(None).unwrap();
+    let rest = second.operations(Some(latest[19].id)).unwrap();
+    assert_eq!((latest.len(), rest.len()), (20, 5));
+    assert_eq!(latest[0].destination.as_deref(), Some("25"));
+    assert_eq!(rest[4].source.as_deref(), Some("0"));
 }

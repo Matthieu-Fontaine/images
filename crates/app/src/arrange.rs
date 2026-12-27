@@ -6,6 +6,7 @@
 
 mod destination;
 mod files;
+mod history;
 mod journal;
 
 use std::io;
@@ -16,10 +17,12 @@ use photo_core::recovery::{Conclusion, conclude};
 use photo_core::relative_path::RelativePath;
 
 use crate::originals;
-use journal::{Journal, JournalError, Settlement};
+use journal::{Journal, Plan, Settlement};
 
 pub use destination::{Folder, Forecast, find_folder, forecast, subfolders};
 pub use files::MoveError;
+pub use history::{Entry, History, Operation, Undoable};
+pub use journal::JournalError;
 
 /// A photo, and where the user wants it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,23 +54,59 @@ pub struct Recovery {
     pub unverified: usize,
 }
 
+/// What an operation did.
+#[derive(Debug, Default)]
+pub struct Report {
+    /// In the journal. `None` if there was nothing to do.
+    pub operation: Option<i64>,
+    /// One for each photo, in the order of the request.
+    pub results: Vec<Result<(), MoveError>>,
+}
+
 /// Moves each photo, or says why it stayed. One refusal does not stop the others.
-pub fn move_photos(
+pub fn move_photos(root: &Path, relocations: &[Relocation]) -> Result<Report, ArrangeError> {
+    run(root, relocations.iter().collect(), |journal| {
+        journal.plan(relocations)
+    })
+}
+
+/// Brings photos back, exactly as if the user moved them the other way: nothing
+/// is overwritten, and it is written in the journal. Each move comes with the
+/// one it reverses, see [`History::undoable`].
+pub fn undo(
     root: &Path,
-    relocations: &[Relocation],
-) -> Result<Vec<Result<(), MoveError>>, ArrangeError> {
+    operation: i64,
+    moves: &[(i64, Relocation)],
+) -> Result<Report, ArrangeError> {
+    let relocations = moves.iter().map(|(_, relocation)| relocation).collect();
+    run(root, relocations, |journal| {
+        journal.plan_undo(operation, moves)
+    })
+}
+
+fn run(
+    root: &Path,
+    relocations: Vec<&Relocation>,
+    write_plan: impl FnOnce(&mut Journal) -> Result<Plan, JournalError>,
+) -> Result<Report, ArrangeError> {
     originals::check_root(root).map_err(ArrangeError::Unreachable)?;
     if relocations.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Report::default());
     }
     let mut journal = Journal::open(root)?;
     settle_interrupted(root, &journal)?;
 
-    let ids = journal.plan(relocations)?;
-    ids.into_iter()
+    let plan = write_plan(&mut journal)?;
+    let results = plan
+        .ids
+        .into_iter()
         .zip(relocations)
         .map(|(id, relocation)| carry_out(root, &journal, id, relocation))
-        .collect()
+        .collect::<Result<_, _>>()?;
+    Ok(Report {
+        operation: Some(plan.operation),
+        results,
+    })
 }
 
 fn carry_out(

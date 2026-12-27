@@ -1,16 +1,19 @@
-//! Requests that move photos, or prepare it.
+//! Requests that move photos, prepare it, or go back on it.
 
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use axum::Json;
-use axum::extract::{Query, State};
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::StatusCode;
 use photo_core::relative_path::RelativePath;
 use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, blocking};
-use crate::arrange::{self, ArrangeError, Folder, Forecast, MoveError, Relocation};
+use crate::arrange::{
+    self, ArrangeError, Entry, Folder, Forecast, History, MoveError, Operation, Relocation, Report,
+    Undoable,
+};
 use crate::scan::{Location, ScanError};
 use crate::store::PhotoPlace;
 use crate::web::AppState;
@@ -224,6 +227,8 @@ struct PhotoToMove {
 #[derive(Serialize)]
 pub struct MoveResult {
     folder: String,
+    /// In the history. `None` if no photo could be tried.
+    operation: Option<i64>,
     moved: Vec<i64>,
     refused: Vec<Refusal>,
 }
@@ -264,28 +269,20 @@ pub async fn move_photos(
             }
         }
 
-        let result = carry_out(&state, &location, &ids, &relocations);
+        let done = arrange::move_photos(location.root(), &relocations)
+            .map_err(ApiError::from)
+            .and_then(|report| save(&state, &location, &ids, &relocations, report));
         // Some photos may have moved without the index knowing: a scan finds
         // them, which needs the library.
-        let results = result.inspect_err(|_| {
+        let done = done.inspect_err(|_| {
             drop(reservation);
             state.scanner.start(PathBuf::from(location.root_name()));
         })?;
-
-        let mut moved = Vec::new();
-        for ((id, relocation), result) in ids.into_iter().zip(relocations).zip(results) {
-            match result {
-                Ok(()) => moved.push(id),
-                Err(error) => refused.push(Refusal {
-                    id,
-                    path: Some(relocation.source.to_string()),
-                    reason: error.to_string(),
-                }),
-            }
-        }
+        refused.extend(done.refused);
         Ok(Json(MoveResult {
             folder: folder.path.to_string(),
-            moved,
+            operation: done.operation,
+            moved: done.moved,
             refused,
         }))
     })
@@ -315,26 +312,180 @@ fn plan(
     })
 }
 
-fn carry_out(
+struct Done {
+    operation: Option<i64>,
+    moved: Vec<i64>,
+    refused: Vec<Refusal>,
+}
+
+/// Gives the index the new places of the photos that moved.
+fn save(
     state: &AppState,
     location: &Location,
     ids: &[i64],
     relocations: &[Relocation],
-) -> Result<Vec<Result<(), MoveError>>, ApiError> {
-    let results = arrange::move_photos(location.root(), relocations)?;
-    let moved: Vec<_> = ids
-        .iter()
-        .zip(relocations)
-        .zip(&results)
-        .filter(|(_, result)| result.is_ok())
-        .map(|((id, relocation), _)| (*id, relocation.destination.clone()))
-        .collect();
+    report: Report,
+) -> Result<Done, ApiError> {
+    let mut moved = Vec::new();
+    let mut refused = Vec::new();
+    for ((id, relocation), result) in ids.iter().zip(relocations).zip(report.results) {
+        match result {
+            Ok(()) => moved.push((*id, relocation.destination.clone())),
+            Err(error) => refused.push(Refusal {
+                id: *id,
+                path: Some(relocation.source.to_string()),
+                reason: error.to_string(),
+            }),
+        }
+    }
     state
         .store
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .save_moved(location.root_name(), &moved)?;
-    Ok(results)
+    Ok(Done {
+        operation: report.operation,
+        moved: moved.into_iter().map(|(id, _)| id).collect(),
+        refused,
+    })
+}
+
+#[derive(Deserialize)]
+pub struct HistoryQuery {
+    /// Last operation of the previous page.
+    before: Option<i64>,
+}
+
+/// What was moved, latest first.
+pub async fn history(
+    State(state): State<AppState>,
+    Query(query): Query<HistoryQuery>,
+) -> ApiResult<Vec<Operation>> {
+    read_history(state, move |history| history.operations(query.before)).await
+}
+
+/// The photos of one operation.
+pub async fn operation(
+    State(state): State<AppState>,
+    UrlPath(id): UrlPath<i64>,
+) -> ApiResult<Vec<Entry>> {
+    read_history(state, move |history| history.entries(id)).await
+}
+
+async fn read_history<T: Default + Send + 'static>(
+    state: AppState,
+    read: impl FnOnce(&History) -> Result<T, arrange::JournalError> + Send + 'static,
+) -> ApiResult<T> {
+    blocking(move || {
+        let location = location(&state)?;
+        let read = History::open(location.root()).and_then(|history| match history {
+            Some(history) => read(&history),
+            None => Ok(T::default()),
+        });
+        read.map(Json).map_err(ApiError::unreadable_history)
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct UndoResult {
+    moved: Vec<i64>,
+    refused: Vec<UndoRefusal>,
+}
+
+#[derive(Serialize)]
+struct UndoRefusal {
+    /// Where the photo stays.
+    path: String,
+    reason: String,
+}
+
+/// Brings back the photos of an operation. Those that cannot come back stay
+/// where they are, and can be tried again later.
+pub async fn undo(
+    State(state): State<AppState>,
+    UrlPath(operation): UrlPath<i64>,
+) -> ApiResult<UndoResult> {
+    blocking(move || {
+        let reservation = state.scanner.reserve().ok_or_else(ApiError::busy)?;
+        let location = location(&state)?;
+        let undoable = History::open(location.root())
+            .and_then(|history| {
+                history.map_or(Ok(Vec::new()), |history| history.undoable(operation))
+            })
+            .map_err(ApiError::unreadable_history)?;
+        if undoable.is_empty() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "Il n'y a plus rien à annuler dans cette opération.",
+            ));
+        }
+
+        let mut refused = Vec::new();
+        let mut ids = Vec::new();
+        let mut moves = Vec::new();
+        for photo in undoable {
+            match plan_return(&state, &location, &photo)? {
+                Ok((id, relocation)) => {
+                    ids.push(id);
+                    moves.push((photo.relocation, relocation));
+                }
+                Err(reason) => refused.push(UndoRefusal {
+                    path: photo.current.to_string(),
+                    reason: reason.to_owned(),
+                }),
+            }
+        }
+
+        let relocations: Vec<_> = moves.iter().map(|(_, back)| back.clone()).collect();
+        let done = arrange::undo(location.root(), operation, &moves)
+            .map_err(ApiError::from)
+            .and_then(|report| save(&state, &location, &ids, &relocations, report))
+            .inspect_err(|_| {
+                drop(reservation);
+                state.scanner.start(PathBuf::from(location.root_name()));
+            })?;
+        refused.extend(done.refused.into_iter().map(|refusal| UndoRefusal {
+            path: refusal.path.unwrap_or_default(),
+            reason: refusal.reason,
+        }));
+        Ok(Json(UndoResult {
+            moved: done.moved,
+            refused,
+        }))
+    })
+    .await
+}
+
+/// The way back of a photo, or why it cannot take it.
+///
+/// Its size and date come from the index, not from the journal: a photo edited
+/// since the move must still be able to go back.
+fn plan_return(
+    state: &AppState,
+    location: &Location,
+    photo: &Undoable,
+) -> Result<Result<(i64, Relocation), &'static str>, ApiError> {
+    if photo.moved_again {
+        return Ok(Err(
+            "la photo a été déplacée de nouveau depuis, annulez d'abord ce déplacement",
+        ));
+    }
+    let place = state
+        .store
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .photo_at(location.root_name(), &photo.current)?;
+    Ok(place
+        .map(|place| {
+            let back = Relocation {
+                source: place.path,
+                destination: photo.original.clone(),
+                stamp: place.stamp,
+            };
+            (place.id, back)
+        })
+        .ok_or("la photo n'est plus à cet endroit"))
 }
 
 #[cfg(test)]
@@ -393,7 +544,8 @@ mod tests {
         let body = json!({ "folder": "Noël/2020", "photos": [{ "id": a }, { "id": b }] });
         let (status, result) = post(&app, "/api/moves", body).await;
         assert_eq!(status, StatusCode::OK);
-        let expected = json!({ "folder": "Noël/2020", "moved": [a, b], "refused": [] });
+        let expected =
+            json!({ "folder": "Noël/2020", "operation": 1, "moved": [a, b], "refused": [] });
         assert_eq!(result, expected);
 
         let folders = json!([{ "key": "", "count": 1 }, { "key": "Noël/2020", "count": 2 }]);
@@ -545,5 +697,80 @@ mod tests {
         let root = percent_encode(app.fixture.root.to_str().unwrap());
         let listed = app.json(&format!("/api/disk-folders?path={root}")).await;
         assert_eq!(listed["folders"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_move_can_be_undone_from_the_history() {
+        let app = app_with(&["x/a.jpg", "x/b.jpg", "c.jpg"], &[]).await;
+        assert_eq!(app.json("/api/history").await, json!([]));
+        assert!(!app.fixture.root.join(JOURNAL_FOLDER).exists());
+        let before = app.fixture.library.snapshot();
+        let (a, b) = (id(&app, "x/a.jpg"), id(&app, "x/b.jpg"));
+        let body = json!({ "folder": "to", "photos": [{ "id": a }, { "id": b }] });
+        post(&app, "/api/moves", body).await;
+
+        let history = app.json("/api/history").await;
+        assert_eq!(history[0]["source"], "x");
+        assert_eq!(history[0]["destination"], "to");
+        assert_eq!(history[0]["moved"], 2);
+        let photos = app.json("/api/history/1").await;
+        assert_eq!(photos[1]["destination"], "to/b.jpg");
+        assert_eq!(photos[1]["undone"], false);
+
+        let (status, result) = post(&app, "/api/history/1/undo", Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        // The latest moved comes back first.
+        assert_eq!(result, json!({ "moved": [b, a], "refused": [] }));
+        assert_eq!(id(&app, "x/a.jpg"), a);
+        assert_eq!(app.json("/api/history").await[1]["undone"], 2);
+        let mut after = app.fixture.library.snapshot();
+        after.retain(|(path, ..)| !path.to_str().unwrap().contains(JOURNAL_FOLDER));
+        assert_eq!(after, before);
+        assert_eq!(rescan(&app).await, nothing_new());
+
+        for operation in [1, 2, 99] {
+            let address = format!("/api/history/{operation}/undo");
+            let (status, _) = post(&app, &address, Value::Null).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{operation}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edited_photo_goes_back_once_the_scan_knows_it() {
+        let app = app_with(&["a.jpg", "b.jpg"], &[]).await;
+        let body = json!({ "folder": "x", "photos": [
+            { "id": id(&app, "a.jpg") }, { "id": id(&app, "b.jpg") },
+        ]});
+        post(&app, "/api/moves", body).await;
+        let edited = TestPhoto::new(90, 30).jpeg();
+        app.fixture.library.write("x/a.jpg", &edited);
+        app.fixture.library.rename("x/b.jpg", "elsewhere.jpg");
+
+        let (_, result) = post(&app, "/api/history/1/undo", Value::Null).await;
+        assert_eq!(result["moved"], json!([]));
+        assert_eq!(result["refused"].as_array().unwrap().len(), 2);
+
+        rescan(&app).await;
+        let (_, result) = post(&app, "/api/history/1/undo", Value::Null).await;
+        assert_eq!(result["moved"].as_array().unwrap().len(), 1);
+        assert_eq!(result["refused"][0]["path"], "x/b.jpg");
+        let content = std::fs::read(app.fixture.root.join("a.jpg")).unwrap();
+        assert_eq!(content, edited);
+        // The user moved this one elsewhere: it is left there.
+        assert!(app.fixture.root.join("elsewhere.jpg").exists());
+    }
+
+    #[tokio::test]
+    async fn nothing_is_undone_during_a_scan() {
+        let app = app_with(&["a.jpg"], &[]).await;
+        let body = json!({ "folder": "x", "photos": [{ "id": id(&app, "a.jpg") }] });
+        post(&app, "/api/moves", body).await;
+        let reservation = app.scanner.reserve().unwrap();
+        let (status, _) = post(&app, "/api/history/1/undo", Value::Null).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(app.fixture.root.join("x/a.jpg").exists());
+        // Looking at it is always possible.
+        assert_eq!(app.json("/api/history").await[0]["moved"], 1);
+        drop(reservation);
     }
 }

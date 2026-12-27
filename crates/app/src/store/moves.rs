@@ -43,6 +43,29 @@ impl Store {
         .transpose()
     }
 
+    /// Whatever photo is at this path, even one that could not be decoded: its
+    /// user may still want it back where it was.
+    pub fn photo_at(&self, root: &str, path: &RelativePath) -> Result<Option<PhotoPlace>> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT id, size, modified_ns FROM photo
+                 WHERE path = ?2 AND library_id = (SELECT id FROM library WHERE root = ?1)
+                   AND missing = 0",
+            )?
+            .query_row(params![root, path.as_str()], |row| {
+                Ok(PhotoPlace {
+                    id: row.get(0)?,
+                    path: path.clone(),
+                    stamp: FileStamp {
+                        size: row.get::<_, i64>(1)?.cast_unsigned(),
+                        modified_ns: row.get(2)?,
+                    },
+                })
+            })
+            .optional()?)
+    }
+
     /// Gives photos the paths they have just been moved to, in the order of the
     /// moves. The photos keep their rows, and a new scan has nothing to do.
     pub fn save_moved(&self, root: &str, moved: &[(i64, RelativePath)]) -> Result<()> {

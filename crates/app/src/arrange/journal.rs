@@ -5,6 +5,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use photo_core::inventory::{FileStamp, JOURNAL_FOLDER};
 use photo_core::relative_path::RelativePath;
@@ -12,8 +13,15 @@ use rusqlite::{Connection, ErrorCode, params};
 
 use super::Relocation;
 
-const SCHEMA: &str = include_str!("journal.sql");
-const SCHEMA_VERSION: i64 = 1;
+/// Applied in order, once each. A migration used in a real library is never
+/// edited: changing the format means adding a file.
+const MIGRATIONS: [&str; 2] = [
+    include_str!("journal/0001_moves.sql"),
+    include_str!("journal/0002_undo.sql"),
+];
+
+/// How long to wait for the journal while the page reads the history.
+const PATIENCE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, thiserror::Error)]
 pub enum JournalError {
@@ -55,6 +63,13 @@ pub struct Planned {
     pub relocation: Relocation,
 }
 
+/// An operation written in the journal, and its moves in the order given.
+#[derive(Debug)]
+pub struct Plan {
+    pub operation: i64,
+    pub ids: Vec<i64>,
+}
+
 /// While it is open, no other instance of the application can use the journal.
 pub struct Journal {
     connection: Connection,
@@ -69,8 +84,8 @@ impl Journal {
         }
         let mut connection = Connection::open(path)?;
         // Another instance keeps the journal for as long as its operation lasts:
-        // say so at once rather than wait.
-        connection.busy_timeout(std::time::Duration::ZERO)?;
+        // do not wait for it, only for a page being read.
+        connection.busy_timeout(PATIENCE)?;
         connection.pragma_update(None, "locking_mode", "EXCLUSIVE")?;
         connection.pragma_update(None, "journal_mode", "DELETE")?;
         // Every commit reaches the disk before the next step, even if the power
@@ -81,16 +96,10 @@ impl Journal {
         // Takes the lock, which the mode above keeps after the commit.
         let transaction =
             connection.transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)?;
-        let version: i64 =
-            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        match version {
-            0 => {
-                transaction.execute_batch(SCHEMA)?;
-                transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            }
-            SCHEMA_VERSION => {}
-            _ => return Err(JournalError::TooRecent),
+        for migration in missing_migrations(&transaction)? {
+            transaction.execute_batch(migration)?;
         }
+        transaction.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
         transaction.commit()?;
         Ok(Self { connection })
     }
@@ -105,33 +114,52 @@ impl Journal {
     }
 
     /// Writes down what is about to be done, all at once.
-    pub fn plan(&mut self, relocations: &[Relocation]) -> Result<Vec<i64>> {
+    pub fn plan(&mut self, relocations: &[Relocation]) -> Result<Plan> {
+        let relocations = relocations.iter().map(|relocation| (relocation, None));
+        self.write_plan(None, relocations)
+    }
+
+    /// Same, to go back on an operation. Each move names the one it reverses.
+    pub fn plan_undo(&mut self, operation: i64, moves: &[(i64, Relocation)]) -> Result<Plan> {
+        let relocations = moves
+            .iter()
+            .map(|(undone, relocation)| (relocation, Some(*undone)));
+        self.write_plan(Some(operation), relocations)
+    }
+
+    fn write_plan<'a>(
+        &mut self,
+        undone_operation: Option<i64>,
+        relocations: impl Iterator<Item = (&'a Relocation, Option<i64>)>,
+    ) -> Result<Plan> {
         let transaction = self.connection.transaction()?;
         transaction.execute(
-            "INSERT INTO operation (started_at) VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
-            [],
+            "INSERT INTO operation (started_at, undoes)
+             VALUES (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), ?1)",
+            [undone_operation],
         )?;
         let operation = transaction.last_insert_rowid();
         let ids = {
             let mut statement = transaction.prepare(
-                "INSERT INTO relocation (operation_id, source, destination, size, modified_ns)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO relocation
+                     (operation_id, source, destination, size, modified_ns, undoes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             )?;
             relocations
-                .iter()
-                .map(|relocation| {
+                .map(|(relocation, undone)| {
                     statement.insert(params![
                         operation,
                         relocation.source.as_str(),
                         relocation.destination.as_str(),
                         relocation.stamp.size.cast_signed(),
-                        relocation.stamp.modified_ns
+                        relocation.stamp.modified_ns,
+                        undone
                     ])
                 })
                 .collect::<rusqlite::Result<_>>()?
         };
         transaction.commit()?;
-        Ok(ids)
+        Ok(Plan { operation, ids })
     }
 
     pub fn settle(&self, id: i64, settlement: &Settlement) -> Result<()> {
@@ -187,10 +215,22 @@ impl Journal {
     }
 }
 
-fn path(root: &Path) -> PathBuf {
+pub(super) fn path(root: &Path) -> PathBuf {
     root.join(JOURNAL_FOLDER).join("journal.sqlite")
 }
 
-fn stored_path(path: String) -> Result<RelativePath> {
+fn missing_migrations(connection: &Connection) -> Result<&'static [&'static str]> {
+    let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    usize::try_from(version)
+        .ok()
+        .and_then(|version| MIGRATIONS.get(version..))
+        .ok_or(JournalError::TooRecent)
+}
+
+pub(super) fn is_outdated(connection: &Connection) -> Result<bool> {
+    Ok(!missing_migrations(connection)?.is_empty())
+}
+
+pub(super) fn stored_path(path: String) -> Result<RelativePath> {
     RelativePath::new(Path::new(&path)).ok_or(JournalError::InvalidPath(path))
 }

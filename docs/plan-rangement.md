@@ -1,6 +1,6 @@
 # Plan for « Rangement »: moving photos between folders
 
-**Status: approved by the owner on 27 December 2026, with the decisions below. Step 4 is in progress.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
+**Status: approved by the owner on 27 December 2026, with the decisions below. Step 4 is written, waiting for the owner's review.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
 
 Need: [cahier-des-charges.md](cahier-des-charges.md), « Rangement ». Acceptance criteria: [feuille-de-route.md](feuille-de-route.md#rangement). Safety rules: [CLAUDE.md](../CLAUDE.md); they win over everything below.
 
@@ -57,7 +57,9 @@ On Linux, folders are synced after each move. Windows offers no simple equivalen
 
 ### Undoing
 
-An undo is a new operation, with source and destination exchanged: same checks, same journal, nothing overwritten. A photo edited since its move can still go back. Folders created by the move stay.
+An undo is a new operation, with source and destination exchanged: same checks, same journal, nothing overwritten. A photo edited since its move can still go back. Folders created by the move stay. Photos that cannot come back stay where they are, and the undo can be tried again.
+
+An undo cannot itself be undone: the user moves the photos again. A photo moved several times comes back one move at a time, latest first.
 
 ### Index and requests
 
@@ -68,6 +70,9 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 | `GET /api/library-folders?path=` | Folders inside this one, even without photos |
 | `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
 | `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
+| `GET /api/history?before=` | Operations, latest first, 20 at a time |
+| `GET /api/history/{id}` | Photos of one operation |
+| `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |
 
 The page names photos by their identifier in the index, never by a path on the disk. The folder is found on the disk first, to keep its real name: for Windows, "été" is also "Été".
 
@@ -83,11 +88,12 @@ core/companion           which .xmp and .aae files go with a photo
 core/recovery            the table above
 app/arrange              operations and recovery
 app/arrange/destination  folder meant by the user, what a move would do
-app/arrange/journal      SQLite journal
+app/arrange/journal      SQLite journal, and the updates of its format
+app/arrange/history      reads the journal: operations, and what can be undone
 app/arrange/files        the only code allowed to move the user's files
 app/store/moves          where photos are, for the index
 app/web/api/moves        requests
-components/moves         selection bar, dialog, choice of the folder
+components/moves         selection bar, dialog, choice of the folder, history, undo
 ```
 
 ## Steps
