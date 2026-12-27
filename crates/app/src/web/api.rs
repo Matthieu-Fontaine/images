@@ -1,5 +1,7 @@
 //! JSON API used by the interface.
 
+mod moves;
+
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
@@ -30,6 +32,9 @@ pub fn router(state: AppState) -> Router {
         .route("/problems", get(problems))
         .route("/duplicates", get(duplicates))
         .route("/duplicates/{hash}", get(copies))
+        .route("/library-folders", get(moves::library_folders))
+        .route("/moves", post(moves::move_photos))
+        .route("/moves/check", post(moves::check))
         .route("/thumbnails/{hash}", get(thumbnail))
         .route("/originals/{hash}", get(original))
         .fallback(async || ApiError::new(StatusCode::NOT_FOUND, "Adresse inconnue."))
@@ -57,8 +62,18 @@ impl ApiError {
         Self::new(StatusCode::CONFLICT, "Choisissez d'abord un dossier.")
     }
 
-    fn scan_running() -> Self {
-        Self::new(StatusCode::CONFLICT, "Un scan est déjà en cours.")
+    fn unreadable_folder(error: std::io::Error) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("Dossier inaccessible ({error})."),
+        )
+    }
+
+    fn busy() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "Un scan ou un déplacement est en cours. Réessayez quand il sera terminé.",
+        )
     }
 }
 
@@ -154,9 +169,8 @@ async fn choose_library(
     Json(chosen): Json<ChosenLibrary>,
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
-        if state.scanner.is_running() {
-            return Err(ApiError::scan_running());
-        }
+        // Photos being moved belong to the library chosen until now.
+        let reservation = state.scanner.reserve().ok_or_else(ApiError::busy)?;
         // A relative path would depend on where the application was started.
         if !chosen.path.is_absolute() {
             return Err(ApiError::new(
@@ -173,6 +187,7 @@ async fn choose_library(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .select_library(location.root_name())?;
+        drop(reservation);
         start(&state, location.root_name())
     })
     .await
@@ -194,7 +209,7 @@ fn start(state: &AppState, root: &str) -> Result<StatusCode, ApiError> {
     if state.scanner.start(PathBuf::from(root)) {
         Ok(StatusCode::ACCEPTED)
     } else {
-        Err(ApiError::scan_running())
+        Err(ApiError::busy())
     }
 }
 
@@ -407,15 +422,15 @@ mod tests {
     use crate::test_support::TestPhoto;
 
     /// The whole application, without a network port.
-    struct TestApp {
+    pub struct TestApp {
         router: Router,
-        scanner: Arc<Scanner>,
+        pub scanner: Arc<Scanner>,
         // Last, so that the index is closed before its folder is deleted.
-        fixture: Fixture,
+        pub fixture: Fixture,
     }
 
     impl TestApp {
-        fn new() -> Self {
+        pub fn new() -> Self {
             let fixture = Fixture::new(&[]);
             let data_dir = fixture.data.path();
             let scanner = Arc::new(Scanner::new(data_dir));
@@ -428,7 +443,7 @@ mod tests {
             }
         }
 
-        async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+        pub async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
             let request = Request::builder()
                 .method(method)
                 .uri(path)
@@ -439,19 +454,19 @@ mod tests {
             self.router.clone().oneshot(request).await.unwrap()
         }
 
-        async fn json(&self, path: &str) -> Value {
+        pub async fn json(&self, path: &str) -> Value {
             let response = self.send("GET", path, None).await;
             assert_eq!(response.status(), StatusCode::OK, "{path}");
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
             serde_json::from_slice(&body).unwrap()
         }
 
-        async fn choose(&self, path: &Path) -> StatusCode {
+        pub async fn choose(&self, path: &Path) -> StatusCode {
             let body = json!({ "path": path });
             self.send("PUT", "/api/library", Some(body)).await.status()
         }
 
-        async fn wait_for_scan(&self) {
+        pub async fn wait_for_scan(&self) {
             while self.scanner.is_running() {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
@@ -621,7 +636,7 @@ mod tests {
     }
 
     /// Escapes every byte, which is always valid in an address.
-    fn percent_encode(text: &str) -> String {
+    pub fn percent_encode(text: &str) -> String {
         text.bytes().map(|byte| format!("%{byte:02X}")).collect()
     }
 }

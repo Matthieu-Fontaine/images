@@ -38,6 +38,20 @@ impl RelativePath {
         self.0.rsplit_once('/').map_or("", |(folder, _)| folder)
     }
 
+    /// Path of something directly inside this folder. `None` if `name` is not a
+    /// single name.
+    pub fn child(&self, name: &str) -> Option<Self> {
+        let name = Self::new(Path::new(name)).filter(|path| path.as_str() == name)?;
+        if name.0.is_empty() || name.0.contains('/') {
+            return None;
+        }
+        Some(if self.0.is_empty() {
+            name
+        } else {
+            Self(format!("{}/{name}", self.0))
+        })
+    }
+
     /// Full path of the file on this system.
     pub fn under(&self, root: &Path) -> PathBuf {
         let mut native = root.to_owned();
@@ -65,6 +79,16 @@ mod tests {
         let native: std::path::PathBuf = ["Été 2020", "plage", "a.jpg"].iter().collect();
         let path = RelativePath::new(&native).unwrap();
         assert_eq!(path.as_str(), "Été 2020/plage/a.jpg");
+    }
+
+    #[test]
+    fn a_child_is_directly_inside() {
+        let root = RelativePath::new(Path::new("")).unwrap();
+        let folder = root.child("Été").unwrap();
+        assert_eq!(folder.child("a.jpg").unwrap().as_str(), "Été/a.jpg");
+        for name in ["", ".", "..", "x/a.jpg", "/a.jpg", "a.jpg/"] {
+            assert_eq!(folder.child(name), None, "{name}");
+        }
     }
 
     #[test]

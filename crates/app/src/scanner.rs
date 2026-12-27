@@ -6,8 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
+use photo_core::inventory::JOURNAL_FOLDER;
 use serde::Serialize;
 
+use crate::arrange;
 use crate::scan::{self, Location, Progress, ScanError, ScanSummary};
 use crate::store::Store;
 
@@ -38,7 +40,19 @@ pub struct Scanner {
     data_dir: PathBuf,
     status: Arc<Mutex<ScanStatus>>,
     stop: Arc<AtomicBool>,
+    busy: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// Exclusive use of the library, by a scan or by an operation that moves photos:
+/// a scan that sees half of an operation would record nonsense. Released when
+/// the value is dropped, even after an error or a panic.
+pub struct Reservation(Arc<AtomicBool>);
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl Scanner {
@@ -47,6 +61,7 @@ impl Scanner {
             data_dir: data_dir.to_owned(),
             status: Arc::default(),
             stop: Arc::default(),
+            busy: Arc::default(),
             thread: Mutex::default(),
         }
     }
@@ -55,23 +70,27 @@ impl Scanner {
         lock(&self.status).clone()
     }
 
+    #[cfg(test)]
     pub fn is_running(&self) -> bool {
         lock(&self.status).progress.is_some()
     }
 
-    /// Starts scanning in another thread. Returns `false`, and does nothing, if a
-    /// scan is already running.
+    /// `None` if a scan or another operation is using the library.
+    pub fn reserve(&self) -> Option<Reservation> {
+        // "swap" writes and reads in one step: of two requests arriving
+        // together, only one can find the value still false.
+        let already_busy = self.busy.swap(true, Ordering::AcqRel);
+        (!already_busy).then(|| Reservation(Arc::clone(&self.busy)))
+    }
+
+    /// Starts scanning in another thread. Returns `false`, and does nothing, if
+    /// the library is already in use.
     pub fn start(&self, root: PathBuf) -> bool {
-        {
-            let mut status = lock(&self.status);
-            if status.progress.is_some() {
-                return false;
-            }
-            // Set here, not in the thread, so that two requests arriving
-            // together cannot both start a scan.
-            status.progress = Some(Progress::Inventory { found: 0 });
-            self.stop.store(false, Ordering::Relaxed);
-        }
+        let Some(reservation) = self.reserve() else {
+            return false;
+        };
+        lock(&self.status).progress = Some(Progress::Inventory { found: 0 });
+        self.stop.store(false, Ordering::Relaxed);
 
         let data_dir = self.data_dir.clone();
         let (status, stop) = (Arc::clone(&self.status), Arc::clone(&self.stop));
@@ -83,7 +102,11 @@ impl Scanner {
             let end = result.unwrap_or_else(|_| ScanEnd::Failed {
                 message: "erreur interne pendant le scan".to_owned(),
             });
-            *lock(&status) = ScanStatus {
+            // Released first, but under the lock: whoever sees that the scan has
+            // ended can start something else at once.
+            let mut status = lock(&status);
+            drop(reservation);
+            *status = ScanStatus {
                 progress: None,
                 last: Some(end),
             };
@@ -117,7 +140,13 @@ fn scan_library(
     let result = Location::new(root, data_dir).and_then(|location| {
         // Its own connection: the interface keeps reading through another one.
         let mut store = Store::open(data_dir)?;
-        scan::run(&mut store, &location, stop, &mut show)
+        let summary = scan::run(&mut store, &location, stop, &mut show)?;
+        // The scan has found the photos wherever they are. This only completes
+        // the history of moves, so an error is reported without failing the scan.
+        if let Err(error) = arrange::recover(root) {
+            store.save_issue(location.root_name(), JOURNAL_FOLDER, &error.to_string())?;
+        }
+        Ok(summary)
     });
     match result {
         Ok(summary) => describe(&summary),
@@ -180,6 +209,34 @@ mod tests {
         fixture.library.rename("a.jpg", "b.jpg");
         assert!(scanner.start(fixture.root.clone()));
         assert_eq!(wait(&scanner), completed(0, 1));
+    }
+
+    #[test]
+    fn a_scan_and_another_operation_exclude_each_other() {
+        let fixture = Fixture::new(&[]);
+        let scanner = Scanner::new(fixture.data.path());
+        let reservation = scanner.reserve().unwrap();
+        assert!(scanner.reserve().is_none());
+        assert!(!scanner.start(fixture.root.clone()));
+        assert!(!scanner.is_running());
+
+        drop(reservation);
+        assert!(scanner.start(fixture.root.clone()));
+        wait(&scanner);
+        assert!(scanner.reserve().is_some(), "released by the scan");
+    }
+
+    #[test]
+    fn a_damaged_journal_is_reported_and_kept() {
+        let fixture = Fixture::new(&[]);
+        let journal = format!("{JOURNAL_FOLDER}/journal.sqlite");
+        fixture.library.write(&journal, b"this is not a database");
+        let before = fixture.library.snapshot();
+        let scanner = Scanner::new(fixture.data.path());
+        scanner.start(fixture.root.clone());
+        assert!(matches!(wait(&scanner), ScanEnd::Completed { .. }));
+        assert_eq!(fixture.problems()[0].path, JOURNAL_FOLDER);
+        assert_eq!(fixture.library.snapshot(), before);
     }
 
     #[test]

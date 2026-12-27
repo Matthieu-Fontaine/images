@@ -17,6 +17,8 @@ use super::Relocation;
 pub enum MoveError {
     #[error("ce n'est pas une photo")]
     NotAPhoto,
+    #[error("la photo est déjà dans ce dossier")]
+    AlreadyThere,
     #[error("la photo n'est plus à cet endroit")]
     SourceMissing,
     #[error("la photo a été modifiée depuis le dernier scan")]
@@ -25,7 +27,7 @@ pub enum MoveError {
     NameTaken,
     #[error("« {0} » n'est pas un nom valide sur Windows et Linux")]
     InvalidName(String),
-    #[error("« {0} » est un lien ou un dossier réservé, les photos n'y sont pas déplacées")]
+    #[error("les photos ne peuvent pas être déplacées dans « {0} »")]
     ForbiddenFolder(String),
     #[error("le dossier d'arrivée est sur un autre disque")]
     OtherDisk,
@@ -48,6 +50,11 @@ pub fn relocate(root: &Path, relocation: &Relocation) -> Result<(), MoveError> {
     // A name that already exists is accepted as it is.
     if destination.file_name() != source.file_name() && !is_portable_name(destination.file_name()) {
         return Err(MoveError::InvalidName(destination.file_name().to_owned()));
+    }
+
+    // Moving is not renaming.
+    if source.folder() == destination.folder() {
+        return Err(MoveError::AlreadyThere);
     }
 
     // The source first, so that a refused photo leaves no new folder behind.
@@ -92,7 +99,7 @@ fn stamp_of(path: &Path) -> io::Result<Option<FileStamp>> {
 
 /// `NotADirectory`: a parent folder has been replaced by a file.
 /// `InvalidFilename`: this system cannot even have such a name.
-fn is_absence(error: &io::Error) -> bool {
+pub(super) fn is_absence(error: &io::Error) -> bool {
     matches!(
         error.kind(),
         ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::InvalidFilename

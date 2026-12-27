@@ -7,12 +7,13 @@ What the user needs is in [cahier-des-charges.md](cahier-des-charges.md), and th
 ```
 crates/core/   photo-core: pure domain logic (types, scan rules, date choice)
 crates/app/    photo-app: everything that touches the outside world
-  originals    only module that touches the user's files, read-only
+  originals    reads the user's files, and nothing else
+  arrange      moves the user's files when asked, with a journal; see plan-rangement.md
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
   scan         inventory and processing
-  scanner      runs scans in the background, one at a time
+  scanner      runs scans in the background; a scan and a move exclude each other
   web          HTTP server: JSON API, protection, embedded interface
 web/           Svelte + TypeScript interface
 .local/        index, thumbnails, temporary files; ignored by Git

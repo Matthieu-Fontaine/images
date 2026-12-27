@@ -1,6 +1,6 @@
 # Plan for « Rangement »: moving photos between folders
 
-**Status: approved by the owner on 27 December 2026, with the decisions below. Step 2 is in progress.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
+**Status: approved by the owner on 27 December 2026, with the decisions below. Step 3 is in progress.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
 
 Need: [cahier-des-charges.md](cahier-des-charges.md), « Rangement ». Acceptance criteria: [feuille-de-route.md](feuille-de-route.md#rangement). Safety rules: [CLAUDE.md](../CLAUDE.md); they win over everything below.
 
@@ -59,14 +59,30 @@ On Linux, folders are synced after each move. Windows offers no simple equivalen
 
 An undo is a new operation, with source and destination exchanged: same checks, same journal, nothing overwritten. A photo edited since its move can still go back. Folders created by the move stay.
 
+### Index and requests
+
+A scan and a move exclude each other: both take the same reservation (`Scanner::reserve`), released even after a panic. After the files, the index is updated in one transaction: photos keep their rows, so a new scan has nothing to do. If anything fails in between, a scan starts by itself and finds the photos by their content, as when they are moved in the explorer.
+
+| Request | Purpose |
+|---|---|
+| `GET /api/library-folders?path=` | Folders inside this one, even without photos |
+| `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
+| `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
+
+The page names photos by their identifier in the index, never by a path on the disk. The folder is found on the disk first, to keep its real name: for Windows, "été" is also "Été".
+
 ### Code
 
 ```
-core/portable_name   names valid on both Windows and Linux
-core/recovery        the table above
-app/arrange          operations and recovery
-app/arrange/journal  SQLite journal
-app/arrange/files    the only code allowed to move the user's files
+core/portable_name       names valid on both Windows and Linux, numbered names
+core/companion           which .xmp and .aae files go with a photo
+core/recovery            the table above
+app/arrange              operations and recovery
+app/arrange/destination  folder meant by the user, what a move would do
+app/arrange/journal      SQLite journal
+app/arrange/files        the only code allowed to move the user's files
+app/store/moves          where photos are, for the index
+app/web/api/moves        requests
 ```
 
 ## Steps
@@ -74,7 +90,7 @@ app/arrange/files    the only code allowed to move the user's files
 Each one is shown to the owner and approved before the next.
 
 - [x] 1. **Safe move, journal, recovery.** Tests only, nothing in the interface.
-- [ ] 2. **API and index**: list of possible folders, move, index updated without a scan. One lock for scans and moves. Watch out for: a new folder whose name only differs by its case from an existing one (the index must keep the real name); a missing photo still known at the destination path; the journal folder must not be offered as a library or destination.
+- [x] 2. **API and index**: list of possible folders, check, move, index updated without a scan. Nothing in the interface.
 - [ ] 3. **Interface**: selection, choice of the folder, summary, confirmation.
 - [ ] 4. **History and undo.** Do not use step 3 on real photos before this one is approved.
 - [ ] 5. **Full trial** on the small generated library, documentation, changelog, merge and tag `fini-rangement`.

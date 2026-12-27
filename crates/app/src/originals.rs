@@ -71,12 +71,22 @@ pub fn subfolders(path: &Path) -> io::Result<Vec<PathBuf>> {
         // One unreadable entry must not prevent choosing another folder.
         let Ok(entry) = entry else { continue };
         let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        if is_folder && !is_hidden(&entry) {
+        let is_system = entry.file_name().to_str().is_some_and(is_system_folder);
+        if is_folder && !is_system && !is_hidden(&entry) {
             folders.push(entry.path());
         }
     }
     folders.sort_by_key(|path| path.to_string_lossy().to_lowercase());
     Ok(folders)
+}
+
+/// Names of everything directly inside `path`, in no particular order.
+pub fn entry_names(path: &Path) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(path)? {
+        names.extend(entry?.file_name().into_string());
+    }
+    Ok(names)
 }
 
 #[cfg(windows)]

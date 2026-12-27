@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use photo_core::display_path::display_path;
-use photo_core::inventory::{Change, compare};
+use photo_core::inventory::{Change, JOURNAL_FOLDER, compare};
 
 use serde::Serialize;
 
@@ -61,7 +61,9 @@ impl Location {
         };
         let root = canonical(root)?;
         let data_dir = canonical(data_dir)?;
-        if root.starts_with(&data_dir) {
+        // The journal of moves is at the root of a library, not a library.
+        let in_journal = root.iter().any(|name| name == JOURNAL_FOLDER);
+        if in_journal || root.starts_with(&data_dir) {
             return Err(ScanError::RootInsideData);
         }
         let root_name = root.to_str().ok_or(ScanError::InvalidRootName)?.to_owned();
@@ -77,6 +79,14 @@ impl Location {
     /// How the index identifies the library.
     pub fn root_name(&self) -> &str {
         &self.root_name
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
     }
 
     /// Checks that the library is still reachable.

@@ -4,6 +4,7 @@
 //! result just after. Whatever the moment of an interruption, the journal says
 //! which photos were concerned, and the disk where they are.
 
+mod destination;
 mod files;
 mod journal;
 
@@ -15,8 +16,10 @@ use photo_core::recovery::{Conclusion, conclude};
 use photo_core::relative_path::RelativePath;
 
 use crate::originals;
-use files::MoveError;
 use journal::{Journal, JournalError, Settlement};
+
+pub use destination::{Folder, Forecast, find_folder, forecast, subfolders};
+pub use files::MoveError;
 
 /// A photo, and where the user wants it.
 #[derive(Debug, Clone, PartialEq, Eq)]

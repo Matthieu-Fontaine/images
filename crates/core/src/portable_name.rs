@@ -23,6 +23,14 @@ pub fn is_portable_name(name: &str) -> bool {
         && !is_reserved(name)
 }
 
+/// `photo.jpg` and 2 give `photo (2).jpg`, as the Windows explorer does.
+pub fn numbered_name(name: &str, number: u32) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, extension)) => format!("{stem} ({number}).{extension}"),
+        None => format!("{name} ({number})"),
+    }
+}
+
 fn is_reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name);
     let stem = stem.trim_end().to_ascii_lowercase();
@@ -49,6 +57,12 @@ mod tests {
         ] {
             assert!(is_portable_name(name), "{name}");
         }
+    }
+
+    #[test]
+    fn the_number_goes_before_the_extension() {
+        assert_eq!(numbered_name("photo.jpg", 2), "photo (2).jpg");
+        assert_eq!(numbered_name("a.b.jpg", 3), "a.b (3).jpg");
     }
 
     #[test]

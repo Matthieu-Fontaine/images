@@ -2,6 +2,7 @@
 
 mod duplicates;
 mod gallery;
+mod moves;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -18,6 +19,7 @@ use crate::media::PhotoDetails;
 
 pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{GalleryPhoto, Group};
+pub use moves::PhotoPlace;
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.

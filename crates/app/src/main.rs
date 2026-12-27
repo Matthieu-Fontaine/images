@@ -1,9 +1,5 @@
 //! Entry point: starts the local web server, or runs a scan from the terminal.
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only tests use it until the API does")
-)]
 mod arrange;
 mod media;
 mod originals;
