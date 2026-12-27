@@ -63,7 +63,7 @@ A scan starts when the application opens, when a folder is chosen, and on reques
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
-To revisit in 0.2: in 0.1 a scan can rebuild everything in `.local/`, but the trash journal will not be rebuildable.
+In 0.1 a scan can rebuild everything in `.local/`. The trash journal of 0.2 will not be rebuildable: see [plan-0.2.md](plan-0.2.md).
 
 ## Network
 
