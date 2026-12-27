@@ -8,7 +8,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 |---|---|
 | [Bibliothèque](#bibliothèque) | Terminée le 27 décembre 2026 (étiquette `v0.1.0`) |
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
-| [Rangement](#rangement) | En cours : [plan et étapes](plan-rangement.md) |
+| [Rangement](#rangement) | Terminée le 28 décembre 2026 |
 | [Carte hors ligne](#carte-hors-ligne) | À faire |
 | [Vidéos](#vidéos) | À faire |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
@@ -33,10 +33,10 @@ Affichage seul.
 - [x] Aucun fichier n'est déplacé ni supprimé.
 
 ## Rangement
-- [ ] Je déplace des photos vers un autre dossier, et elles le sont vraiment sur le disque.
-- [ ] Aucun fichier existant n'est écrasé.
-- [ ] Un historique montre les derniers changements, même après un redémarrage.
-- [ ] Je peux annuler un déplacement.
+- [x] Je déplace des photos vers un autre dossier, et elles le sont vraiment sur le disque.
+- [x] Aucun fichier existant n'est écrasé.
+- [x] Un historique montre les derniers changements, même après un redémarrage.
+- [x] Je peux annuler un déplacement.
 
 ## Carte hors ligne
 - [ ] Les photos géolocalisées apparaissent au bon endroit.

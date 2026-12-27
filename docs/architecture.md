@@ -8,7 +8,7 @@ What the user needs is in [cahier-des-charges.md](cahier-des-charges.md), and th
 crates/core/   photo-core: pure domain logic (types, scan rules, date choice)
 crates/app/    photo-app: everything that touches the outside world
   originals    reads the user's files, and nothing else
-  arrange      moves the user's files when asked, with a journal; see plan-rangement.md
+  arrange      moves the user's files when asked, with a journal
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
@@ -44,6 +44,69 @@ Deleting only the thumbnails is not repaired by a scan yet, since the index stil
 
 A scan starts when the application opens, when a folder is chosen, and on request. A requested stop (Ctrl+C) lets the photos being read finish. After an interruption, even a crash, the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
 
+## Moves
+
+The only feature that changes the user's files. It moves photos within the library and deletes nothing, not even an empty folder. Videos, whole folders and renaming alone are not covered. `.xmp` and `.aae` files next to a photo stay where they are, since rule 9 protects them, and the summary says so.
+
+The logic is split as follows:
+
+```
+core/portable_name       names valid on both Windows and Linux, numbered names
+core/companion           which .xmp and .aae files go with a photo
+core/recovery            what an interruption left, from what the disk shows
+app/arrange              operations and recovery
+app/arrange/destination  folder meant by the user, what a move would do
+app/arrange/journal      SQLite journal, and the updates of its format
+app/arrange/history      reads the journal: operations, and what can be undone
+app/arrange/files        the only code allowed to move the user's files
+app/store/moves          where photos are, for the index
+app/web/api/moves        requests
+```
+
+### Moving without overwriting
+
+`std::fs::rename` silently replaces the destination on Windows and Linux. Checking first leaves a gap in which another program can create the file.
+
+`renamore` 0.3.2, `rename_exclusive`, calls `MoveFileExW` without flags on Windows and `renameat2(RENAME_NOREPLACE)` on Linux: the system itself refuses an existing destination, and refuses to move to another disk. The whole crate was read: about 40 useful lines per system. A move is a rename, so contents and dates do not change.
+
+- Its `rename_exclusive_fallback` checks then renames: never use it. `clippy.toml` refuses both functions, and only `arrange/files.rs` is allowed the first one.
+- Weak points: no release since 2023, and a build script that looks for a C compiler on Linux. Without one, moves are refused rather than unsafe. Check this on the Raspberry Pi.
+- If the file system does not support it, the move is refused. Never copy then delete.
+
+Rejected: hard link then removal of the first name (deletes a name, fails on exFAT); our own system calls (requires allowing `unsafe`); `tempfile::persist_noclobber` (a failed move deletes the file).
+
+Before each move, the photo must be an ordinary file with the size and date known by the index: what moves is what the user saw. No folder on the way may be a link, which could lead out of the library. A missing destination folder is created, if its name is valid on both Windows and Linux.
+
+### Journal
+
+`<library>/.photo-journal/journal.sqlite`, separate from the index, which can be deleted and rebuilt. Created by the first move, not before. `synchronous = EXTRA` forces each commit to the disk; an exclusive lock prevents two instances of the application from working at once.
+
+1. Write the intent for all the photos, in one commit.
+2. For each photo: move it, then commit the result.
+
+After an interruption, the disk decides, not the journal. "Yes" means a file with the size and date written in the intent:
+
+| At the source | At the destination | Conclusion |
+|---|---|---|
+| yes | no | not moved |
+| no | yes | moved |
+| yes | yes | not moved: a rename would have emptied the source |
+| no | no | uncertain: keep the row, report it |
+
+Recovery only writes to the journal: it never moves a file, and never resumes the operation without asking. It runs when the library opens and before each operation. An unreachable library is an error, never "no" (rule 8). A file that cannot be checked leaves its row as it is, for the next time.
+
+On Linux, folders are synced after each move. Windows offers no simple equivalent: after a power cut, the journal could announce a move that the disk has forgotten. The photo is then still at its source, and undoing says so.
+
+### Undoing
+
+An undo is a new operation, with source and destination exchanged: same checks, same journal, nothing overwritten. A photo edited since its move can still go back. Folders created by the move stay. Photos that cannot come back stay where they are, and the undo can be tried again.
+
+An undo cannot itself be undone: the user moves the photos again. A photo moved several times comes back one move at a time, latest first.
+
+### Index
+
+A scan and a move exclude each other: both take the same reservation (`Scanner::reserve`), released even after a panic. After the files, the index is updated in one transaction: photos keep their rows, so a new scan has nothing to do. If anything fails in between, a scan starts by itself and finds the photos by their content, as when they are moved in the explorer.
+
 ## Decisions
 
 | Topic | Choice | Rejected alternative |
@@ -53,6 +116,9 @@ A scan starts when the application opens, when a folder is chosen, and on reques
 | Folder walk | `walkdir` 2 | `walkdir` 3: complete rewrite released in December 2026, too recent |
 | Hash | BLAKE3, computed by the first scan | Waiting for the duplicates feature: every photo would be read again |
 | Deletion | None, and no trash: the owner fears losing photos to a mistake | Trash with a 15-day rule: designed, then set aside |
+| Place of the journal | `.photo-journal`, at the root of the library: it follows the library to another machine | `.local/data`: lost if that folder is deleted |
+| Name taken at the destination | The photo stays; a free name is offered, which the user confirms | Renaming without asking |
+| Undo | Any move of the history | The latest one only |
 | Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
@@ -64,7 +130,7 @@ A scan starts when the application opens, when a folder is chosen, and on reques
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
-A scan can rebuild everything in `.local/`.
+A scan can rebuild everything in `.local/`, but not `.photo-journal`: without it the photos are safe, but the history is lost.
 
 ## Network
 
@@ -85,8 +151,16 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `GET /api/problems` | Unreadable, damaged or inaccessible files |
 | `GET /api/duplicates` | Groups of identical photos, and number of photos not read yet, so not compared |
 | `GET /api/duplicates/{hash}` | Copies of one group: path, size, file date |
+| `GET /api/library-folders?path=` | Folders inside this one, even without photos |
+| `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
+| `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
+| `GET /api/history?before=` | Operations, latest first, 20 at a time |
+| `GET /api/history/{id}` | Photos of one operation |
+| `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 | `GET /api/originals/{hash}` | The photo itself, read from the library; refused if it changed since the scan |
+
+The page names photos by their identifier in the index, never by a path on the disk. The folder is found on the disk first, to keep its real name: for Windows, "été" is also "Été".
 
 ## Interface
 
@@ -95,6 +169,8 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos.
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
+
+To move photos, a selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 operations at a time.
 
 ## Steps for the library
 

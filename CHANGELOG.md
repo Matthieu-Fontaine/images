@@ -2,6 +2,20 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Rangement - 2026-12-28
+
+### À savoir
+- Un déplacement est réel : les fichiers changent de dossier sur le disque, et l'explorateur les montre à leur nouvelle place.
+- L'historique est gardé dans le dossier `.photo-journal`, à la racine de la bibliothèque. Le supprimer ne touche pas aux photos, mais plus aucun déplacement ne pourrait être annulé.
+- Les fichiers `.xmp` et `.aae` ne suivent pas leur photo. Le résumé le signale avant chaque déplacement.
+
+### Ajouté
+- Déplacement de photos depuis l'onglet Dossiers, vers un dossier existant ou nouveau, avec un résumé à confirmer.
+- Aucun fichier n'est écrasé : si le nom est pris, la photo ne bouge pas et un autre nom est proposé.
+- Onglet Historique : tous les déplacements, avec le détail par photo, même après un redémarrage.
+- Annulation de n'importe quel déplacement, depuis l'historique ou juste après l'avoir fait.
+- Reprise après une coupure : au démarrage, l'application regarde où sont vraiment les photos et corrige son historique.
+
 ## Doublons - 2026-12-27
 
 ### Modifié
