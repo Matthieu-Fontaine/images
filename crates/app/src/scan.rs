@@ -6,16 +6,22 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use photo_core::display_path::display_path;
 use photo_core::inventory::{Change, compare};
+
+use serde::Serialize;
 
 use crate::originals::{self, Found};
 use crate::store::{Store, StoreError};
 
-pub use processing::process_pending;
+use processing::{ProcessingSummary, process_pending};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
-    #[error("le dossier {path} est inaccessible, l'index reste inchangé ({source})")]
+    #[error(
+        "le dossier {} est inaccessible, l'index reste inchangé ({source})",
+        display_path(&path.to_string_lossy())
+    )]
     RootUnavailable { path: PathBuf, source: io::Error },
     #[error("le nom du dossier n'est pas valide en Unicode")]
     InvalidRootName,
@@ -96,13 +102,60 @@ pub struct InventorySummary {
     pub issues: usize,
 }
 
+impl InventorySummary {
+    fn seen(&self) -> usize {
+        self.new + self.modified + self.unchanged
+    }
+}
+
+/// How far a scan has got.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub enum Progress {
+    /// The total is not known yet.
+    Inventory {
+        found: usize,
+    },
+    Reading {
+        finished: usize,
+        total: usize,
+    },
+}
+
+#[derive(Debug)]
+pub struct ScanSummary {
+    pub inventory: InventorySummary,
+    pub processing: ProcessingSummary,
+}
+
+/// Runs a whole scan. Setting `stop` ends it early; the next one resumes.
+pub fn run(
+    store: &mut Store,
+    location: &Location,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<ScanSummary, ScanError> {
+    let inventory = take_inventory(store, location, stop, &mut |found| {
+        progress(Progress::Inventory { found });
+    })?;
+    let processing = process_pending(store, location, stop, &mut |finished, total| {
+        progress(Progress::Reading { finished, total });
+    })?;
+    Ok(ScanSummary {
+        inventory,
+        processing,
+    })
+}
+
 /// Compares the library with the index and records the differences.
 ///
-/// All or nothing: on error, or once `stop` is set, the index stays as it was.
+/// Calls `progress` with the number of photos found so far. All or nothing: on
+/// error, or once `stop` is set, the index stays as it was.
 pub fn take_inventory(
     store: &mut Store,
     location: &Location,
     stop: &AtomicBool,
+    progress: &mut dyn FnMut(usize),
 ) -> Result<InventorySummary, ScanError> {
     let writer = store.begin_inventory(&location.root_name)?;
     let had_photos = writer.has_present_photos()?;
@@ -113,20 +166,23 @@ pub fn take_inventory(
             return Err(ScanError::Interrupted);
         }
         match found {
-            Found::Photo { path, stamp } => match compare(writer.known_stamp(&path)?, stamp) {
-                Change::New => {
-                    writer.save_pending(&path, stamp)?;
-                    summary.new += 1;
+            Found::Photo { path, stamp } => {
+                match compare(writer.known_stamp(&path)?, stamp) {
+                    Change::New => {
+                        writer.save_pending(&path, stamp)?;
+                        summary.new += 1;
+                    }
+                    Change::Modified => {
+                        writer.save_pending(&path, stamp)?;
+                        summary.modified += 1;
+                    }
+                    Change::Unchanged => {
+                        writer.mark_seen(&path)?;
+                        summary.unchanged += 1;
+                    }
                 }
-                Change::Modified => {
-                    writer.save_pending(&path, stamp)?;
-                    summary.modified += 1;
-                }
-                Change::Unchanged => {
-                    writer.mark_seen(&path)?;
-                    summary.unchanged += 1;
-                }
-            },
+                progress(summary.seen());
+            }
             Found::Video => summary.videos += 1,
             Found::Issue(issue) => {
                 writer.keep_unverified(&issue.path)?;
@@ -137,8 +193,7 @@ pub fn take_inventory(
     }
 
     // An unplugged disk can leave an empty, perfectly readable folder behind.
-    let seen = summary.new + summary.modified + summary.unchanged;
-    if had_photos && seen == 0 {
+    if had_photos && summary.seen() == 0 {
         return Err(ScanError::LooksEmpty);
     }
 
@@ -189,9 +244,19 @@ pub(crate) mod tests {
             self.store.problems(self.location().root_name()).unwrap()
         }
 
+        pub fn scan(&mut self) -> ScanSummary {
+            let (location, stop) = (self.location(), AtomicBool::new(false));
+            run(&mut self.store, &location, &stop, &mut |_| {}).unwrap()
+        }
+
         pub fn inventory(&mut self) -> Result<InventorySummary, ScanError> {
             let location = Location::new(&self.root, self.data.path())?;
-            take_inventory(&mut self.store, &location, &AtomicBool::new(false))
+            take_inventory(
+                &mut self.store,
+                &location,
+                &AtomicBool::new(false),
+                &mut |_| {},
+            )
         }
     }
 
@@ -268,7 +333,12 @@ pub(crate) mod tests {
         fixture.library.write("b.jpg", b"content");
 
         let location = fixture.location();
-        let stopped = take_inventory(&mut fixture.store, &location, &AtomicBool::new(true));
+        let stopped = take_inventory(
+            &mut fixture.store,
+            &location,
+            &AtomicBool::new(true),
+            &mut |_| {},
+        );
         assert!(matches!(stopped, Err(ScanError::Interrupted)));
 
         let summary = fixture.inventory().unwrap();
@@ -286,7 +356,12 @@ pub(crate) mod tests {
 
         let stop = AtomicBool::new(false);
         let location = Location::new(library.path(), &data_dir).unwrap();
-        assert_eq!(take_inventory(&mut store, &location, &stop).unwrap().new, 1);
+        assert_eq!(
+            take_inventory(&mut store, &location, &stop, &mut |_| {})
+                .unwrap()
+                .new,
+            1
+        );
 
         let refused = Location::new(&data_dir, &data_dir);
         assert!(matches!(refused, Err(ScanError::RootInsideData)));

@@ -1,5 +1,7 @@
 //! SQLite index: what the application remembers about the library.
 
+mod gallery;
+
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -9,14 +11,19 @@ use photo_core::moves::choose_origin;
 use photo_core::relative_path::RelativePath;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+use serde::Serialize;
+
 use crate::media::PhotoDetails;
+
+pub use gallery::{GalleryPhoto, Group};
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     include_str!("store/migrations/0001_inventory.sql"),
     include_str!("store/migrations/0002_processing.sql"),
     include_str!("store/migrations/0003_moves_and_issues.sql"),
+    include_str!("store/migrations/0004_gallery.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -47,7 +54,7 @@ pub enum Saved {
 }
 
 /// A file or folder the user should know about.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
     /// Relative to the library root; empty for the root itself.
     pub path: String,
@@ -211,17 +218,20 @@ impl Store {
     /// Everything the user should know about: photos that are damaged, and
     /// what the latest scan could not list or read.
     pub fn problems(&self, root: &str) -> Result<Vec<Problem>> {
+        // Sorted below rather than by SQLite, which would then read the whole
+        // library in order instead of using the small indexes made for this.
         let mut statement = self.connection.prepare(
-            "SELECT path, error FROM photo JOIN library ON library.id = library_id
-             WHERE root = ?1 AND status = 'failed' AND missing = 0
+            "SELECT path, error FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND status = 'failed' AND missing = 0
              UNION ALL
              SELECT path, 'image incomplète, la fin du fichier manque'
-             FROM photo JOIN library ON library.id = library_id
-             WHERE root = ?1 AND status = 'done' AND incomplete = 1 AND missing = 0
+             FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND status = 'done' AND incomplete = 1 AND missing = 0
              UNION ALL
              SELECT path, reason FROM scan_issue JOIN library ON library.id = library_id
-             WHERE root = ?1
-             ORDER BY 1",
+             WHERE root = ?1",
         )?;
         let rows = statement.query_map([root], |row| {
             Ok(Problem {
@@ -229,14 +239,17 @@ impl Store {
                 reason: row.get(1)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut problems: Vec<Problem> = rows.collect::<rusqlite::Result<_>>()?;
+        problems.sort_by(|left, right| left.path.cmp(&right.path));
+        Ok(problems)
     }
 
     /// Photos once processed and no longer found anywhere.
     pub fn missing_count(&self, root: &str) -> Result<usize> {
         let count: i64 = self.connection.query_row(
-            "SELECT count(*) FROM photo JOIN library ON library.id = library_id
-             WHERE root = ?1 AND missing = 1 AND taken_at IS NOT NULL",
+            "SELECT count(*) FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND missing = 1 AND taken_at IS NOT NULL",
             [root],
             |row| row.get(0),
         )?;

@@ -5,6 +5,9 @@
 ### Ajouté
 - Squelette du projet : logique métier et application en Rust, interface en Svelte.
 - Serveur local, accessible uniquement depuis cette machine, qui affiche une page d'accueil vide.
+- API web : choix du dossier, scan en arrière-plan avec progression, photos par semaine et par dossier, miniatures.
+- Scan automatique au démarrage de l'application.
+- Refus des requêtes venant d'autres sites web.
 - Arrêt propre du scan avec Ctrl+C, et reprise là où il s'était arrêté.
 - Reconnaissance des photos déplacées ou renommées dans l'explorateur.
 - Liste des fichiers illisibles, inaccessibles ou incomplets.

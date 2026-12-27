@@ -35,6 +35,10 @@ impl ThumbnailCache {
         self.path(hash).is_file()
     }
 
+    pub fn read(&self, hash: &blake3::Hash) -> io::Result<Vec<u8>> {
+        fs::read(self.path(hash))
+    }
+
     pub fn save(&self, hash: &blake3::Hash, content: &[u8]) -> io::Result<()> {
         if self.contains(hash) {
             return Ok(());

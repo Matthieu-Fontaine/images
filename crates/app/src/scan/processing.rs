@@ -323,8 +323,7 @@ mod tests {
     }
 
     fn scan(fixture: &mut Fixture) -> ProcessingSummary {
-        fixture.inventory().unwrap();
-        process(fixture).unwrap()
+        fixture.scan().processing
     }
 
     #[test]

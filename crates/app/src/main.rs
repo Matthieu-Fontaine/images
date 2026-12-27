@@ -3,6 +3,7 @@
 mod media;
 mod originals;
 mod scan;
+mod scanner;
 mod store;
 #[cfg(test)]
 mod test_support;
@@ -20,8 +21,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::net::TcpListener;
 
-use crate::scan::Location;
+use crate::scan::{Location, Progress, ScanSummary};
+use crate::scanner::Scanner;
 use crate::store::Store;
+use crate::web::AppState;
 
 const PORT: u16 = 8420;
 const DEFAULT_DATA_DIR: &str = ".local/data";
@@ -60,13 +63,39 @@ async fn run() -> Result<(), Box<dyn Error>> {
 async fn serve() -> Result<(), Box<dyn Error>> {
     // LOCALHOST (127.0.0.1) keeps the server unreachable from other machines.
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
+    // First, so that a second copy of the application stops before any scan.
     let listener = TcpListener::bind(address)
         .await
         .map_err(|error| format!("impossible d'écouter sur {address} : {error}"))?;
 
+    let data_dir = prepare_data_dir()?;
+    let store = Store::open(&data_dir)?;
+    let scanner = Arc::new(Scanner::new(&data_dir));
+    // Takes into account what changed on disk while the application was closed.
+    if let Some(root) = store.selected_library()? {
+        scanner.start(PathBuf::from(root));
+    }
+
     println!("Interface disponible sur http://{address} (Ctrl+C pour arrêter)");
-    axum::serve(listener, web::router()).await?;
+    let router = web::router(AppState::new(store, Arc::clone(&scanner), &data_dir));
+    axum::serve(listener, router)
+        .with_graceful_shutdown(async {
+            // On error there is no way to be notified: keep serving.
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            println!("Arrêt en cours...");
+        })
+        .await?;
+    scanner.shut_down();
     Ok(())
+}
+
+fn prepare_data_dir() -> io::Result<PathBuf> {
+    let data_dir =
+        env::var_os("PHOTO_DATA_DIR").map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from);
+    std::fs::create_dir_all(&data_dir)?;
+    Ok(data_dir)
 }
 
 /// Turns Ctrl+C into a request to stop cleanly.
@@ -78,29 +107,36 @@ fn stop_on_ctrl_c(stop: Arc<AtomicBool>) {
     });
 }
 
-/// Temporary way to try a scan until the interface can start a scan.
+/// Scans without the interface, and selects the folder as the library.
 fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
-    let data_dir =
-        env::var_os("PHOTO_DATA_DIR").map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from);
-    std::fs::create_dir_all(&data_dir)?;
-    let mut store = Store::open(&data_dir)?;
+    let data_dir = prepare_data_dir()?;
     let location = Location::new(folder, &data_dir)?;
+    let mut store = Store::open(&data_dir)?;
+    store.select_library(location.root_name())?;
 
-    let inventory = scan::take_inventory(&mut store, &location, stop)?;
+    let summary = scan::run(&mut store, &location, stop, &mut |progress| {
+        match progress {
+            Progress::Inventory { found } => print!("\rInventaire         : {found}"),
+            Progress::Reading { finished: 1, total } => {
+                print!("\nLecture            : 1 / {total}");
+            }
+            Progress::Reading { finished, total } => {
+                print!("\rLecture            : {finished} / {total}");
+            }
+        }
+        // Shown at once, since the line is not finished. Only cosmetic.
+        let _ = io::stdout().flush();
+    })?;
+    let ScanSummary {
+        inventory,
+        processing,
+    } = summary;
+
+    println!();
     println!("Photos inchangées  : {}", inventory.unchanged);
     println!("Photos modifiées   : {}", inventory.modified);
     println!("Fichiers nouveaux  : {}", inventory.new);
     println!("Vidéos (ignorées)  : {}", inventory.videos);
-    println!("Photos à lire      : {}", inventory.pending);
-
-    let processing = scan::process_pending(&store, &location, stop, &mut |finished, total| {
-        print!("\rLecture            : {finished} / {total}");
-        // Shown at once, since the line is not finished. Only cosmetic.
-        let _ = io::stdout().flush();
-    })?;
-    if inventory.pending > 0 {
-        println!();
-    }
     println!("Photos déplacées   : {}", processing.moved);
     println!(
         "Photos introuvables: {}",

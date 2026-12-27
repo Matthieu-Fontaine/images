@@ -5,6 +5,7 @@
 //! other way round.
 
 pub mod capture_date;
+pub mod display_path;
 pub mod inventory;
 pub mod media_kind;
 pub mod moves;

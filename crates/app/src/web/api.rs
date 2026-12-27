@@ -1,0 +1,495 @@
+//! JSON API used by the interface.
+
+use std::path::{Path, PathBuf};
+use std::sync::PoisonError;
+
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use photo_core::display_path::display_path;
+use serde::{Deserialize, Serialize};
+
+use super::AppState;
+use crate::originals;
+use crate::scan::{Location, ScanError};
+use crate::scanner::ScanStatus;
+use crate::store::{GalleryPhoto, Group, Problem, Store, StoreError};
+
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/status", get(status))
+        .route("/library", put(choose_library))
+        .route("/disk-folders", get(disk_folders))
+        .route("/scan", post(start_scan))
+        .route("/scan/stop", post(stop_scan))
+        .route("/weeks", get(weeks))
+        .route("/folders", get(folders))
+        .route("/photos", get(photos))
+        .route("/problems", get(problems))
+        .route("/thumbnails/{hash}", get(thumbnail))
+        .fallback(async || ApiError::new(StatusCode::NOT_FOUND, "Adresse inconnue."))
+        .with_state(state)
+}
+
+/// An error whose message is shown to the user.
+#[derive(Debug)]
+struct ApiError {
+    status: StatusCode,
+    message: String,
+}
+
+type ApiResult<T> = Result<Json<T>, ApiError>;
+
+impl ApiError {
+    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        Self {
+            status,
+            message: message.into(),
+        }
+    }
+
+    fn no_library() -> Self {
+        Self::new(StatusCode::CONFLICT, "Choisissez d'abord un dossier.")
+    }
+
+    fn scan_running() -> Self {
+        Self::new(StatusCode::CONFLICT, "Un scan est déjà en cours.")
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        #[derive(Serialize)]
+        struct Body {
+            error: String,
+        }
+        let body = Body {
+            error: self.message,
+        };
+        (self.status, Json(body)).into_response()
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(error: StoreError) -> Self {
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+    }
+}
+
+/// Runs blocking work (disk, index) away from the threads that answer requests,
+/// so that a slow disk does not freeze the whole interface.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| {
+        Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Erreur interne.",
+        ))
+    })
+}
+
+/// Queries the index about the selected library.
+async fn query<T: Send + 'static>(
+    state: AppState,
+    read: impl FnOnce(&Store, &str) -> Result<T, StoreError> + Send + 'static,
+) -> ApiResult<T> {
+    blocking(move || {
+        let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let root = store.selected_library()?.ok_or_else(ApiError::no_library)?;
+        Ok(Json(read(&store, &root)?))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct Status {
+    /// `None` until the user has chosen a folder.
+    library: Option<LibraryStatus>,
+    scan: ScanStatus,
+}
+
+#[derive(Serialize)]
+struct LibraryStatus {
+    root: String,
+    photos: u32,
+    missing: usize,
+    problems: usize,
+}
+
+/// Polled by the interface while a scan is running.
+async fn status(State(state): State<AppState>) -> ApiResult<Status> {
+    blocking(move || {
+        // Read first: if the scan ends just after, the interface asks again and
+        // cannot miss its last photos.
+        let scan = state.scanner.status();
+        let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
+        let library = match store.selected_library()? {
+            None => None,
+            Some(root) => Some(LibraryStatus {
+                photos: store.gallery_count(&root)?,
+                missing: store.missing_count(&root)?,
+                problems: store.problems(&root)?.len(),
+                root: display_path(&root),
+            }),
+        };
+        Ok(Json(Status { library, scan }))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct ChosenLibrary {
+    path: PathBuf,
+}
+
+/// Selects a folder of the disk as the library, and scans it.
+async fn choose_library(
+    State(state): State<AppState>,
+    Json(chosen): Json<ChosenLibrary>,
+) -> Result<StatusCode, ApiError> {
+    blocking(move || {
+        if state.scanner.is_running() {
+            return Err(ApiError::scan_running());
+        }
+        // A relative path would depend on where the application was started.
+        if !chosen.path.is_absolute() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Indiquez le chemin complet du dossier.",
+            ));
+        }
+        let location =
+            Location::new(&chosen.path, &state.data_dir).map_err(|error: ScanError| {
+                ApiError::new(StatusCode::BAD_REQUEST, error.to_string())
+            })?;
+        state
+            .store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .select_library(location.root_name())?;
+        start(&state, location.root_name())
+    })
+    .await
+}
+
+async fn start_scan(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
+    blocking(move || {
+        let selected = state
+            .store
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .selected_library()?;
+        start(&state, &selected.ok_or_else(ApiError::no_library)?)
+    })
+    .await
+}
+
+fn start(state: &AppState, root: &str) -> Result<StatusCode, ApiError> {
+    if state.scanner.start(PathBuf::from(root)) {
+        Ok(StatusCode::ACCEPTED)
+    } else {
+        Err(ApiError::scan_running())
+    }
+}
+
+async fn stop_scan(State(state): State<AppState>) -> StatusCode {
+    state.scanner.request_stop();
+    StatusCode::ACCEPTED
+}
+
+async fn weeks(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
+    query(state, |store, root| store.weeks(root)).await
+}
+
+async fn folders(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
+    query(state, |store, root| store.folders(root)).await
+}
+
+async fn problems(State(state): State<AppState>) -> ApiResult<Vec<Problem>> {
+    query(state, |store, root| store.problems(root)).await
+}
+
+/// Exactly one of the two must be given.
+#[derive(Deserialize)]
+struct PhotoFilter {
+    /// Date of the Monday.
+    week: Option<String>,
+    folder: Option<String>,
+}
+
+async fn photos(
+    State(state): State<AppState>,
+    Query(filter): Query<PhotoFilter>,
+) -> ApiResult<Vec<GalleryPhoto>> {
+    match (filter.week, filter.folder) {
+        (Some(week), None) => {
+            query(state, move |store, root| store.photos_of_week(root, &week)).await
+        }
+        (None, Some(folder)) => {
+            query(state, move |store, root| {
+                store.photos_of_folder(root, &folder)
+            })
+            .await
+        }
+        _ => Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "Indiquez une semaine ou un dossier.",
+        )),
+    }
+}
+
+async fn thumbnail(
+    State(state): State<AppState>,
+    UrlPath(hash): UrlPath<String>,
+) -> Result<Response, ApiError> {
+    let not_found = || ApiError::new(StatusCode::NOT_FOUND, "Miniature introuvable.");
+    // Only a real hash gets through, so the address cannot name another file.
+    let hash = blake3::Hash::from_hex(&hash).map_err(|_| not_found())?;
+    let content = blocking(move || state.thumbnails.read(&hash).map_err(|_| not_found())).await?;
+    let headers = [
+        (header::CONTENT_TYPE, "image/jpeg"),
+        // The name depends on the content, so the browser can keep it for ever.
+        (
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        ),
+    ];
+    Ok((headers, content).into_response())
+}
+
+#[derive(Deserialize)]
+struct DiskFolderQuery {
+    /// Absent to list the starting points: the disks on Windows.
+    path: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct DiskFolders {
+    path: Option<String>,
+    parent: Option<String>,
+    folders: Vec<DiskFolder>,
+}
+
+#[derive(Serialize)]
+struct DiskFolder {
+    name: String,
+    path: String,
+}
+
+/// Lets the user browse the disk to choose the library: a web page is not
+/// allowed to know the path of a folder picked in the browser's own dialog.
+async fn disk_folders(Query(query): Query<DiskFolderQuery>) -> ApiResult<DiskFolders> {
+    blocking(move || {
+        let Some(path) = query.path else {
+            return Ok(Json(DiskFolders {
+                path: None,
+                parent: None,
+                folders: originals::disk_roots()
+                    .iter()
+                    .filter_map(|root| disk_folder(root))
+                    .collect(),
+            }));
+        };
+        if !path.is_absolute() {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "Indiquez le chemin complet du dossier.",
+            ));
+        }
+        let folders = originals::subfolders(&path).map_err(|error| {
+            let message = format!("Dossier inaccessible ({error}).");
+            ApiError::new(StatusCode::NOT_FOUND, message)
+        })?;
+        Ok(Json(DiskFolders {
+            path: path.to_str().map(display_path),
+            parent: path.parent().and_then(Path::to_str).map(display_path),
+            folders: folders
+                .iter()
+                .filter_map(|path| disk_folder(path))
+                .collect(),
+        }))
+    })
+    .await
+}
+
+/// `None` for names that are not valid Unicode, which cannot be a library.
+fn disk_folder(path: &Path) -> Option<DiskFolder> {
+    let full = path.to_str()?;
+    let name = path.file_name().map_or(Some(full), |name| name.to_str())?;
+    Some(DiskFolder {
+        name: name.to_owned(),
+        path: display_path(full),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::body::{Body, to_bytes};
+    use axum::http::Request;
+    use serde_json::{Value, json};
+    use tower::ServiceExt;
+
+    use super::*;
+    use crate::scan::tests::Fixture;
+    use crate::scanner::Scanner;
+    use crate::test_support::TestPhoto;
+
+    /// The whole application, without a network port.
+    struct TestApp {
+        router: Router,
+        scanner: Arc<Scanner>,
+        // Last, so that the index is closed before its folder is deleted.
+        fixture: Fixture,
+    }
+
+    impl TestApp {
+        fn new() -> Self {
+            let fixture = Fixture::new(&[]);
+            let data_dir = fixture.data.path();
+            let scanner = Arc::new(Scanner::new(data_dir));
+            let store = Store::open(data_dir).unwrap();
+            let state = AppState::new(store, Arc::clone(&scanner), data_dir);
+            Self {
+                router: super::super::router(state),
+                scanner,
+                fixture,
+            }
+        }
+
+        async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header("host", "127.0.0.1:8420")
+                .header("content-type", "application/json")
+                .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
+                .unwrap();
+            self.router.clone().oneshot(request).await.unwrap()
+        }
+
+        async fn json(&self, path: &str) -> Value {
+            let response = self.send("GET", path, None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            serde_json::from_slice(&body).unwrap()
+        }
+
+        async fn choose(&self, path: &Path) -> StatusCode {
+            let body = json!({ "path": path });
+            self.send("PUT", "/api/library", Some(body)).await.status()
+        }
+
+        async fn wait_for_scan(&self) {
+            while self.scanner.is_running() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn from_choosing_a_folder_to_showing_its_photos() {
+        let app = TestApp::new();
+        let photo = TestPhoto::new(60, 40).taken("2019:07:14 10:30:00").jpeg();
+        app.fixture.library.write("Été/a.jpg", &photo);
+        app.fixture.library.write("broken.jpg", b"not a photo");
+
+        assert_eq!(app.json("/api/status").await["library"], Value::Null);
+        let refused = app.send("GET", "/api/weeks", None).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+
+        assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);
+        app.wait_for_scan().await;
+
+        let status = app.json("/api/status").await;
+        assert_eq!(status["library"]["photos"], 1);
+        assert_eq!(status["library"]["problems"], 1);
+        assert_eq!(status["scan"]["progress"], Value::Null);
+        assert_eq!(status["scan"]["last"]["outcome"], "completed");
+
+        let week = json!([{ "key": "2019-07-08", "count": 1 }]);
+        assert_eq!(app.json("/api/weeks").await, week);
+        let folder = json!([{ "key": "Été", "count": 1 }]);
+        assert_eq!(app.json("/api/folders").await, folder);
+        assert_eq!(app.json("/api/problems").await[0]["path"], "broken.jpg");
+
+        let by_week = app.json("/api/photos?week=2019-07-08").await;
+        assert_eq!(by_week, app.json("/api/photos?folder=%C3%89t%C3%A9").await);
+        assert_eq!(by_week[0]["path"], "Été/a.jpg");
+        assert_eq!(by_week[0]["taken_at"], "2019-07-14T10:30:00");
+        assert_eq!(by_week[0]["date_is_estimated"], false);
+
+        let path = format!("/api/thumbnails/{}", by_week[0]["hash"].as_str().unwrap());
+        let thumbnail = app.send("GET", &path, None).await;
+        assert_eq!(thumbnail.headers()[header::CONTENT_TYPE], "image/jpeg");
+        let content = to_bytes(thumbnail.into_body(), usize::MAX).await.unwrap();
+        assert!(image::load_from_memory(&content).is_ok());
+    }
+
+    #[tokio::test]
+    async fn invalid_requests_are_refused() {
+        let app = TestApp::new();
+        let absent = app.fixture.root.join("absent");
+        assert_eq!(app.choose(&absent).await, StatusCode::BAD_REQUEST);
+        let relative = Path::new("photos");
+        assert_eq!(app.choose(relative).await, StatusCode::BAD_REQUEST);
+        assert_eq!(app.json("/api/status").await["library"], Value::Null);
+
+        for (method, path, expected) in [
+            ("POST", "/api/scan", StatusCode::CONFLICT),
+            ("GET", "/api/photos", StatusCode::BAD_REQUEST),
+            ("GET", "/api/unknown", StatusCode::NOT_FOUND),
+            ("GET", "/api/thumbnails/abc", StatusCode::NOT_FOUND),
+            (
+                "GET",
+                "/api/thumbnails/..%2F..%2Findex.sqlite",
+                StatusCode::NOT_FOUND,
+            ),
+        ] {
+            let response = app.send(method, path, None).await;
+            assert_eq!(response.status(), expected, "{method} {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn every_answer_goes_through_the_protection() {
+        let app = TestApp::new();
+        for path in ["/", "/api/status"] {
+            let response = app.send("GET", path, None).await;
+            let headers = response.headers();
+            assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
+
+            let hostile = Request::get(path)
+                .header("host", "evil.example")
+                .body(Body::empty())
+                .unwrap();
+            let response = app.router.clone().oneshot(hostile).await.unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn disk_can_be_browsed_to_choose_a_folder() {
+        let app = TestApp::new();
+        app.fixture.library.write("Été/a.jpg", b"");
+        app.fixture.library.write("file.txt", b"");
+        assert!(!app.json("/api/disk-folders").await["folders"][0].is_null());
+
+        let root = app.fixture.root.to_str().unwrap();
+        let query = percent_encode(root);
+        let listed = app.json(&format!("/api/disk-folders?path={query}")).await;
+        let names: Vec<_> = listed["folders"].as_array().unwrap().iter().collect();
+        assert_eq!(names.len(), 1);
+        assert_eq!(names[0]["name"], "Été");
+        assert!(!listed["parent"].is_null());
+    }
+
+    /// Escapes every byte, which is always valid in an address.
+    fn percent_encode(text: &str) -> String {
+        text.bytes().map(|byte| format!("%{byte:02X}")).collect()
+    }
+}

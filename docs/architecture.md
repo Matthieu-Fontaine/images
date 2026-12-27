@@ -12,7 +12,8 @@ crates/app/    photo-app: everything that touches the outside world
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
   scan         inventory and processing
-  web          HTTP server and embedded interface
+  scanner      runs scans in the background, one at a time
+  web          HTTP server: JSON API, protection, embedded interface
 web/           Svelte + TypeScript interface
 .local/        index, thumbnails, temporary files; ignored by Git
 ```
@@ -41,7 +42,7 @@ The date is the EXIF capture date, kept as the camera's local time. Without one,
 
 Deleting only the thumbnails is not repaired by a scan yet, since the index still says the photos are done; deleting all of `.local/data` is.
 
-A scan starts when the application opens, and on request *(planned)*. A requested stop (Ctrl+C) lets the photos being read finish. After an interruption, even a crash, the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
+A scan starts when the application opens, when a folder is chosen, and on request. A requested stop (Ctrl+C) lets the photos being read finish. After an interruption, even a crash, the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
 
 ## Decisions
 
@@ -55,6 +56,7 @@ A scan starts when the application opens, and on request *(planned)*. A requeste
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
 | Gallery | Two tabs: timeline loaded week by week, and folders | Loading everything: slow with 100,000 photos |
+| Progress | The page asks for the status every second | Pushed events: more code on both sides for the same result |
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
@@ -64,7 +66,22 @@ To revisit in 0.2: in 0.1 a scan can rebuild everything in `.local/`, but the tr
 
 ## Network
 
-The server listens on `127.0.0.1` only. Its content security policy forbids the page from loading anything from another server. Rejecting requests sent by other websites comes with the API *(planned)*.
+The server listens on `127.0.0.1` only, which stops other machines but not a malicious page open in the user's browser. So every request must also name `127.0.0.1` or `localhost` as its host, and the API refuses requests that the browser attributes to another site. The content security policy forbids the page from loading anything from another server.
+
+## API
+
+All answers are JSON, except thumbnails. Errors have the form `{"error": "message for the user"}`.
+
+| Request | Purpose |
+|---|---|
+| `GET /api/status` | Library, counts, scan progress and result of the latest scan |
+| `PUT /api/library` `{"path"}` | Choose the library and scan it |
+| `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
+| `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
+| `GET /api/weeks`, `GET /api/folders` | Groups with their number of photos; a week is named by its Monday |
+| `GET /api/photos?week=` or `?folder=` | Photos of one group |
+| `GET /api/problems` | Unreadable, damaged or inaccessible files |
+| `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 
 ## Steps for 0.1
 
@@ -72,7 +89,7 @@ The server listens on `127.0.0.1` only. Its content security policy forbids the 
 - [x] 2. Inventory and SQLite index
 - [x] 3. Hash, date and thumbnails (JPEG, PNG)
 - [x] 4. Interruption, resume, unreadable files, detection of moved photos
-- [ ] 5. Web API, progress, scan at startup
+- [x] 5. Web API, progress, scan at startup
 - [ ] 6a. Interface: folder choice, progress, timeline, error list
 - [ ] 6b. Interface: folders
 - [ ] 7. HEIC, tried on copies of real photos

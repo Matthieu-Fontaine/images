@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use photo_core::inventory::{FileStamp, is_system_folder};
 use photo_core::media_kind::MediaKind;
@@ -48,6 +48,49 @@ pub enum IssueReason {
 /// Checks that the root is a folder whose content can be listed right now.
 pub fn check_root(root: &Path) -> io::Result<()> {
     fs::read_dir(root).map(|_| ())
+}
+
+/// Where browsing the computer starts: the disks on Windows, `/` elsewhere.
+pub fn disk_roots() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        // A and B were floppy drives.
+        ('C'..='Z')
+            .map(|letter| PathBuf::from(format!("{letter}:\\")))
+            .filter(|disk| disk.exists())
+            .collect()
+    } else {
+        vec![PathBuf::from("/")]
+    }
+}
+
+/// Folders directly inside `path`, in alphabetical order, without hidden and
+/// system ones.
+pub fn subfolders(path: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut folders = Vec::new();
+    for entry in fs::read_dir(path)? {
+        // One unreadable entry must not prevent choosing another folder.
+        let Ok(entry) = entry else { continue };
+        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_folder && !is_hidden(&entry) {
+            folders.push(entry.path());
+        }
+    }
+    folders.sort_by_key(|path| path.to_string_lossy().to_lowercase());
+    Ok(folders)
+}
+
+#[cfg(windows)]
+fn is_hidden(entry: &fs::DirEntry) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const HIDDEN: u32 = 0x2;
+    entry
+        .metadata()
+        .is_ok_and(|metadata| metadata.file_attributes() & HIDDEN != 0)
+}
+
+#[cfg(not(windows))]
+fn is_hidden(entry: &fs::DirEntry) -> bool {
+    entry.file_name().to_string_lossy().starts_with('.')
 }
 
 /// Reads the whole content of a photo.
