@@ -9,8 +9,9 @@ crates/core/   photo-core: pure domain logic (types, scan rules, date choice)
 crates/app/    photo-app: everything that touches the outside world
   originals    only module that touches the user's files, read-only
   store        SQLite index
-  media/       EXIF, decoding, thumbnails (planned)
-  scan         inventory; processing, progress, cancellation (planned)
+  media        capture date, decoding, thumbnail creation; works on bytes only
+  thumbnails   thumbnail files in the data folder
+  scan         inventory and processing; cancellation (planned)
   web          HTTP server and embedded interface
 web/           Svelte + TypeScript interface
 .local/        index, thumbnails, temporary files; ignored by Git
@@ -21,7 +22,7 @@ web/           Svelte + TypeScript interface
 ## File safety
 
 - `clippy.toml` lists the standard library functions that can create, change, move or delete a file. Using one is a lint error unless the code carries an explicit `#[expect]` with a reason. This covers our code, not our dependencies, and does not replace review.
-- A test compares contents, names and modification dates before and after an inventory.
+- A test compares contents, names and modification dates before and after a scan.
 - Symbolic links are not followed. Cloud files that are not downloaded are reported, not opened. Recycle bins and other system folders are skipped.
 - If the library root is unreachable, the scan is refused and the index is kept. A file that is not found is marked missing, never removed from the index.
 - If no photo is found although the index knows some, the scan is refused too: an unplugged disk can leave an empty folder behind. Photos under an unreadable folder are not marked missing.
@@ -29,9 +30,15 @@ web/           Svelte + TypeScript interface
 ## Scan
 
 1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending. No file is opened. The whole inventory is one transaction: an interruption leaves the previous index intact.
-2. **Processing** *(planned)*: for each pending file, read it once, compute its BLAKE3 hash, date and thumbnail, then save the result.
+2. **Processing**: up to four threads each read a pending file once, compute its BLAKE3 hash, date and thumbnail. A single thread writes the results to the index, one by one.
+   - A photo that cannot be decoded is marked `failed` and not retried until it changes. HEIC is in that case until step 7, which must set those rows back to `pending`.
+   - A photo that cannot be read (locked, changed meanwhile) stays `pending`. If the library itself has become unreachable, the scan stops.
 
 3. **Moves** *(planned)*: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move.
+
+The date is the EXIF capture date, kept as the camera's local time. Without one, the file's modification date is used and marked as such.
+
+Deleting only the thumbnails is not repaired by a scan yet, since the index still says the photos are done; deleting all of `.local/data` is.
 
 A scan starts when the application opens, and on request *(planned)*. After an interruption the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
 
@@ -62,7 +69,7 @@ The server listens on `127.0.0.1` only. Its content security policy forbids the 
 
 - [x] 1. Repository, skeleton, documentation
 - [x] 2. Inventory and SQLite index
-- [ ] 3. Hash, date and thumbnails (JPEG, PNG)
+- [x] 3. Hash, date and thumbnails (JPEG, PNG)
 - [ ] 4. Interruption, resume, unreadable files, detection of moved photos
 - [ ] 5. Web API, progress, scan at startup
 - [ ] 6a. Interface: folder choice, progress, timeline, error list
@@ -83,7 +90,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p photo-app                  # http://127.0.0.1:8420
-cargo run -p photo-app -- scan <folder> # inventory only
+cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```
 
 `PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder.

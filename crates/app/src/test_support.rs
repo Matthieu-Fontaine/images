@@ -5,10 +5,90 @@
 )]
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use exif::experimental::Writer;
+use exif::{Field, In, Tag, Value};
+use image::codecs::jpeg::JpegEncoder;
+use image::{ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 use tempfile::TempDir;
+
+/// Builds JPEG photos, red on the left half and blue on the right.
+pub struct TestPhoto {
+    image: RgbImage,
+    exif_fields: Vec<Field>,
+    icc_profile: Option<Vec<u8>>,
+}
+
+impl TestPhoto {
+    pub fn new(width: u32, height: u32) -> Self {
+        let image = RgbImage::from_fn(width, height, |x, _| {
+            Rgb(if x < width / 2 {
+                [255, 0, 0]
+            } else {
+                [0, 0, 255]
+            })
+        });
+        Self {
+            image,
+            exif_fields: Vec::new(),
+            icc_profile: None,
+        }
+    }
+
+    pub fn taken(self, date: &str) -> Self {
+        let value = Value::Ascii(vec![date.as_bytes().to_vec()]);
+        self.exif_field(Tag::DateTimeOriginal, value)
+    }
+
+    pub fn orientation(self, orientation: u16) -> Self {
+        self.exif_field(Tag::Orientation, Value::Short(vec![orientation]))
+    }
+
+    pub fn icc_profile(mut self, profile: Vec<u8>) -> Self {
+        self.icc_profile = Some(profile);
+        self
+    }
+
+    fn exif_field(mut self, tag: Tag, value: Value) -> Self {
+        self.exif_fields.push(Field {
+            tag,
+            ifd_num: In::PRIMARY,
+            value,
+        });
+        self
+    }
+
+    pub fn jpeg(&self) -> Vec<u8> {
+        let mut content = Vec::new();
+        let mut encoder = JpegEncoder::new(&mut content);
+        if !self.exif_fields.is_empty() {
+            let mut writer = Writer::new();
+            for field in &self.exif_fields {
+                writer.push_field(field);
+            }
+            let mut block = io::Cursor::new(Vec::new());
+            writer.write(&mut block, false).unwrap();
+            encoder.set_exif_metadata(block.into_inner()).unwrap();
+        }
+        if let Some(profile) = &self.icc_profile {
+            encoder.set_icc_profile(profile.clone()).unwrap();
+        }
+        encoder.encode_image(&self.image).unwrap();
+        content
+    }
+}
+
+/// A PNG image of a single colour, with transparency.
+pub fn png(width: u32, height: u32, colour: [u8; 4]) -> Vec<u8> {
+    let mut content = io::Cursor::new(Vec::new());
+    RgbaImage::from_pixel(width, height, Rgba(colour))
+        .write_to(&mut content, image::ImageFormat::Png)
+        .unwrap();
+    content.into_inner()
+}
 
 /// A folder deleted with its content at the end of the test.
 pub struct TestFolder(TempDir);

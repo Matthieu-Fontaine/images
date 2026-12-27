@@ -1,13 +1,16 @@
 //! The user's files. Only this module touches them, and only to read.
 
-use std::fs::Metadata;
-use std::io;
+use std::fs::{self, File, Metadata};
+use std::io::{self, Read};
 use std::path::Path;
 
 use photo_core::inventory::{FileStamp, is_system_folder};
 use photo_core::media_kind::MediaKind;
 use photo_core::relative_path::RelativePath;
 use walkdir::{DirEntry, WalkDir};
+
+/// Photos are read whole in memory; this bounds what a mislabelled file can use.
+const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Something met while walking the library. Other files are silently ignored.
 #[derive(Debug)]
@@ -36,11 +39,57 @@ pub enum IssueReason {
     InvalidName,
     #[error("présent uniquement dans le cloud, non téléchargé")]
     NotDownloaded,
+    #[error("fichier trop volumineux pour une photo")]
+    TooLarge,
+    #[error("modifié pendant la lecture")]
+    ChangedWhileReading,
 }
 
 /// Checks that the root is a folder whose content can be listed right now.
 pub fn check_root(root: &Path) -> io::Result<()> {
-    std::fs::read_dir(root).map(|_| ())
+    fs::read_dir(root).map(|_| ())
+}
+
+/// Reads the whole content of a photo.
+pub fn read(root: &Path, path: &RelativePath) -> Result<Vec<u8>, IssueReason> {
+    let mut native = root.to_owned();
+    native.extend(path.segments());
+
+    // The file may have changed nature since the inventory, so check again
+    // before opening it. symlink_metadata does not follow links.
+    let metadata = fs::symlink_metadata(&native).map_err(IssueReason::Unreadable)?;
+    if !metadata.is_file() {
+        let error = io::Error::other("ce n'est plus un fichier ordinaire");
+        return Err(IssueReason::Unreadable(error));
+    }
+    if is_cloud_only(&metadata) {
+        return Err(IssueReason::NotDownloaded);
+    }
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(IssueReason::TooLarge);
+    }
+
+    // File::open gives read-only access.
+    let mut file = File::open(&native).map_err(IssueReason::Unreadable)?;
+    read_stable(&mut file).map_err(IssueReason::Unreadable)?
+}
+
+/// Reads an open file, refusing a mix of two versions if another program is
+/// writing to it at the same time.
+fn read_stable(file: &mut File) -> io::Result<Result<Vec<u8>, IssueReason>> {
+    let before = file.metadata()?;
+    let mut content = Vec::new();
+    file.take(MAX_FILE_BYTES).read_to_end(&mut content)?;
+    let after = file.metadata()?;
+
+    let unchanged = before.len() == after.len()
+        && before.modified()? == after.modified()?
+        && content.len() as u64 == after.len();
+    Ok(if unchanged {
+        Ok(content)
+    } else {
+        Err(IssueReason::ChangedWhileReading)
+    })
 }
 
 /// Walks the library without opening any file: names, sizes and dates come from

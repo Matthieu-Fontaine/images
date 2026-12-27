@@ -1,4 +1,6 @@
-//! Scan of a library. For now, only its first phase: the inventory.
+//! Scan of a library: the inventory, then the processing of pending photos.
+
+mod processing;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,6 +9,8 @@ use photo_core::inventory::{Change, compare};
 
 use crate::originals::{self, Found, Issue};
 use crate::store::{Store, StoreError};
+
+pub use processing::process_pending;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {
@@ -21,8 +25,54 @@ pub enum ScanError {
          l'index reste inchangé"
     )]
     LooksEmpty,
+    #[error("impossible d'enregistrer une miniature ({0})")]
+    Thumbnail(io::Error),
     #[error(transparent)]
     Store(#[from] StoreError),
+}
+
+/// The library and the data folder, checked and in canonical form: this makes
+/// "D:\Photos" and "d:\photos\" the same library, and allows the data folder to
+/// be recognised wherever it is.
+#[derive(Debug)]
+pub struct Location {
+    root: PathBuf,
+    /// How the index identifies the library.
+    root_name: String,
+    data_dir: PathBuf,
+}
+
+impl Location {
+    pub fn new(root: &Path, data_dir: &Path) -> Result<Self, ScanError> {
+        let canonical = |path: &Path| {
+            path.canonicalize()
+                .map_err(|source| ScanError::RootUnavailable {
+                    path: path.to_owned(),
+                    source,
+                })
+        };
+        let root = canonical(root)?;
+        let data_dir = canonical(data_dir)?;
+        if root.starts_with(&data_dir) {
+            return Err(ScanError::RootInsideData);
+        }
+        let root_name = root.to_str().ok_or(ScanError::InvalidRootName)?.to_owned();
+        let location = Self {
+            root,
+            root_name,
+            data_dir,
+        };
+        location.check()?;
+        Ok(location)
+    }
+
+    /// Checks that the library is still reachable.
+    fn check(&self) -> Result<(), ScanError> {
+        originals::check_root(&self.root).map_err(|source| ScanError::RootUnavailable {
+            path: self.root.clone(),
+            source,
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -43,28 +93,13 @@ pub struct InventorySummary {
 /// All or nothing: on error, the index stays as it was.
 pub fn take_inventory(
     store: &mut Store,
-    root: &Path,
-    data_dir: &Path,
+    location: &Location,
 ) -> Result<InventorySummary, ScanError> {
-    let unavailable = |source| ScanError::RootUnavailable {
-        path: root.to_owned(),
-        source,
-    };
-    // Canonical paths make "D:\Photos" and "d:\photos\" the same library, and
-    // allow the data folder to be recognised wherever it is.
-    let canonical_root = root.canonicalize().map_err(unavailable)?;
-    originals::check_root(&canonical_root).map_err(unavailable)?;
-    let data_dir = data_dir.canonicalize().map_err(unavailable)?;
-    if canonical_root.starts_with(&data_dir) {
-        return Err(ScanError::RootInsideData);
-    }
-
-    let root_name = canonical_root.to_str().ok_or(ScanError::InvalidRootName)?;
-    let writer = store.begin_inventory(root_name)?;
+    let writer = store.begin_inventory(&location.root_name)?;
     let had_photos = writer.has_present_photos()?;
     let mut summary = InventorySummary::default();
 
-    for found in originals::walk(&canonical_root, &data_dir) {
+    for found in originals::walk(&location.root, &location.data_dir) {
         match found {
             Found::Photo { path, stamp } => match compare(writer.known_stamp(&path)?, stamp) {
                 Change::New => {
@@ -101,21 +136,23 @@ pub fn take_inventory(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::test_support::TestFolder;
 
     /// A temporary library and, elsewhere, a temporary data folder.
-    struct Fixture {
+    pub struct Fixture {
         // First, because fields are dropped in order: Windows cannot delete the
         // data folder while the index inside it is still open.
-        store: Store,
-        library: TestFolder,
-        data: TestFolder,
+        pub store: Store,
+        pub library: TestFolder,
+        pub data: TestFolder,
+        /// The library itself, unless a test moves it to a subfolder.
+        pub root: PathBuf,
     }
 
     impl Fixture {
-        fn new(files: &[&str]) -> Self {
+        pub fn new(files: &[&str]) -> Self {
             let library = TestFolder::new();
             for file in files {
                 library.write(file, b"content");
@@ -124,20 +161,26 @@ mod tests {
             let store = Store::open(data.path()).unwrap();
             Self {
                 store,
+                root: library.path().to_owned(),
                 library,
                 data,
             }
         }
 
-        fn scan(&mut self) -> Result<InventorySummary, ScanError> {
-            take_inventory(&mut self.store, self.library.path(), self.data.path())
+        pub fn location(&self) -> Location {
+            Location::new(&self.root, self.data.path()).unwrap()
+        }
+
+        pub fn inventory(&mut self) -> Result<InventorySummary, ScanError> {
+            let location = Location::new(&self.root, self.data.path())?;
+            take_inventory(&mut self.store, &location)
         }
     }
 
     #[test]
     fn finds_photos_in_subfolders_and_ignores_other_files() {
         let mut fixture = Fixture::new(&["a.jpg", "Été/plage/B.HEIC", "film.mp4", "cv.pdf"]);
-        let summary = fixture.scan().unwrap();
+        let summary = fixture.inventory().unwrap();
 
         assert_eq!((summary.new, summary.videos), (2, 1));
         assert_eq!(summary.pending, 2);
@@ -147,12 +190,12 @@ mod tests {
     #[test]
     fn second_inventory_only_reports_differences() {
         let mut fixture = Fixture::new(&["same.jpg", "resized.jpg", "touched.jpg"]);
-        fixture.scan().unwrap();
+        fixture.inventory().unwrap();
         fixture.library.write("resized.jpg", b"longer content");
         fixture.library.set_modified("touched.jpg", 1_000);
         fixture.library.write("new.jpg", b"content");
 
-        let summary = fixture.scan().unwrap();
+        let summary = fixture.inventory().unwrap();
         assert_eq!(
             (summary.new, summary.modified, summary.unchanged),
             (1, 2, 1)
@@ -163,44 +206,41 @@ mod tests {
     #[test]
     fn removed_photo_is_marked_missing_then_recognised_when_it_returns() {
         let mut fixture = Fixture::new(&["a.jpg", "b.jpg"]);
-        fixture.scan().unwrap();
+        fixture.inventory().unwrap();
 
         fixture.library.rename("b.jpg", "b.away");
-        assert_eq!(fixture.scan().unwrap().newly_missing, 1);
-        assert_eq!(fixture.scan().unwrap().newly_missing, 0);
+        assert_eq!(fixture.inventory().unwrap().newly_missing, 1);
+        assert_eq!(fixture.inventory().unwrap().newly_missing, 0);
 
         fixture.library.rename("b.away", "b.jpg");
-        let summary = fixture.scan().unwrap();
+        let summary = fixture.inventory().unwrap();
         assert_eq!((summary.new, summary.unchanged, summary.pending), (0, 2, 2));
     }
 
     #[test]
     fn unreachable_folder_is_refused_and_keeps_the_index() {
-        let parent = TestFolder::new();
-        parent.write("library/a.jpg", b"content");
-        let data = TestFolder::new();
-        let mut store = Store::open(data.path()).unwrap();
-        let root = parent.path().join("library");
-        take_inventory(&mut store, &root, data.path()).unwrap();
+        let mut fixture = Fixture::new(&["library/a.jpg"]);
+        fixture.root = fixture.root.join("library");
+        fixture.inventory().unwrap();
 
-        parent.rename("library", "unplugged");
-        let refused = take_inventory(&mut store, &root, data.path());
+        fixture.library.rename("library", "unplugged");
+        let refused = fixture.inventory();
         assert!(matches!(refused, Err(ScanError::RootUnavailable { .. })));
 
-        parent.rename("unplugged", "library");
-        let summary = take_inventory(&mut store, &root, data.path()).unwrap();
+        fixture.library.rename("unplugged", "library");
+        let summary = fixture.inventory().unwrap();
         assert_eq!((summary.new, summary.unchanged), (0, 1));
     }
 
     #[test]
     fn suddenly_empty_folder_is_refused_and_keeps_the_index() {
         let mut fixture = Fixture::new(&["a.jpg"]);
-        fixture.scan().unwrap();
+        fixture.inventory().unwrap();
         fixture.library.rename("a.jpg", "a.away");
-        assert!(matches!(fixture.scan(), Err(ScanError::LooksEmpty)));
+        assert!(matches!(fixture.inventory(), Err(ScanError::LooksEmpty)));
 
         fixture.library.rename("a.away", "a.jpg");
-        assert_eq!(fixture.scan().unwrap().unchanged, 1);
+        assert_eq!(fixture.inventory().unwrap().unchanged, 1);
     }
 
     #[test]
@@ -212,10 +252,10 @@ mod tests {
         let data_dir = library.path().join("app").join("data");
         let mut store = Store::open(&data_dir).unwrap();
 
-        let summary = take_inventory(&mut store, library.path(), &data_dir).unwrap();
-        assert_eq!(summary.new, 1);
+        let location = Location::new(library.path(), &data_dir).unwrap();
+        assert_eq!(take_inventory(&mut store, &location).unwrap().new, 1);
 
-        let refused = take_inventory(&mut store, &data_dir, &data_dir);
+        let refused = Location::new(&data_dir, &data_dir);
         assert!(matches!(refused, Err(ScanError::RootInsideData)));
     }
 
@@ -223,8 +263,8 @@ mod tests {
     fn inventory_leaves_the_library_unchanged() {
         let mut fixture = Fixture::new(&["a.jpg", "sub/b.png", "film.mp4", "cv.pdf"]);
         let before = fixture.library.snapshot();
-        fixture.scan().unwrap();
-        fixture.scan().unwrap();
+        fixture.inventory().unwrap();
+        fixture.inventory().unwrap();
         assert_eq!(fixture.library.snapshot(), before);
     }
 
@@ -235,17 +275,17 @@ mod tests {
         let root = fixture.library.path();
         std::os::unix::fs::symlink(root.join("real"), root.join("folder-link")).unwrap();
         std::os::unix::fs::symlink(root.join("real/a.jpg"), root.join("link.jpg")).unwrap();
-        assert_eq!(fixture.scan().unwrap().new, 1);
+        assert_eq!(fixture.inventory().unwrap().new, 1);
     }
 
     #[cfg(unix)]
     #[test]
     fn unreadable_folder_is_reported_without_losing_its_photos() {
         let mut fixture = Fixture::new(&["a.jpg", "locked/b.jpg"]);
-        fixture.scan().unwrap();
+        fixture.inventory().unwrap();
 
         fixture.library.set_mode("locked", 0o000);
-        let summary = fixture.scan();
+        let summary = fixture.inventory();
         // Restore before asserting, so that the folder can always be cleaned up.
         fixture.library.set_mode("locked", 0o755);
 

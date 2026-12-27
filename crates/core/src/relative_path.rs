@@ -24,6 +24,11 @@ impl RelativePath {
         Some(Self(names.join("/")))
     }
 
+    /// Names of the folders, then of the file.
+    pub fn segments(&self) -> impl Iterator<Item = &str> {
+        self.0.split('/')
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }

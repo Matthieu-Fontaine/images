@@ -18,6 +18,12 @@ rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 walkdir = "2.5"
 # Index. "bundled" compiles SQLite with the application: nothing to install.
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+# Content hashes.
+blake3 = "1.8.9"
+# Decodes photos and writes thumbnails; only the formats we need.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+# Reads the capture date inside the EXIF block.
+kamadak-exif = "0.6.2"
 # Generates the boilerplate of error types.
 thiserror = "2"
 

@@ -2,12 +2,19 @@
 
 use std::path::Path;
 
+use photo_core::capture_date::CaptureDate;
 use photo_core::inventory::FileStamp;
 use photo_core::relative_path::RelativePath;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
-const SCHEMA_VERSION: i64 = 1;
-const SCHEMA: &str = include_str!("store/schema.sql");
+use crate::media::AnalysedPhoto;
+
+/// Applied in order, once each. A migration that has been released is never
+/// edited: changing the schema means adding a file.
+const MIGRATIONS: [&str; 2] = [
+    include_str!("store/migrations/0001_inventory.sql"),
+    include_str!("store/migrations/0002_processing.sql"),
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -15,9 +22,18 @@ pub enum StoreError {
     Database(#[from] rusqlite::Error),
     #[error("l'index a été créé par une version plus récente de l'application")]
     TooRecent,
+    #[error("l'index contient un chemin non valide : {0}")]
+    InvalidPath(String),
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
+
+/// A photo waiting to be read.
+#[derive(Debug)]
+pub struct PendingPhoto {
+    pub id: i64,
+    pub path: RelativePath,
+}
 
 pub struct Store {
     connection: Connection,
@@ -29,21 +45,67 @@ impl Store {
         let mut connection = Connection::open(data_dir.join("index.sqlite"))?;
         // WAL lets the interface read the index while a scan writes to it.
         connection.pragma_update(None, "journal_mode", "WAL")?;
+        // With WAL, NORMAL cannot corrupt the index. A power cut may lose the
+        // latest results, which the next scan computes again.
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
-
-        let transaction = connection.transaction()?;
-        let version: i64 =
-            transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        match version {
-            0 => {
-                transaction.execute_batch(SCHEMA)?;
-                transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            }
-            SCHEMA_VERSION => {}
-            _ => return Err(StoreError::TooRecent),
-        }
-        transaction.commit()?;
+        migrate(&mut connection)?;
         Ok(Self { connection })
+    }
+
+    /// Photos to process, folder by folder to spare hard disks.
+    pub fn pending_photos(&self, root: &str) -> Result<Vec<PendingPhoto>> {
+        let mut statement = self.connection.prepare(
+            "SELECT photo.id, path FROM photo JOIN library ON library.id = library_id
+             WHERE root = ?1 AND status = 'pending' AND missing = 0
+             ORDER BY path",
+        )?;
+        let rows = statement.query_map([root], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?;
+        rows.map(|row| {
+            let (id, path) = row?;
+            let path = RelativePath::new(Path::new(&path)).ok_or(StoreError::InvalidPath(path))?;
+            Ok(PendingPhoto { id, path })
+        })
+        .collect()
+    }
+
+    pub fn save_done(&self, id: i64, hash: &blake3::Hash, photo: &AnalysedPhoto) -> Result<()> {
+        // Without a camera date, SQLite converts the file's date to local time.
+        self.connection
+            .prepare_cached(
+                "UPDATE photo SET
+                     status = 'done',
+                     error = NULL,
+                     hash = ?2,
+                     taken_at = coalesce(
+                         ?3,
+                         strftime('%Y-%m-%dT%H:%M:%S',
+                                  modified_ns / 1000000000, 'unixepoch', 'localtime'),
+                         '1970-01-01T00:00:00'),
+                     taken_at_source = iif(?3 IS NULL, 'file', 'exif'),
+                     width = ?4,
+                     height = ?5
+                 WHERE id = ?1",
+            )?
+            .execute(params![
+                id,
+                hash.to_hex().as_str(),
+                photo.taken.as_ref().map(CaptureDate::as_str),
+                photo.width,
+                photo.height
+            ])?;
+        Ok(())
+    }
+
+    pub fn save_failed(&self, id: i64, hash: &blake3::Hash, error: &str) -> Result<()> {
+        self.connection
+            .prepare_cached(
+                "UPDATE photo SET status = 'failed', error = ?3, hash = ?2 WHERE id = ?1",
+            )?
+            .execute(params![id, hash.to_hex().as_str(), error])?;
+        Ok(())
     }
 
     /// Starts an inventory of the library located at `root`.
@@ -62,6 +124,19 @@ impl Store {
             scan_number,
         })
     }
+}
+
+fn migrate(connection: &mut Connection) -> Result<()> {
+    let transaction = connection.transaction()?;
+    let version: usize = transaction.pragma_query_value(None, "user_version", |row| {
+        Ok(usize::try_from(row.get::<_, i64>(0)?).unwrap_or(usize::MAX))
+    })?;
+    let missing = MIGRATIONS.get(version..).ok_or(StoreError::TooRecent)?;
+    for migration in missing {
+        transaction.execute_batch(migration)?;
+    }
+    transaction.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
+    Ok(transaction.commit()?)
 }
 
 /// Records one inventory. Nothing is saved until [`commit`](Self::commit):
@@ -100,6 +175,8 @@ impl InventoryWriter<'_> {
                      size = excluded.size,
                      modified_ns = excluded.modified_ns,
                      status = excluded.status,
+                     -- The old hash no longer describes the file.
+                     hash = NULL,
                      last_seen_scan = excluded.last_seen_scan,
                      missing = 0",
             )?
@@ -171,6 +248,35 @@ impl InventoryWriter<'_> {
     }
 }
 
+/// What tests check about a photo.
+#[cfg(test)]
+pub struct StoredPhoto {
+    pub status: String,
+    pub hash: Option<String>,
+    pub taken_at: Option<String>,
+    pub taken_at_source: Option<String>,
+}
+
+#[cfg(test)]
+impl Store {
+    pub fn photo(&self, path: &str) -> StoredPhoto {
+        self.connection
+            .query_row(
+                "SELECT status, hash, taken_at, taken_at_source FROM photo WHERE path = ?1",
+                [path],
+                |row| {
+                    Ok(StoredPhoto {
+                        status: row.get(0)?,
+                        hash: row.get(1)?,
+                        taken_at: row.get(2)?,
+                        taken_at_source: row.get(3)?,
+                    })
+                },
+            )
+            .unwrap()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,7 +288,7 @@ mod tests {
         let store = Store::open(folder.path()).unwrap();
         store
             .connection
-            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .pragma_update(None, "user_version", MIGRATIONS.len() as i64 + 1)
             .unwrap();
         drop(store);
 
@@ -190,6 +296,25 @@ mod tests {
             Store::open(folder.path()),
             Err(StoreError::TooRecent)
         ));
+    }
+
+    #[test]
+    fn upgrades_an_index_from_a_previous_version_without_losing_it() {
+        let folder = TestFolder::new();
+        let old = Connection::open(folder.path().join("index.sqlite")).unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.execute_batch(
+            "PRAGMA user_version = 1;
+             INSERT INTO library (root) VALUES ('root');
+             INSERT INTO photo (library_id, path, size, modified_ns, status, last_seen_scan)
+             VALUES (1, 'a.jpg', 1, 1, 'pending', 1);",
+        )
+        .unwrap();
+        drop(old);
+
+        let store = Store::open(folder.path()).unwrap();
+        assert_eq!(store.pending_photos("root").unwrap().len(), 1);
+        assert_eq!(store.photo("a.jpg").hash, None);
     }
 
     #[test]
