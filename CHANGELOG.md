@@ -4,7 +4,8 @@
 
 ### Ajouté
 - Squelette du projet : logique métier et application en Rust, interface en Svelte.
-- Serveur local, accessible uniquement depuis cette machine, qui affiche une page d'accueil vide.
+- Serveur local, accessible uniquement depuis cette machine.
+- Page web : choix du dossier, progression et arrêt du scan, chronologie semaine par semaine, liste des problèmes.
 - API web : choix du dossier, scan en arrière-plan avec progression, photos par semaine et par dossier, miniatures.
 - Scan automatique au démarrage de l'application.
 - Refus des requêtes venant d'autres sites web.

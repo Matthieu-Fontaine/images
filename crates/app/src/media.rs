@@ -47,7 +47,7 @@ pub struct AnalysedPhoto {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
-    #[error("format pas encore pris en charge")]
+    #[error("format non reconnu, ou pas encore pris en charge")]
     UnsupportedFormat,
     #[error("image trop grande pour être décodée")]
     TooLarge,

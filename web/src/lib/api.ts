@@ -1,0 +1,92 @@
+// Calls to the local server. The types mirror what the Rust code sends.
+
+export interface Status {
+  /** Null until the user has chosen a folder. */
+  library: Library | null
+  scan: { progress: Progress | null; last: ScanEnd | null }
+}
+
+export interface Library {
+  root: string
+  photos: number
+  missing: number
+  problems: number
+}
+
+export type Progress =
+  | { phase: 'inventory'; found: number }
+  | { phase: 'reading'; finished: number; total: number }
+
+export type ScanEnd =
+  | { outcome: 'completed'; added: number; modified: number; moved: number }
+  | { outcome: 'interrupted' }
+  | { outcome: 'failed'; message: string }
+
+/** A week, named by its Monday, or a folder, named by its path. */
+export interface Group {
+  key: string
+  count: number
+}
+
+export interface Photo {
+  id: number
+  path: string
+  hash: string
+  /** `YYYY-MM-DDTHH:MM:SS`, local time where the photo was taken. */
+  taken_at: string
+  date_is_estimated: boolean
+  width: number
+  height: number
+  incomplete: boolean
+}
+
+export interface Problem {
+  path: string
+  reason: string
+}
+
+export interface DiskFolders {
+  /** Null for the list of disks. */
+  path: string | null
+  parent: string | null
+  folders: { name: string; path: string }[]
+}
+
+/** Sends a request; on failure, throws an error whose message can be shown. */
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      ...(body !== undefined && {
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    })
+  } catch {
+    throw new Error("L'application ne répond pas. Est-elle toujours lancée ?")
+  }
+  if (!response.ok) {
+    const answer: { error?: string } = await response.json().catch(() => ({}))
+    throw new Error(answer.error ?? `Erreur inattendue (${response.status}).`)
+  }
+  return response
+}
+
+async function get<T>(path: string): Promise<T> {
+  return (await send('GET', path)).json()
+}
+
+export const getStatus = () => get<Status>('/status')
+export const getWeeks = () => get<Group[]>('/weeks')
+export const getPhotosOfWeek = (monday: string) =>
+  get<Photo[]>(`/photos?week=${encodeURIComponent(monday)}`)
+export const getProblems = () => get<Problem[]>('/problems')
+export const getDiskFolders = (path: string | null) =>
+  get<DiskFolders>(path === null ? '/disk-folders' : `/disk-folders?path=${encodeURIComponent(path)}`)
+
+export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
+export const startScan = () => send('POST', '/scan')
+export const stopScan = () => send('POST', '/scan/stop')
+
+export const thumbnailUrl = (photo: Photo) => `/api/thumbnails/${photo.hash}`

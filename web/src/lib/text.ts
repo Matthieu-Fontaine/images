@@ -1,0 +1,38 @@
+// Dates and numbers written in French.
+
+const MONTHS = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+]
+
+// UTC everywhere: these are calendar dates, which the time zone of the computer
+// must not shift by a day.
+const day = (date: Date) => (date.getUTCDate() === 1 ? '1er' : `${date.getUTCDate()}`)
+const month = (date: Date) => MONTHS[date.getUTCMonth()]
+
+/** `2025-07-14` gives "Semaine du 14 au 20 juillet 2025". */
+export function weekTitle(monday: string): string {
+  const start = new Date(`${monday}T00:00:00Z`)
+  const end = new Date(start)
+  end.setUTCDate(end.getUTCDate() + 6)
+
+  // The start only repeats what differs from the end.
+  let from = day(start)
+  if (start.getUTCMonth() !== end.getUTCMonth()) from += ` ${month(start)}`
+  if (start.getUTCFullYear() !== end.getUTCFullYear()) from += ` ${start.getUTCFullYear()}`
+  return `Semaine du ${from} au ${day(end)} ${month(end)} ${end.getUTCFullYear()}`
+}
+
+/** `2019-07-14T10:30:00` gives "14 juillet 2019 à 10:30". */
+export function dateAndTime(taken: string): string {
+  const date = new Date(`${taken}Z`)
+  return `${day(date)} ${month(date)} ${date.getUTCFullYear()} à ${taken.slice(11, 16)}`
+}
+
+const numbers = new Intl.NumberFormat('fr-FR')
+
+/** `count(1234, 'photo')` gives "1 234 photos". */
+export function count(value: number, noun: string, plural = `${noun}s`): string {
+  // In French, 0 and 1 are singular.
+  return `${numbers.format(value)} ${value < 2 ? noun : plural}`
+}

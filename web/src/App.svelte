@@ -1,17 +1,206 @@
-<main>
-  <h1>Photos</h1>
-  <p>Aucune bibliothèque pour le moment.</p>
-</main>
+<script lang="ts">
+  import { onMount } from 'svelte'
+
+  import FolderPicker from './components/FolderPicker.svelte'
+  import ProblemList from './components/ProblemList.svelte'
+  import ScanBar from './components/ScanBar.svelte'
+  import Timeline from './components/Timeline.svelte'
+  import { getStatus, startScan, stopScan, type Status } from './lib/api'
+  import { count } from './lib/text'
+
+  const POLL_DURING_SCAN_MS = 1_000
+  const POLL_AT_REST_MS = 5_000
+
+  let status = $state.raw<Status | null>(null)
+  let error = $state('')
+  let view = $state<'timeline' | 'problems'>('timeline')
+  let choosing = $state(false)
+  /** Incremented when photos already loaded may be out of date. */
+  let revision = $state(0)
+
+  const library = $derived(status?.library)
+  const scanFailure = $derived(
+    status?.scan.progress === null && status.scan.last?.outcome === 'failed'
+      ? status.scan.last.message
+      : '',
+  )
+  let mustReload = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  onMount(() => {
+    void refresh()
+    return () => clearTimeout(timer)
+  })
+
+  async function refresh() {
+    try {
+      const latest = await getStatus()
+      const scanning = latest.scan.progress !== null
+      status = latest
+      error = ''
+      if (scanning) {
+        mustReload = true
+      } else if (mustReload) {
+        mustReload = false
+        revision++
+      }
+    } catch (failure) {
+      error = (failure as Error).message
+      // The application may have been restarted when it answers again.
+      mustReload = true
+    }
+    // Cleared again: a click may have started another refresh meanwhile.
+    clearTimeout(timer)
+    timer = setTimeout(refresh, status?.scan.progress ? POLL_DURING_SCAN_MS : POLL_AT_REST_MS)
+  }
+
+  /** Runs a command, then shows its effect without waiting for the next poll. */
+  async function run(command: () => Promise<unknown>) {
+    try {
+      await command()
+      // A short scan can be over before the next status request sees it.
+      mustReload = true
+      await refresh()
+    } catch (failure) {
+      error = (failure as Error).message
+    }
+  }
+
+  function chosen() {
+    choosing = false
+    view = 'timeline'
+    mustReload = true
+    void refresh()
+  }
+</script>
+
+<div class="app">
+  {#if error}
+    <p class="alert" role="alert">{error}</p>
+  {/if}
+
+  {#if status && (!library || choosing)}
+    <main>
+      <FolderPicker
+        onchosen={chosen}
+        oncancel={library ? () => (choosing = false) : undefined}
+      />
+    </main>
+  {:else if status && library}
+    <header>
+      <nav>
+        <button
+          class="tab"
+          aria-current={view === 'timeline' ? 'page' : undefined}
+          onclick={() => (view = 'timeline')}
+        >
+          Chronologie
+        </button>
+        {#if library.problems > 0 || view === 'problems'}
+          <button
+            class="tab"
+            aria-current={view === 'problems' ? 'page' : undefined}
+            onclick={() => (view = 'problems')}
+          >
+            {count(library.problems, 'problème')}
+          </button>
+        {/if}
+      </nav>
+      <div class="library">
+        <strong title={library.root}>{library.root}</strong>
+        <span>
+          {count(library.photos, 'photo')}{#if library.missing > 0}, {count(
+              library.missing,
+              'introuvable',
+            )}{/if}
+        </span>
+        <button
+          disabled={status.scan.progress !== null}
+          title="Choisir un autre dossier"
+          onclick={() => (choosing = true)}
+        >
+          Changer
+        </button>
+      </div>
+      <ScanBar
+        scan={status.scan}
+        onstart={() => run(startScan)}
+        onstop={() => run(stopScan)}
+      />
+    </header>
+    {#if scanFailure}
+      <p class="alert" role="alert">Scan impossible : {scanFailure}</p>
+    {/if}
+    <main>
+      {#key library.root}
+        {#if view === 'timeline'}
+          <Timeline photoCount={library.photos} {revision} />
+        {:else}
+          <ProblemList {revision} />
+        {/if}
+      {/key}
+    </main>
+  {/if}
+</div>
 
 <style>
-  :global(body) {
-    margin: 0;
-    background: #16181c;
-    color: #e8e8ea;
-    font-family: system-ui, sans-serif;
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
   }
 
   main {
-    padding: 2rem;
+    flex: 1;
+    min-height: 0;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.5rem;
+    padding: 0.6rem 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  nav {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .tab {
+    border-color: transparent;
+    background: none;
+    color: var(--muted);
+  }
+
+  .tab[aria-current] {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .library {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    white-space: nowrap;
+  }
+
+  .library strong {
+    overflow: hidden;
+    color: var(--text);
+    font-weight: 500;
+    text-overflow: ellipsis;
+  }
+
+  .alert {
+    margin: 0;
+    padding: 0.6rem 16px;
+    background: var(--danger-background);
+    color: var(--danger);
   }
 </style>

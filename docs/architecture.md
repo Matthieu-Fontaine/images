@@ -83,6 +83,12 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `GET /api/problems` | Unreadable, damaged or inaccessible files |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 
+## Interface
+
+`web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens; `lib/` holds what can be tested without a browser.
+
+The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view.
+
 ## Steps for 0.1
 
 - [x] 1. Repository, skeleton, documentation
@@ -90,7 +96,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 - [x] 3. Hash, date and thumbnails (JPEG, PNG)
 - [x] 4. Interruption, resume, unreadable files, detection of moved photos
 - [x] 5. Web API, progress, scan at startup
-- [ ] 6a. Interface: folder choice, progress, timeline, error list
+- [x] 6a. Interface: folder choice, progress, timeline, error list
 - [ ] 6b. Interface: folders
 - [ ] 7. HEIC, tried on copies of real photos
 - [ ] 8. Generated set of 100,000 files, measurements, tag `v0.1.0`
@@ -101,7 +107,9 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 # Interface (from web/)
 npm ci
 npm run check
+npm test
 npm run build
+npm run dev      # with the Rust application running, updates the page at each change
 
 # Rust (from the root)
 cargo fmt --all --check
