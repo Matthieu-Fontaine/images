@@ -2,17 +2,19 @@
 
 Outil personnel pour gérer environ 1 To de photos et de vidéos précieuses. Backend Rust, interface web. Windows aujourd'hui, Linux (Raspberry Pi 4, 8 Go) à terme.
 
-Avant de travailler, lire `docs/cahier-des-charges.md` (le besoin) et `docs/feuille-de-route.md` (la version en cours).
+Avant de travailler, lire `docs/cahier-des-charges.md` (le besoin) et `docs/feuille-de-route.md` (la fonctionnalité en cours).
 
 ## Méthode de travail
 - Toujours réfléchir avant d'agir : présenter le plan et les choix (avec les options écartées), puis attendre mon accord.
-- Une version à la fois. Ne pas commencer la suivante sans ma validation.
+- Une fonctionnalité à la fois, désignée par son nom et non par un numéro, aussi indépendante des autres que possible. Ne pas commencer la suivante sans ma validation.
 - Petits changements, relisibles en une fois.
 - Après chaque étape : dire quoi lire en priorité, comment vérifier, et montrer le résultat réel des tests.
 - Discuter en français. Je suis technique mais débutant en Rust : expliquer les notions nouvelles.
 - Signaler la bonne pratique Claude Code quand elle est utile.
 
 ## Sécurité des fichiers (non négociable, prime sur tout le reste)
+**L'application ne propose aucune suppression, ni corbeille.** Les règles 3, 4 et 6 ne serviraient que si je changeais d'avis.
+
 1. Aucun fichier supprimé, déplacé ou modifié sans une action explicite de l'utilisateur.
 2. Les originaux ne sont jamais ouverts en écriture.
 3. « Supprimer » = déplacer vers une corbeille sur le même disque, restaurable.
@@ -27,7 +29,7 @@ Avant de travailler, lire `docs/cahier-des-charges.md` (le besoin) et `docs/feui
 ## Contraintes
 - Aucun accès à Internet à l'exécution (ni CDN, ni police distante, ni télémétrie).
 - Interface en français ; code, commentaires et documentation technique en anglais.
-- Chaque version compile et passe les tests sur Windows et Linux.
+- Chaque fonctionnalité compile et passe les tests sur Windows et Linux.
 
 ## Code
 - Modules aux responsabilités claires ; la logique métier ne dépend ni du serveur web, ni de la base, ni du système.
@@ -38,4 +40,5 @@ Avant de travailler, lire `docs/cahier-des-charges.md` (le besoin) et `docs/feui
 
 ## Git
 - Messages de commit en français et parlants (« ajout du système de reconnaissance faciale »).
-- Un commit par changement cohérent, une étiquette par version, `CHANGELOG.md` en français.
+- Une branche par fonctionnalité, fusionnée dans `main` après ma validation, avec une étiquette `fini-<nom>`.
+- Un commit par changement cohérent, `CHANGELOG.md` en français, par fonctionnalité.

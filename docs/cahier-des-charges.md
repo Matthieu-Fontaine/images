@@ -32,16 +32,12 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 ### Doublons
 - Uniquement les fichiers strictement identiques (contenu binaire, quel que soit le nom).
 - Présentation par groupes : aperçu, chemin, taille et date de chaque exemplaire.
-- L'utilisateur choisit l'exemplaire à garder, sans présélection. Une confirmation récapitule ce qui ira à la corbeille.
-
-### Corbeille
-- Restauration à l'emplacement d'origine.
-- Après 15 jours, l'application demande avant de supprimer définitivement.
+- Affichage seul : l'application ne propose aucune suppression, pour qu'une erreur ne puisse pas faire perdre de photos.
 
 ### Rangement
 - Déplacer des photos d'un dossier à un autre depuis l'application : elles sont réellement déplacées sur le disque.
 - Uniquement sur action de l'utilisateur, avec confirmation, sans jamais écraser un fichier existant.
-- Chaque déplacement est journalisé et annulable.
+- Chaque déplacement est journalisé. Un historique montre les derniers changements et permet de revenir en arrière, même après un redémarrage.
 
 ### Carte
 - Onglet « Carte » avec les photos qui ont des coordonnées GPS.
@@ -62,7 +58,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 - Reconnaître une même vidéo encodée dans des résolutions différentes.
 
 ## Performances
-Objectifs proposés pour 100 000 fichiers, à confirmer puis à mesurer à chaque version. Ils ne passent jamais avant la sécurité des fichiers.
+Objectifs proposés pour 100 000 fichiers, à confirmer, puis à mesurer quand je le demande. Ils ne passent jamais avant la sécurité des fichiers.
 - Galerie affichée en moins d'une seconde une fois l'index construit, défilement sans à-coups.
 - Nouveau scan sans changement en moins de 2 minutes sur le PC.
 - Serveur au repos sous 300 Mo de RAM.

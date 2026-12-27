@@ -55,8 +55,8 @@
     {:else}
       <p>
         <strong>{count(groups.length, 'groupe')} de photos identiques</strong>, quel que soit leur
-        nom. Garder un seul exemplaire de chacune libérerait {fileSize(reclaimable)}. Pour
-        l'instant, cet onglet les affiche seulement : aucun fichier n'est déplacé ni supprimé.
+        nom. Garder un seul exemplaire de chacune libérerait {fileSize(reclaimable)}. Cet
+        onglet les affiche seulement : aucun fichier n'est déplacé ni supprimé.
       </p>
       <ul>
         {#each groups.slice(0, limit) as group (group.hash)}

@@ -1,11 +1,17 @@
 # Journal des modifications
 
-## [Non publié]
+Par fonctionnalité, la plus récente en premier.
+
+## Doublons - 2026-12-27
+
+### Modifié
+- Les fonctionnalités portent un nom et non plus un numéro de version.
+- La corbeille et la suppression sont écartées : l'application ne propose aucune suppression.
 
 ### Ajouté
 - Onglet Doublons : photos strictement identiques, par groupes, avec le chemin, la date et la taille de chaque exemplaire. Affichage seulement, aucun fichier n'est déplacé.
 
-## [0.1.0] - 2026-12-27
+## Bibliothèque (v0.1.0) - 2026-12-27
 
 ### À savoir
 - Les photos HEIC et les vidéos ne sont pas encore affichées.

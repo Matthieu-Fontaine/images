@@ -51,7 +51,8 @@ A scan starts when the application opens, when a folder is chosen, and on reques
 | Structure | Two crates | One crate: simpler, but the separation is not enforced |
 | Index | SQLite through `rusqlite` | ORM: hides the SQL |
 | Folder walk | `walkdir` 2 | `walkdir` 3: complete rewrite released in December 2026, too recent |
-| Hash | BLAKE3, from 0.1, for photos | Waiting for 0.2: every photo would be read again |
+| Hash | BLAKE3, computed by the first scan | Waiting for the duplicates feature: every photo would be read again |
+| Deletion | None, and no trash: the owner fears losing photos to a mistake | Trash with a 15-day rule: designed, then set aside |
 | Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
@@ -63,7 +64,7 @@ A scan starts when the application opens, when a folder is chosen, and on reques
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
-In 0.1 a scan can rebuild everything in `.local/`. The trash journal of 0.2 will not be rebuildable: see [plan-0.2.md](plan-0.2.md).
+A scan can rebuild everything in `.local/`.
 
 ## Network
 
@@ -95,7 +96,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
 
-## Steps for 0.1
+## Steps for the library
 
 - [x] 1. Repository, skeleton, documentation
 - [x] 2. Inventory and SQLite index
@@ -111,7 +112,7 @@ The duplicates come from the hashes already in the index: no file is read again 
 
 ## Measurements
 
-Version 0.1, December 2026, on a PC with an i7-9700K and an SSD. Not measured on the Raspberry Pi yet.
+Library feature (`v0.1.0`), December 2026, on a PC with an i7-9700K and an SSD. Not measured on the Raspberry Pi yet.
 
 | 100,000 generated photos | Goal | Measured |
 |---|---|---|

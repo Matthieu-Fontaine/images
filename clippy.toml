@@ -1,7 +1,7 @@
 allow-unwrap-in-tests = true
 
 # File safety: everything here can create, change, move or delete a file.
-# A module that really needs one of them (thumbnails, trash...) must say so with
+# A module that really needs one of them (thumbnails, moves...) must say so with
 # an explicit `#[expect(clippy::disallowed_methods, reason = "...")]`, which
 # makes each exception visible in review.
 disallowed-methods = [
