@@ -1,7 +1,7 @@
 <!-- One group of identical photos. Its copies are requested when it is opened. -->
 <script lang="ts">
-  import { getCopies, thumbnailUrl, type DuplicateGroup, type PhotoCopy } from '../lib/api'
-  import { count, dateAndTime, fileName, fileSize, folderOf } from '../lib/text'
+  import { getCopies, thumbnailUrl, type DuplicateGroup, type PhotoCopy } from '../../lib/api'
+  import { count, dateAndTime, fileName, fileSize, folderOf } from '../../lib/text'
 
   let { group, revision }: { group: DuplicateGroup; revision: number } = $props()
 

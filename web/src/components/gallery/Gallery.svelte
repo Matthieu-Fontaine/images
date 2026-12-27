@@ -2,14 +2,14 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
 
-  import type { Group, Photo } from '../lib/api'
+  import type { Group, Photo } from '../../lib/api'
   import {
     computeLayout,
     photoTop,
     sectionAt,
     visibleSections,
     type Layout,
-  } from '../lib/layout'
+  } from '../../lib/layout'
   import GallerySection from './GallerySection.svelte'
   import PhotoViewer from './PhotoViewer.svelte'
 

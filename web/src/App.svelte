@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte'
 
-  import DuplicateList from './components/DuplicateList.svelte'
-  import FolderPicker from './components/FolderPicker.svelte'
-  import FolderView from './components/FolderView.svelte'
-  import ProblemList from './components/ProblemList.svelte'
-  import ScanBar from './components/ScanBar.svelte'
-  import Timeline from './components/Timeline.svelte'
+  import DuplicateList from './components/duplicates/DuplicateList.svelte'
+  import FolderPicker from './components/library/FolderPicker.svelte'
+  import FolderView from './components/folders/FolderView.svelte'
+  import ProblemList from './components/library/ProblemList.svelte'
+  import ScanBar from './components/library/ScanBar.svelte'
+  import Timeline from './components/gallery/Timeline.svelte'
   import { getStatus, startScan, stopScan, type Status } from './lib/api'
   import { count } from './lib/text'
 

@@ -1,7 +1,7 @@
 <!-- Photos week by week, most recent first. -->
 <script lang="ts">
-  import { getPhotosOfWeek, getWeeks, type Group } from '../lib/api'
-  import { weekTitle } from '../lib/text'
+  import { getPhotosOfWeek, getWeeks, type Group } from '../../lib/api'
+  import { weekTitle } from '../../lib/text'
   import Gallery from './Gallery.svelte'
 
   interface Props {

@@ -2,8 +2,8 @@
 <script lang="ts">
   import { onMount } from 'svelte'
 
-  import { originalUrl, thumbnailUrl, type Photo } from '../lib/api'
-  import { dateAndTime, fileName, folderOf } from '../lib/text'
+  import { originalUrl, thumbnailUrl, type Photo } from '../../lib/api'
+  import { dateAndTime, fileName, folderOf } from '../../lib/text'
 
   interface Props {
     photo: Photo

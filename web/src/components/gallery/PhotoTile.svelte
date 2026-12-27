@@ -1,7 +1,7 @@
 <!-- A square thumbnail, which opens the photo. -->
 <script lang="ts">
-  import { thumbnailUrl, type Photo } from '../lib/api'
-  import { dateAndTime, fileName } from '../lib/text'
+  import { thumbnailUrl, type Photo } from '../../lib/api'
+  import { dateAndTime, fileName } from '../../lib/text'
 
   let { photo, onclick }: { photo: Photo; onclick: () => void } = $props()
 

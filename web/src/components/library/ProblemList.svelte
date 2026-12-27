@@ -1,6 +1,6 @@
 <!-- Files that could not be read, or that are damaged. -->
 <script lang="ts">
-  import { getProblems, type Problem } from '../lib/api'
+  import { getProblems, type Problem } from '../../lib/api'
 
   let { revision }: { revision: number } = $props()
 

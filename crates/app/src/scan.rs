@@ -1,5 +1,6 @@
 //! Scan of a library: the inventory, then the processing of pending photos.
 
+mod background;
 mod processing;
 
 use std::io;
@@ -15,6 +16,8 @@ use crate::originals::{self, Found};
 use crate::store::{Store, StoreError};
 
 use processing::{ProcessingSummary, process_pending};
+
+pub use background::{ScanStatus, Scanner};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ScanError {

@@ -1,6 +1,6 @@
 <!-- Browses the disk to choose the library. Nothing is changed on it. -->
 <script lang="ts">
-  import { chooseLibrary, getDiskFolders, type DiskFolders } from '../lib/api'
+  import { chooseLibrary, getDiskFolders, type DiskFolders } from '../../lib/api'
 
   interface Props {
     onchosen: () => void

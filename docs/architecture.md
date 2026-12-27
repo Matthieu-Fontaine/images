@@ -12,8 +12,7 @@ crates/app/    photo-app: everything that touches the outside world
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
-  scan         inventory and processing
-  scanner      runs scans in the background; a scan and a move exclude each other
+  scan         inventory and processing; in the background, excluded by a move
   web          HTTP server: JSON API, protection, embedded interface
 web/           Svelte + TypeScript interface
 .local/        index, thumbnails, temporary files; ignored by Git
@@ -91,7 +90,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 
 ## Interface
 
-`web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens; `lib/` holds what can be tested without a browser.
+`web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature; `lib/` holds what can be tested without a browser.
 
 The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos.
 

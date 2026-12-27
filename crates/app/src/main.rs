@@ -4,7 +4,6 @@ mod arrange;
 mod media;
 mod originals;
 mod scan;
-mod scanner;
 mod store;
 #[cfg(test)]
 mod test_support;
@@ -22,8 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::net::TcpListener;
 
-use crate::scan::{Location, Progress, ScanSummary};
-use crate::scanner::Scanner;
+use crate::scan::{Location, Progress, ScanSummary, Scanner};
 use crate::store::Store;
 use crate::web::AppState;
 

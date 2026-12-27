@@ -1,8 +1,8 @@
 <!-- Groups of strictly identical photos. Only shows them: nothing is moved. -->
 <script lang="ts">
-  import { getDuplicates, type Duplicates, type Status } from '../lib/api'
-  import { incompleteReason } from '../lib/duplicates'
-  import { count, fileSize } from '../lib/text'
+  import { getDuplicates, type Duplicates, type Status } from '../../lib/api'
+  import { incompleteReason } from '../../lib/duplicates'
+  import { count, fileSize } from '../../lib/text'
   import DuplicateGroup from './DuplicateGroup.svelte'
 
   interface Props {

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::{Router, middleware};
 
-use crate::scanner::Scanner;
+use crate::scan::Scanner;
 use crate::store::Store;
 use crate::thumbnails::ThumbnailCache;
 

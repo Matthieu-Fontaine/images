@@ -1,10 +1,10 @@
 <!-- Photos arranged by folder, as on the disk. -->
 <script lang="ts">
-  import { getFolders, getPhotosOfFolder, type Group } from '../lib/api'
-  import { buildTree, pathTo } from '../lib/folders'
-  import { count } from '../lib/text'
+  import { getFolders, getPhotosOfFolder, type Group } from '../../lib/api'
+  import { buildTree, pathTo } from '../../lib/folders'
+  import { count } from '../../lib/text'
   import FolderTree from './FolderTree.svelte'
-  import Gallery from './Gallery.svelte'
+  import Gallery from '../gallery/Gallery.svelte'
 
   interface Props {
     /** Name of the library's own folder. */

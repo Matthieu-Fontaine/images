@@ -15,8 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::AppState;
 use crate::originals;
-use crate::scan::{Location, ScanError};
-use crate::scanner::ScanStatus;
+use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{Duplicates, GalleryPhoto, Group, PhotoCopy, Problem, Store, StoreError};
 
 pub fn router(state: AppState) -> Router {
@@ -417,8 +416,8 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+    use crate::scan::Scanner;
     use crate::scan::tests::Fixture;
-    use crate::scanner::Scanner;
     use crate::test_support::TestPhoto;
 
     /// The whole application, without a network port.

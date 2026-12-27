@@ -2,7 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
 
-  import { treeRows, type Folder } from '../lib/folders'
+  import { treeRows, type Folder } from '../../lib/folders'
 
   interface Props {
     root: Folder

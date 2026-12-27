@@ -1,8 +1,8 @@
 <!-- One group of the gallery: its title, and the rows of photos on screen. -->
 <script lang="ts">
-  import type { Photo } from '../lib/api'
-  import { GAP, TITLE_HEIGHT, visibleRows, type Layout, type Section } from '../lib/layout'
-  import { count } from '../lib/text'
+  import type { Photo } from '../../lib/api'
+  import { GAP, TITLE_HEIGHT, visibleRows, type Layout, type Section } from '../../lib/layout'
+  import { count } from '../../lib/text'
   import PhotoTile from './PhotoTile.svelte'
 
   interface Props {

@@ -1,8 +1,8 @@
 <!-- Progress of the running scan, or result of the latest one. The reason of a
      failure can be long: the page shows it in its own banner. -->
 <script lang="ts">
-  import type { Status } from '../lib/api'
-  import { count } from '../lib/text'
+  import type { Status } from '../../lib/api'
+  import { count } from '../../lib/text'
 
   interface Props {
     scan: Status['scan']
