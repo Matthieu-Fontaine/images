@@ -29,6 +29,12 @@ export function dateAndTime(taken: string): string {
   return `${day(date)} ${month(date)} ${date.getUTCFullYear()} à ${taken.slice(11, 16)}`
 }
 
+/** `Été/plage/a.jpg` gives "a.jpg". */
+export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+
+/** `Été/plage/a.jpg` gives "Été/plage"; empty at the root of the library. */
+export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
+
 const numbers = new Intl.NumberFormat('fr-FR')
 
 /** `count(1234, 'photo')` gives "1 234 photos". */

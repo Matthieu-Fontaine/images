@@ -2,13 +2,14 @@
 
 Une version est terminée quand ses critères sont vérifiés par moi, que les tests passent sur Windows et Linux, que le `CHANGELOG.md` est à jour et que l'étiquette Git est posée.
 
-**Version en cours : 0.1, en développement.** Plan et avancement dans [architecture.md](architecture.md).
+**Version en cours : 0.1, en développement.** Le détail des étapes (1 à 8) et leur avancement sont dans [architecture.md](architecture.md#steps-for-01).
 
 ## 0.1 : bibliothèque
 Scan, index, miniatures, galerie.
 - [ ] Je choisis un dossier et je vois la progression du scan.
 - [ ] J'interromps le scan et il reprend sans tout recommencer.
 - [ ] L'onglet Chronologie affiche les miniatures triées par date, semaine par semaine.
+- [ ] Un clic sur une photo l'affiche presque en plein écran.
 - [ ] L'onglet Dossiers reprend l'arborescence de l'explorateur.
 - [ ] Une photo déplacée ou renommée dans l'explorateur est retrouvée à sa nouvelle place après relancement.
 - [ ] Les fichiers illisibles sont listés.

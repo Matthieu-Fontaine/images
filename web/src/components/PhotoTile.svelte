@@ -1,22 +1,22 @@
-<!-- A square thumbnail. -->
+<!-- A square thumbnail, which opens the photo. -->
 <script lang="ts">
   import { thumbnailUrl, type Photo } from '../lib/api'
-  import { dateAndTime } from '../lib/text'
+  import { dateAndTime, fileName } from '../lib/text'
 
-  let { photo }: { photo: Photo } = $props()
+  let { photo, onclick }: { photo: Photo; onclick: () => void } = $props()
 
   let broken = $state(false)
-  const name = $derived(photo.path.split('/').pop())
+  const name = $derived(fileName(photo.path))
   const details = $derived(
     [
       photo.path,
       dateAndTime(photo.taken_at) + (photo.date_is_estimated ? ' (date du fichier)' : ''),
-      ...(photo.incomplete ? ["Image incomplète : la fin du fichier manque"] : []),
+      ...(photo.incomplete ? ['Image incomplète : la fin du fichier manque'] : []),
     ].join('\n'),
   )
 </script>
 
-<div class="tile" title={details}>
+<button class="tile" title={details} {onclick}>
   {#if broken}
     <span class="broken">Miniature absente<br />{name}</span>
   {:else}
@@ -31,14 +31,21 @@
   {#if photo.incomplete}
     <span class="badge">Incomplète</span>
   {/if}
-</div>
+</button>
 
 <style>
   .tile {
     position: relative;
     overflow: hidden;
+    padding: 0;
+    border: none;
     border-radius: 4px;
     background: var(--surface);
+  }
+
+  .tile:focus-visible {
+    /* Inside, where the neighbouring tiles do not hide it. */
+    outline-offset: -3px;
   }
 
   img {
@@ -46,6 +53,11 @@
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: filter 0.15s;
+  }
+
+  .tile:hover img {
+    filter: brightness(1.12);
   }
 
   .broken {

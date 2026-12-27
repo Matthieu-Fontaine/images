@@ -26,7 +26,7 @@ use crate::scanner::Scanner;
 use crate::store::Store;
 use crate::web::AppState;
 
-const PORT: u16 = 8420;
+const DEFAULT_PORT: u16 = 8420;
 const DEFAULT_DATA_DIR: &str = ".local/data";
 
 const USAGE: &str = "commande inconnue. Utilisation :
@@ -62,7 +62,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
 
 async fn serve() -> Result<(), Box<dyn Error>> {
     // LOCALHOST (127.0.0.1) keeps the server unreachable from other machines.
-    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, PORT));
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port()?));
     // First, so that a second copy of the application stops before any scan.
     let listener = TcpListener::bind(address)
         .await
@@ -89,6 +89,17 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         .await?;
     scanner.shut_down();
     Ok(())
+}
+
+/// Another port allows two copies to run side by side, for example to try a new
+/// version without disturbing the one in use.
+fn port() -> Result<u16, Box<dyn Error>> {
+    match env::var("PHOTO_PORT") {
+        Ok(text) => text
+            .parse()
+            .map_err(|_| format!("PHOTO_PORT n'est pas un numéro de port : {text}").into()),
+        Err(_) => Ok(DEFAULT_PORT),
+    }
 }
 
 fn prepare_data_dir() -> io::Result<PathBuf> {

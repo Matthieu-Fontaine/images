@@ -56,6 +56,7 @@ A scan starts when the application opens, when a folder is chosen, and on reques
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
 | Gallery | Two tabs: timeline loaded week by week, and folders | Loading everything: slow with 100,000 photos |
+| Full-size view | The original file | A reduced copy: less sharp, and more to store |
 | Progress | The page asks for the status every second | Pushed events: more code on both sides for the same result |
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
@@ -82,6 +83,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `GET /api/photos?week=` or `?folder=` | Photos of one group |
 | `GET /api/problems` | Unreadable, damaged or inaccessible files |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
+| `GET /api/originals/{hash}` | The photo itself, read from the library; refused if it changed since the scan |
 
 ## Interface
 
@@ -97,6 +99,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 - [x] 4. Interruption, resume, unreadable files, detection of moved photos
 - [x] 5. Web API, progress, scan at startup
 - [x] 6a. Interface: folder choice, progress, timeline, error list
+- [x] 6a, addition: photo shown almost full screen
 - [ ] 6b. Interface: folders
 - [ ] 7. HEIC, tried on copies of real photos
 - [ ] 8. Generated set of 100,000 files, measurements, tag `v0.1.0`
@@ -119,6 +122,6 @@ cargo run -p photo-app                  # http://127.0.0.1:8420
 cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```
 
-`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder.
+`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, and `PHOTO_PORT` replaces 8420. Set both to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
 
 For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

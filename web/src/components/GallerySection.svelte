@@ -1,11 +1,12 @@
-<!-- One week of the timeline: its title, and the rows of photos on screen. -->
+<!-- One group of the gallery: its title, and the rows of photos on screen. -->
 <script lang="ts">
   import type { Photo } from '../lib/api'
   import { GAP, TITLE_HEIGHT, visibleRows, type Layout, type Section } from '../lib/layout'
-  import { count, weekTitle } from '../lib/text'
+  import { count } from '../lib/text'
   import PhotoTile from './PhotoTile.svelte'
 
   interface Props {
+    title: string
     layout: Layout
     section: Section
     /** Part of the gallery to draw. */
@@ -13,15 +14,16 @@
     bottom: number
     /** Undefined until loaded: grey tiles hold the place. */
     photos: Photo[] | undefined
+    onopen: (photo: Photo) => void
   }
-  let { layout, section, top, bottom, photos }: Props = $props()
+  let { title, layout, section, top, bottom, photos, onopen }: Props = $props()
 
   const rows = $derived(visibleRows(layout, section, top, bottom))
 </script>
 
 <section style:top="{section.top}px" style:height="{section.height}px">
   <h2 style:height="{TITLE_HEIGHT}px">
-    {weekTitle(section.group.key)}
+    {title}
     <small>{count(section.group.count, 'photo')}</small>
   </h2>
   <div
@@ -33,7 +35,7 @@
   >
     {#if photos}
       {#each photos.slice(rows.start, rows.end) as photo (photo.id)}
-        <PhotoTile {photo} />
+        <PhotoTile {photo} onclick={() => onopen(photo)} />
       {/each}
     {:else}
       {#each { length: rows.end - rows.start }}

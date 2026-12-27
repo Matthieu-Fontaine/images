@@ -29,6 +29,7 @@ pub fn router(state: AppState) -> Router {
         .route("/photos", get(photos))
         .route("/problems", get(problems))
         .route("/thumbnails/{hash}", get(thumbnail))
+        .route("/originals/{hash}", get(original))
         .fallback(async || ApiError::new(StatusCode::NOT_FOUND, "Adresse inconnue."))
         .with_state(state)
 }
@@ -260,6 +261,46 @@ async fn thumbnail(
     Ok((headers, content).into_response())
 }
 
+/// Sends the photo itself, read from the library, to show it full size.
+///
+/// It is asked for by content, not by path: the address can only designate a
+/// photo of the index, and the browser can safely keep what it received.
+async fn original(
+    State(state): State<AppState>,
+    UrlPath(hash): UrlPath<String>,
+) -> Result<Response, ApiError> {
+    blocking(move || {
+        let not_found = || ApiError::new(StatusCode::NOT_FOUND, "Photo introuvable.");
+        let hash = blake3::Hash::from_hex(&hash).map_err(|_| not_found())?;
+        let (root, path) = {
+            // Released before reading, so that a slow disk blocks nothing else.
+            let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
+            let root = store.selected_library()?.ok_or_else(ApiError::no_library)?;
+            let path = store.path_of(&root, &hash)?.ok_or_else(not_found)?;
+            (root, path)
+        };
+        let content = originals::read(Path::new(&root), &path).map_err(|reason| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                format!("Photo inaccessible : {reason}."),
+            )
+        })?;
+        if blake3::hash(&content) != hash {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "Cette photo a été modifiée depuis le dernier scan.",
+            ));
+        }
+        let format = image::guess_format(&content).map_err(|_| not_found())?;
+        let headers = [
+            (header::CONTENT_TYPE, format.to_mime_type()),
+            (header::CACHE_CONTROL, "private, max-age=86400, immutable"),
+        ];
+        Ok((headers, content).into_response())
+    })
+    .await
+}
+
 #[derive(Deserialize)]
 struct DiskFolderQuery {
     /// Absent to list the starting points: the disks on Windows.
@@ -428,6 +469,34 @@ mod tests {
         assert_eq!(thumbnail.headers()[header::CONTENT_TYPE], "image/jpeg");
         let content = to_bytes(thumbnail.into_body(), usize::MAX).await.unwrap();
         assert!(image::load_from_memory(&content).is_ok());
+    }
+
+    #[tokio::test]
+    async fn original_is_sent_untouched_and_only_if_unchanged() {
+        let app = TestApp::new();
+        let photo = TestPhoto::new(60, 40).jpeg();
+        app.fixture.library.write("Été/a.jpg", &photo);
+        assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);
+        app.wait_for_scan().await;
+        let address = format!("/api/originals/{}", blake3::hash(&photo).to_hex());
+
+        let response = app.send("GET", &address, None).await;
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/jpeg");
+        let content = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(content, photo);
+
+        let unknown = format!("/api/originals/{}", blake3::hash(b"other").to_hex());
+        let response = app.send("GET", &unknown, None).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+        let edited = TestPhoto::new(61, 40).jpeg();
+        app.fixture.library.write("Été/a.jpg", &edited);
+        let response = app.send("GET", &address, None).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+
+        app.fixture.library.rename("Été/a.jpg", "a.away");
+        let response = app.send("GET", &address, None).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

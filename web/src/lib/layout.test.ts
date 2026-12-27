@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { computeLayout, GAP, TITLE_HEIGHT, visibleRows, visibleSections } from './layout.ts'
+import { computeLayout, GAP, photoTop, visibleRows, visibleSections } from './layout.ts'
 
 const groups = (...counts: number[]) => counts.map((count, index) => ({ key: `${index}`, count }))
 
@@ -38,7 +38,7 @@ test('scrolling anywhere draws every photo on screen, and few others', () => {
     }
     for (const section of layout.sections) {
       for (let index = 0; index < section.group.count; index++) {
-        const y = section.top + TITLE_HEIGHT + Math.floor(index / layout.columns) * row
+        const y = photoTop(layout, section, index)
         const onScreen = y < top + screen && y + layout.tile > top
         if (onScreen) assert.ok(drawn.has(`${section.group.key}/${index}`), `at ${top}`)
       }

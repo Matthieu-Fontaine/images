@@ -59,6 +59,12 @@ export function visibleSections(layout: Layout, top: number, bottom: number): Se
   return layout.sections.slice(sectionAt(layout, top), sectionAt(layout, bottom) + 1)
 }
 
+/** Distance from the top of the gallery to the row of this photo. */
+export function photoTop(layout: Layout, section: Section, index: number): number {
+  const row = Math.floor(index / layout.columns)
+  return section.top + TITLE_HEIGHT + row * (layout.tile + GAP)
+}
+
 export interface VisibleRows {
   /** Distance from the top of the section. */
   top: number

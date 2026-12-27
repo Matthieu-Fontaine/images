@@ -1,9 +1,10 @@
 //! What the interface reads from the index.
 
+use photo_core::relative_path::RelativePath;
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::{Result, Store};
+use super::{Result, Store, stored_path};
 
 /// A photo as shown in the gallery.
 #[derive(Debug, Serialize)]
@@ -119,6 +120,21 @@ impl Store {
             root,
             folder,
         )
+    }
+
+    /// Where to find a photo with this content. Identical copies are equivalent.
+    pub fn path_of(&self, root: &str, hash: &blake3::Hash) -> Result<Option<RelativePath>> {
+        self.connection
+            .prepare_cached(
+                "SELECT path FROM photo
+                 WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+                   AND hash = ?2 AND status = 'done' AND missing = 0
+                 LIMIT 1",
+            )?
+            .query_row([root, hash.to_hex().as_str()], |row| row.get(0))
+            .optional()?
+            .map(stored_path)
+            .transpose()
     }
 
     fn photos(&self, sql: &str, root: &str, key: &str) -> Result<Vec<GalleryPhoto>> {

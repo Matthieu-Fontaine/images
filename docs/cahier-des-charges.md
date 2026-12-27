@@ -24,6 +24,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 - Galerie avec miniatures, en deux onglets :
   - « Chronologie » : par date de prise de vue, semaine par semaine ;
   - « Dossiers » : même arborescence que l'explorateur de fichiers, limitée aux dossiers qui contiennent des photos.
+- Clic sur une photo : affichage presque en plein écran, avec passage à la photo précédente ou suivante.
 - Scan automatique à l'ouverture de l'application, et bouton « Actualiser ».
 - Une photo déplacée ou renommée dans l'explorateur est reconnue à sa nouvelle place.
 - Les fichiers illisibles sont signalés sans arrêter le scan.

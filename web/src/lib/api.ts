@@ -90,3 +90,4 @@ export const startScan = () => send('POST', '/scan')
 export const stopScan = () => send('POST', '/scan/stop')
 
 export const thumbnailUrl = (photo: Photo) => `/api/thumbnails/${photo.hash}`
+export const originalUrl = (photo: Photo) => `/api/originals/${photo.hash}`
