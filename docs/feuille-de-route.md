@@ -8,7 +8,9 @@ Une version est terminée quand ses critères sont vérifiés par moi, que les t
 Scan, index, miniatures, galerie.
 - [ ] Je choisis un dossier et je vois la progression du scan.
 - [ ] J'interromps le scan et il reprend sans tout recommencer.
-- [ ] La galerie affiche les miniatures triées par date.
+- [ ] L'onglet Chronologie affiche les miniatures triées par date, semaine par semaine.
+- [ ] L'onglet Dossiers reprend l'arborescence de l'explorateur.
+- [ ] Une photo déplacée ou renommée dans l'explorateur est retrouvée à sa nouvelle place après relancement.
 - [ ] Les fichiers illisibles sont listés.
 - [ ] Après un scan, mes fichiers sont inchangés (contenu, noms, dates).
 
@@ -19,15 +21,20 @@ Scan, index, miniatures, galerie.
 - [ ] Je peux restaurer depuis la corbeille sans rien écraser.
 - [ ] Après 15 jours, l'application me demande avant de supprimer.
 
-## 0.3 : carte hors ligne
+## 0.3 : rangement
+- [ ] Je déplace des photos vers un autre dossier, et elles le sont vraiment sur le disque.
+- [ ] Aucun fichier existant n'est écrasé.
+- [ ] Je peux annuler un déplacement.
+
+## 0.4 : carte hors ligne
 - [ ] Les photos géolocalisées apparaissent au bon endroit.
 - [ ] La carte fonctionne sans connexion Internet.
 
-## 0.4 : vidéos
+## 0.5 : vidéos
 - [ ] Les vidéos apparaissent dans la galerie et se lisent.
 - [ ] Les vidéos identiques sont détectées.
 
-## 0.5 : réseau et Raspberry Pi
+## 0.6 : réseau et Raspberry Pi
 - [ ] Le serveur tourne sur le Raspberry Pi.
 - [ ] L'accès depuis mon ordinateur demande un mot de passe.
 - [ ] La bibliothèque déplacée de Windows vers le Pi est reconnue.

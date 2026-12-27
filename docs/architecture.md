@@ -31,7 +31,9 @@ web/           Svelte + TypeScript interface
 1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending. No file is opened. The whole inventory is one transaction: an interruption leaves the previous index intact.
 2. **Processing** *(planned)*: for each pending file, read it once, compute its BLAKE3 hash, date and thumbnail, then save the result.
 
-After an interruption the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
+3. **Moves** *(planned)*: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move.
+
+A scan starts when the application opens, and on request *(planned)*. After an interruption the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
 
 ## Decisions
 
@@ -44,7 +46,8 @@ After an interruption the inventory runs again, and only the files still pending
 | Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
-| Gallery | Loaded week by week | Loading everything: slow with 100,000 photos |
+| Gallery | Two tabs: timeline loaded week by week, and folders | Loading everything: slow with 100,000 photos |
+| Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
@@ -60,9 +63,10 @@ The server listens on `127.0.0.1` only. Its content security policy forbids the 
 - [x] 1. Repository, skeleton, documentation
 - [x] 2. Inventory and SQLite index
 - [ ] 3. Hash, date and thumbnails (JPEG, PNG)
-- [ ] 4. Interruption, resume, unreadable files
-- [ ] 5. Web API and progress
-- [ ] 6. Interface: folder choice, progress, gallery, error list
+- [ ] 4. Interruption, resume, unreadable files, detection of moved photos
+- [ ] 5. Web API, progress, scan at startup
+- [ ] 6a. Interface: folder choice, progress, timeline, error list
+- [ ] 6b. Interface: folders
 - [ ] 7. HEIC, tried on copies of real photos
 - [ ] 8. Generated set of 100,000 files, measurements, tag `v0.1.0`
 

@@ -21,7 +21,11 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 ### Bibliothèque
 - Choisir un dossier à analyser, sous-dossiers compris.
 - Scan avec progression, interruptible et repris, sans retraiter les fichiers inchangés.
-- Galerie avec miniatures, triée par date de prise de vue.
+- Galerie avec miniatures, en deux onglets :
+  - « Chronologie » : par date de prise de vue, semaine par semaine ;
+  - « Dossiers » : même arborescence que l'explorateur de fichiers, limitée aux dossiers qui contiennent des photos.
+- Scan automatique à l'ouverture de l'application, et bouton « Actualiser ».
+- Une photo déplacée ou renommée dans l'explorateur est reconnue à sa nouvelle place.
 - Les fichiers illisibles sont signalés sans arrêter le scan.
 
 ### Doublons
@@ -32,6 +36,11 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 ### Corbeille
 - Restauration à l'emplacement d'origine.
 - Après 15 jours, l'application demande avant de supprimer définitivement.
+
+### Rangement
+- Déplacer des photos d'un dossier à un autre depuis l'application : elles sont réellement déplacées sur le disque.
+- Uniquement sur action de l'utilisateur, avec confirmation, sans jamais écraser un fichier existant.
+- Chaque déplacement est journalisé et annulable.
 
 ### Carte
 - Onglet « Carte » avec les photos qui ont des coordonnées GPS.
