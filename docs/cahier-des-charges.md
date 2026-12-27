@@ -1,0 +1,64 @@
+# Cahier des charges
+
+Les règles permanentes (sécurité, langues, code, Git) sont dans [CLAUDE.md](../CLAUDE.md).
+
+## Contexte
+- Collection personnelle de photos, vidéos et films, environ 1 To, aujourd'hui sur un disque interne.
+- Le dossier contient aussi des fichiers égarés (PDF, DOCX, etc.) : ils restent à leur place.
+
+## Pourquoi mon propre outil
+Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil plus proche de mes besoins. Objectifs, à égalité :
+- un logiciel qui a une vraie valeur pour moi ;
+- maîtriser et comprendre son code ;
+- apprendre à bien travailler avec Claude Code.
+
+## Cible
+- Windows 11 pour le développement et les premiers usages.
+- À terme : serveur sur un Raspberry Pi 4 (8 Go, ARM64), consulté depuis le navigateur de mon ordinateur.
+
+## Fonctionnalités
+
+### Bibliothèque
+- Choisir un dossier à analyser, sous-dossiers compris.
+- Scan avec progression, interruptible et repris, sans retraiter les fichiers inchangés.
+- Galerie avec miniatures, triée par date de prise de vue.
+- Les fichiers illisibles sont signalés sans arrêter le scan.
+
+### Doublons
+- Uniquement les fichiers strictement identiques (contenu binaire, quel que soit le nom).
+- Présentation par groupes : aperçu, chemin, taille et date de chaque exemplaire.
+- L'utilisateur choisit l'exemplaire à garder, sans présélection. Une confirmation récapitule ce qui ira à la corbeille.
+
+### Corbeille
+- Restauration à l'emplacement d'origine.
+- Après 15 jours, l'application demande avant de supprimer définitivement.
+
+### Carte
+- Onglet « Carte » avec les photos qui ont des coordonnées GPS.
+- Carte du monde sombre et hors ligne, pastilles de regroupement avec leur nombre, miniature pour une photo isolée, zoom, clic pour voir les photos (inspiration : Immich).
+- Données installées en local : monde peu détaillé et France détaillée.
+
+### Accès
+- Par défaut, uniquement depuis la machine locale.
+- L'accès depuis le réseau local s'active volontairement et exige un mot de passe.
+
+### Plus tard (prévoir dans l'architecture, sans développer)
+- Reconnaissance et tri par visage.
+- Recherche en français par contenu (« arbre », « soirée »).
+- Score de ressemblance entre photos.
+- IA locale, exécutable sur un PC plus puissant que le Raspberry Pi, qui ne fait que servir les résultats.
+
+### Hors périmètre
+- Reconnaître une même vidéo encodée dans des résolutions différentes.
+
+## Performances
+Objectifs proposés pour 100 000 fichiers, à confirmer puis à mesurer à chaque version. Ils ne passent jamais avant la sécurité des fichiers.
+- Galerie affichée en moins d'une seconde une fois l'index construit, défilement sans à-coups.
+- Nouveau scan sans changement en moins de 2 minutes sur le PC.
+- Serveur au repos sous 300 Mo de RAM.
+- Interface utilisable pendant un scan.
+
+Un jeu de test généré automatiquement permet de rejouer ces mesures.
+
+## Choix techniques proposés, à confirmer
+Axum (serveur), SQLite (index), BLAKE3 (empreintes), Svelte avec TypeScript (interface), MapLibre GL avec PMTiles (carte). À vérifier : lecture du format HEIC et compilation pour ARM64.

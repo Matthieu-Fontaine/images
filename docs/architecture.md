@@ -1,0 +1,82 @@
+# Architecture
+
+What the user needs is in [cahier-des-charges.md](cahier-des-charges.md), and the acceptance criteria are in [feuille-de-route.md](feuille-de-route.md). This document records how the code is organised and why. Parts marked *(planned)* are not written yet.
+
+## Layout
+
+```
+crates/core/   photo-core: pure domain logic (types, scan rules, date choice)
+crates/app/    photo-app: everything that touches the outside world
+  originals/   only module that opens the user's files, read-only (planned)
+  store/       SQLite index (planned)
+  media/       EXIF, decoding, thumbnails (planned)
+  scan/        scan execution, progress, cancellation (planned)
+  web          HTTP server and embedded interface
+web/           Svelte + TypeScript interface
+.local/        index, thumbnails, temporary files; ignored by Git
+```
+
+`photo-app` depends on `photo-core`, never the reverse. `photo-core` does not declare any web, database or system crate, so the compiler rejects code that mixes them.
+
+## File safety
+
+- `clippy.toml` lists the standard library functions that can create, change, move or delete a file. Using one is a lint error unless the code carries an explicit `#[expect]` with a reason. This covers our code, not our dependencies, and does not replace review.
+- A test will compare contents, names and modification dates before and after a scan *(planned)*.
+- Symbolic links are not followed. Cloud files that are not downloaded are reported, not opened *(planned)*.
+- If the library root is unreachable, the scan is refused and the index is kept. A file that is not found is marked missing, never removed from the index *(planned)*.
+
+## Scan *(planned)*
+
+1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending.
+2. **Processing**: for each pending file, read it once, compute its BLAKE3 hash, date and thumbnail, then save the result.
+
+After an interruption the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
+
+## Decisions
+
+| Topic | Choice | Rejected alternative |
+|---|---|---|
+| Structure | Two crates | One crate: simpler, but the separation is not enforced |
+| Index | SQLite through `rusqlite` | ORM: hides the SQL |
+| Hash | BLAKE3, from 0.1, for photos | Waiting for 0.2: every photo would be read again |
+| Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
+| Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
+| Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
+| Gallery | Loaded week by week | Loading everything: slow with 100,000 photos |
+| Interface | Embedded in the executable | Separate files to deploy |
+| HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
+| Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
+
+To revisit in 0.2: in 0.1 a scan can rebuild everything in `.local/`, but the trash journal will not be rebuildable.
+
+## Network
+
+The server listens on `127.0.0.1` only. Its content security policy forbids the page from loading anything from another server. Rejecting requests sent by other websites comes with the API *(planned)*.
+
+## Steps for 0.1
+
+- [x] 1. Repository, skeleton, documentation
+- [ ] 2. Inventory and SQLite index
+- [ ] 3. Hash, date and thumbnails (JPEG, PNG)
+- [ ] 4. Interruption, resume, unreadable files
+- [ ] 5. Web API and progress
+- [ ] 6. Interface: folder choice, progress, gallery, error list
+- [ ] 7. HEIC, tried on copies of real photos
+- [ ] 8. Generated set of 100,000 files, measurements, tag `v0.1.0`
+
+## Commands
+
+```sh
+# Interface (from web/)
+npm ci
+npm run check
+npm run build
+
+# Rust (from the root)
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo run -p photo-app    # http://127.0.0.1:8420
+```
+
+For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

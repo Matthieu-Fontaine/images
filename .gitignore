@@ -1,0 +1,7 @@
+# Local data and temporary files (index, thumbnails, test files)
+/.local/
+
+# Build outputs
+/target/
+/web/dist/
+/web/node_modules/
