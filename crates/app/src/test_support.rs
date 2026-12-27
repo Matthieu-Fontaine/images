@@ -139,6 +139,47 @@ impl TestFolder {
             .unwrap();
     }
 
+    pub fn set_read_only(&self, relative: &str, read_only: bool) {
+        let path = self.path().join(relative);
+        let mut permissions = path.metadata().unwrap().permissions();
+        permissions.set_readonly(read_only);
+        fs::set_permissions(path, permissions).unwrap();
+    }
+
+    /// Creates a folder that is only a link to another one.
+    pub fn link_folder(&self, relative: &str, target: &Path) {
+        let link = self.path().join(relative);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        // A junction: unlike a symbolic link, it needs no special right.
+        #[cfg(windows)]
+        {
+            let native = |path: &Path| {
+                let path = path.canonicalize().unwrap();
+                photo_core::display_path::display_path(path.to_str().unwrap())
+            };
+            let link = Path::new(&native(link.parent().unwrap())).join(relative);
+            let output = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(link)
+                .arg(native(target))
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+        }
+    }
+
+    /// Opens a file the way a program that forbids moving it does.
+    #[cfg(windows)]
+    pub fn lock(&self, relative: &str) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::File::options()
+            .read(true)
+            .share_mode(0)
+            .open(self.path().join(relative))
+            .unwrap()
+    }
+
     #[cfg(unix)]
     pub fn set_mode(&self, relative: &str, mode: u32) {
         use std::os::unix::fs::PermissionsExt;

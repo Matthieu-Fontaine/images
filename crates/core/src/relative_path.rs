@@ -1,7 +1,7 @@
 //! Location of a file inside the library, written the same way on every system.
 
 use std::fmt;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// A path relative to the library root, always separated by `/`.
 ///
@@ -38,6 +38,13 @@ impl RelativePath {
         self.0.rsplit_once('/').map_or("", |(folder, _)| folder)
     }
 
+    /// Full path of the file on this system.
+    pub fn under(&self, root: &Path) -> PathBuf {
+        let mut native = root.to_owned();
+        native.extend(self.segments());
+        native
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -58,6 +65,13 @@ mod tests {
         let native: std::path::PathBuf = ["Été 2020", "plage", "a.jpg"].iter().collect();
         let path = RelativePath::new(&native).unwrap();
         assert_eq!(path.as_str(), "Été 2020/plage/a.jpg");
+    }
+
+    #[test]
+    fn full_path_starts_with_the_root() {
+        let path = RelativePath::new(Path::new("Été/a.jpg")).unwrap();
+        let expected = Path::new("library").join("Été").join("a.jpg");
+        assert_eq!(path.under(Path::new("library")), expected);
     }
 
     #[test]

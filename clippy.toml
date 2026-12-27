@@ -21,4 +21,7 @@ disallowed-methods = [
     { path = "std::fs::File::set_modified", reason = "file safety: changes file dates" },
     { path = "std::fs::File::set_permissions", reason = "file safety: changes a file" },
     { path = "std::fs::OpenOptions::new", reason = "file safety: may open for writing" },
+    # Lints on std do not see what a dependency does: list its functions too.
+    { path = "renamore::rename_exclusive", reason = "file safety: moves" },
+    { path = "renamore::rename_exclusive_fallback", reason = "file safety: may overwrite, never use it" },
 ]

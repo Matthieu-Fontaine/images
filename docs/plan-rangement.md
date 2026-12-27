@@ -1,0 +1,80 @@
+# Plan for « Rangement »: moving photos between folders
+
+**Status: approved by the owner on 27 December 2026, with the decisions below. Step 2 is in progress.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
+
+Need: [cahier-des-charges.md](cahier-des-charges.md), « Rangement ». Acceptance criteria: [feuille-de-route.md](feuille-de-route.md#rangement). Safety rules: [CLAUDE.md](../CLAUDE.md); they win over everything below.
+
+This is the first feature that moves the owner's files. Until now they were only read. It deletes nothing, not even an empty folder.
+
+## Decided by the owner
+
+| # | Question | Decision | Rejected alternative |
+|---|---|---|---|
+| 1 | Where can photos be selected? | In the « Dossiers » tab | Also in the timeline |
+| 2 | Where can they go? | Any folder of the library, even without photos, or a new one | Existing folders only |
+| 3 | What if the name is taken at the destination? | The photo stays, and a free name such as `photo (2).jpg` is offered, which the user confirms | Refuse only |
+| 4 | What can be undone? | Any move of the history, even after a restart | The latest one only |
+| 5 | Where is the journal? | `.photo-journal`, at the root of the library: it follows the library to the Raspberry Pi | `.local/data`: lost if that folder is deleted |
+| 6 | What about `.xmp` and `.aae` files next to a photo? | They stay (rule 9), and the summary says so | Move them too, against rule 9 |
+
+Not included: videos, moving whole folders, renaming.
+
+## Design
+
+### Moving without overwriting
+
+`std::fs::rename` silently replaces the destination on Windows and Linux. Checking first leaves a gap in which another program can create the file.
+
+`renamore` 0.3.2, `rename_exclusive`, calls `MoveFileExW` without flags on Windows and `renameat2(RENAME_NOREPLACE)` on Linux: the system itself refuses an existing destination, and refuses to move to another disk. The whole crate was read: about 40 useful lines per system. A move is a rename, so contents and dates do not change.
+
+- Its `rename_exclusive_fallback` checks then renames: never use it. `clippy.toml` refuses both functions, and only `arrange/files.rs` is allowed the first one.
+- Weak points: no release since 2023, and a build script that looks for a C compiler on Linux. Without one, moves are refused rather than unsafe. Check this on the Raspberry Pi.
+- If the file system does not support it, the move is refused. Never copy then delete.
+
+Rejected: hard link then removal of the first name (deletes a name, fails on exFAT); our own system calls (requires allowing `unsafe`); `tempfile::persist_noclobber` (a failed move deletes the file).
+
+Before each move, the photo must be an ordinary file with the size and date known by the index: what moves is what the user saw. No folder on the way may be a link, which could lead out of the library. A missing destination folder is created, if its name is valid on both Windows and Linux.
+
+### Journal
+
+`<library>/.photo-journal/journal.sqlite`, separate from the index, which can be deleted and rebuilt. Created by the first move, not before. `synchronous = EXTRA` forces each commit to the disk; an exclusive lock prevents two instances of the application from working at once.
+
+1. Write the intent for all the photos, in one commit.
+2. For each photo: move it, then commit the result.
+
+After an interruption, the disk decides, not the journal. "Yes" means a file with the size and date written in the intent:
+
+| At the source | At the destination | Conclusion |
+|---|---|---|
+| yes | no | not moved |
+| no | yes | moved |
+| yes | yes | not moved: a rename would have emptied the source |
+| no | no | uncertain: keep the row, report it |
+
+Recovery only writes to the journal: it never moves a file, and never resumes the operation without asking. It runs when the library opens and before each operation. An unreachable library is an error, never "no" (rule 8). A file that cannot be checked leaves its row as it is, for the next time.
+
+On Linux, folders are synced after each move. Windows offers no simple equivalent: after a power cut, the journal could announce a move that the disk has forgotten. The photo is then still at its source, and undoing says so.
+
+### Undoing
+
+An undo is a new operation, with source and destination exchanged: same checks, same journal, nothing overwritten. A photo edited since its move can still go back. Folders created by the move stay.
+
+### Code
+
+```
+core/portable_name   names valid on both Windows and Linux
+core/recovery        the table above
+app/arrange          operations and recovery
+app/arrange/journal  SQLite journal
+app/arrange/files    the only code allowed to move the user's files
+```
+
+## Steps
+
+Each one is shown to the owner and approved before the next.
+
+- [x] 1. **Safe move, journal, recovery.** Tests only, nothing in the interface.
+- [ ] 2. **API and index**: list of possible folders, move, index updated without a scan. One lock for scans and moves. Watch out for: a new folder whose name only differs by its case from an existing one (the index must keep the real name); a missing photo still known at the destination path; the journal folder must not be offered as a library or destination.
+- [ ] 3. **Interface**: selection, choice of the folder, summary, confirmation.
+- [ ] 4. **History and undo.** Do not use step 3 on real photos before this one is approved.
+- [ ] 5. **Full trial** on the small generated library, documentation, changelog, merge and tag `fini-rangement`.

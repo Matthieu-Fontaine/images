@@ -26,6 +26,8 @@ blake3 = "1.8.9"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 # Reads the capture date inside the EXIF block.
 kamadak-exif = "0.6.2"
+# Moves a file without ever replacing another one, which std cannot guarantee.
+renamore = "0.3.2"
 # Generates the boilerplate of error types.
 thiserror = "2"
 

@@ -95,8 +95,7 @@ fn is_hidden(entry: &fs::DirEntry) -> bool {
 
 /// Reads the whole content of a photo.
 pub fn read(root: &Path, path: &RelativePath) -> Result<Vec<u8>, IssueReason> {
-    let mut native = root.to_owned();
-    native.extend(path.segments());
+    let native = path.under(root);
 
     // The file may have changed nature since the inventory, so check again
     // before opening it. symlink_metadata does not follow links.

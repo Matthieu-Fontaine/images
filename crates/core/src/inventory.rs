@@ -40,13 +40,17 @@ pub fn compare(known: Option<FileStamp>, seen: FileStamp) -> Change {
     }
 }
 
-/// Folders managed by the system, found at the root of a disk. They contain
-/// files the user has already deleted, or nothing of theirs.
+/// Folder of the library where the application writes down the moves.
+pub const JOURNAL_FOLDER: &str = ".photo-journal";
+
+/// Folders managed by the system, found at the root of a disk, or by the
+/// application. They contain files the user has already deleted, or nothing of
+/// theirs.
 pub fn is_system_folder(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     matches!(
         name.as_str(),
-        "$recycle.bin" | "system volume information" | "lost+found" | ".trash"
+        "$recycle.bin" | "system volume information" | "lost+found" | ".trash" | JOURNAL_FOLDER
     ) || name.starts_with(".trash-")
 }
 
@@ -79,7 +83,12 @@ mod tests {
 
     #[test]
     fn recognises_system_folders_only() {
-        for name in ["$RECYCLE.BIN", "System Volume Information", ".Trash-1000"] {
+        for name in [
+            "$RECYCLE.BIN",
+            "System Volume Information",
+            ".Trash-1000",
+            JOURNAL_FOLDER,
+        ] {
             assert!(is_system_folder(name), "{name}");
         }
         assert!(!is_system_folder("Vacances"));

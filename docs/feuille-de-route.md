@@ -8,7 +8,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 |---|---|
 | [Bibliothèque](#bibliothèque) | Terminée le 27 décembre 2026 (étiquette `v0.1.0`) |
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
-| [Rangement](#rangement) | En cours |
+| [Rangement](#rangement) | En cours : [plan et étapes](plan-rangement.md) |
 | [Carte hors ligne](#carte-hors-ligne) | À faire |
 | [Vidéos](#vidéos) | À faire |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
