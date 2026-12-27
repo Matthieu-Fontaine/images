@@ -13,7 +13,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Vidéos](#vidéos) | À faire |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
-**Aucune suppression.** L'application ne propose ni suppression ni corbeille, pour qu'une erreur ne puisse pas faire perdre de photos. Le plan d'une corbeille, étudié puis écarté, reste dans l'historique Git (`git show 06f6492:docs/plan-0.2.md`).
+**Aucune suppression.** L'application ne propose ni suppression ni corbeille, pour qu'une erreur ne puisse pas faire perdre de photos. Le plan d'une corbeille, étudié puis écarté, reste dans l'historique Git (`git show fini-doublons~1:docs/plan-0.2.md`).
 
 ## Bibliothèque
 Scan, index, miniatures, galerie. Le détail des étapes est dans [architecture.md](architecture.md#steps-for-the-library). La lecture des photos HEIC attend de vraies photos pour l'essayer.
