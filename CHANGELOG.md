@@ -2,6 +2,11 @@
 
 ## [Non publié]
 
+## [0.1.0] - 2026-12-27
+
+### À savoir
+- Les photos HEIC et les vidéos ne sont pas encore affichées.
+
 ### Ajouté
 - Outils de mesure : génération d'une bibliothèque d'essai et mesure des performances, vérifiées avec 100 000 photos.
 - Squelette du projet : logique métier et application en Rust, interface en Svelte.

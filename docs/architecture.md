@@ -103,7 +103,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 - [x] 6b. Interface: folders
 - [ ] 7. HEIC, tried on copies of real photos. On hold until the owner has HEIC photos; until then they are listed as unsupported
 - [x] 8. Generated set of 100,000 files, measurements
-- [ ] 8, end: criteria checked by the owner, tag `v0.1.0`
+- [x] 8, end: criteria checked by the owner, tag `v0.1.0`
 
 ## Measurements
 

@@ -2,18 +2,18 @@
 
 Une version est terminée quand ses critères sont vérifiés par moi, que les tests passent sur Windows et Linux, que le `CHANGELOG.md` est à jour et que l'étiquette Git est posée.
 
-**Version en cours : 0.1, en développement.** Le détail des étapes (1 à 8) et leur avancement sont dans [architecture.md](architecture.md#steps-for-01).
+**Dernière version terminée : 0.1, le 27 décembre 2026.** Prochaine version : 0.2, pas encore commencée. La lecture des photos HEIC est en attente de vraies photos pour l'essayer. Le détail des étapes de la 0.1 est dans [architecture.md](architecture.md#steps-for-01).
 
 ## 0.1 : bibliothèque
 Scan, index, miniatures, galerie.
-- [ ] Je choisis un dossier et je vois la progression du scan.
-- [ ] J'interromps le scan et il reprend sans tout recommencer.
-- [ ] L'onglet Chronologie affiche les miniatures triées par date, semaine par semaine.
-- [ ] Un clic sur une photo l'affiche presque en plein écran.
-- [ ] L'onglet Dossiers reprend l'arborescence de l'explorateur.
-- [ ] Une photo déplacée ou renommée dans l'explorateur est retrouvée à sa nouvelle place après relancement.
-- [ ] Les fichiers illisibles sont listés.
-- [ ] Après un scan, mes fichiers sont inchangés (contenu, noms, dates).
+- [x] Je choisis un dossier et je vois la progression du scan.
+- [x] J'interromps le scan et il reprend sans tout recommencer.
+- [x] L'onglet Chronologie affiche les miniatures triées par date, semaine par semaine.
+- [x] Un clic sur une photo l'affiche presque en plein écran.
+- [x] L'onglet Dossiers reprend l'arborescence de l'explorateur.
+- [x] Une photo déplacée ou renommée dans l'explorateur est retrouvée à sa nouvelle place après relancement.
+- [x] Les fichiers illisibles sont listés.
+- [x] Après un scan, mes fichiers sont inchangés (contenu, noms, dates).
 
 ## 0.2 : doublons et corbeille
 - [ ] Les photos identiques sont groupées, même avec des noms différents.
