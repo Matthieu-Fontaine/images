@@ -1,0 +1,7 @@
+//! Domain logic of the photo manager.
+//!
+//! This crate only works on values: it never opens a file, a database or a
+//! socket. Those belong to `photo-app`, which depends on this crate and not the
+//! other way round.
+
+pub mod media_kind;

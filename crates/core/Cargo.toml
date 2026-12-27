@@ -1,0 +1,13 @@
+[package]
+name = "photo-core"
+description = "Pure domain logic: no web server, no database, no file system access"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Keep this section free of web, database and system crates.
+[dependencies]
+
+[lints]
+workspace = true

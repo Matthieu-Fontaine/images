@@ -1,0 +1,24 @@
+allow-unwrap-in-tests = true
+
+# File safety: everything here can create, change, move or delete a file.
+# A module that really needs one of them (thumbnails, trash...) must say so with
+# an explicit `#[expect(clippy::disallowed_methods, reason = "...")]`, which
+# makes each exception visible in review.
+disallowed-methods = [
+    { path = "std::fs::write", reason = "file safety: writes to disk" },
+    { path = "std::fs::copy", reason = "file safety: overwrites the destination" },
+    { path = "std::fs::rename", reason = "file safety: moves, and may overwrite" },
+    { path = "std::fs::hard_link", reason = "file safety: creates a file" },
+    { path = "std::fs::remove_file", reason = "file safety: deletes" },
+    { path = "std::fs::remove_dir", reason = "file safety: deletes" },
+    { path = "std::fs::remove_dir_all", reason = "file safety: deletes" },
+    { path = "std::fs::set_permissions", reason = "file safety: changes a file" },
+    { path = "std::fs::File::create", reason = "file safety: truncates an existing file" },
+    { path = "std::fs::File::create_new", reason = "file safety: creates a file" },
+    { path = "std::fs::File::options", reason = "file safety: may open for writing" },
+    { path = "std::fs::File::set_len", reason = "file safety: changes a file" },
+    { path = "std::fs::File::set_times", reason = "file safety: changes file dates" },
+    { path = "std::fs::File::set_modified", reason = "file safety: changes file dates" },
+    { path = "std::fs::File::set_permissions", reason = "file safety: changes a file" },
+    { path = "std::fs::OpenOptions::new", reason = "file safety: may open for writing" },
+]
