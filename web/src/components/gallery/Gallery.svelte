@@ -22,8 +22,12 @@
     load: (key: string) => Promise<Photo[]>
     /** Shown above the photos, and scrolls with them. */
     header?: Snippet
+    /** When given, a click selects a photo instead of opening it. */
+    selected?: ReadonlySet<number> | undefined
+    /** `extend`: with Shift, up to this photo. */
+    onselect?: (photo: Photo, extend: boolean) => void
   }
-  let { label, groups, revision, titleOf, load, header }: Props = $props()
+  let { label, groups, revision, titleOf, load, header, selected, onselect }: Props = $props()
 
   interface LoadedGroup {
     photos: Photo[]
@@ -188,7 +192,11 @@
         {top}
         {bottom}
         photos={loaded.get(section.group.key)?.photos}
-        onopen={(photo) => (opened = { key: section.group.key, photo })}
+        {selected}
+        onpick={(photo, event) => {
+          if (selected) onselect?.(photo, event.shiftKey)
+          else opened = { key: section.group.key, photo }
+        }}
       />
     {/each}
   </div>

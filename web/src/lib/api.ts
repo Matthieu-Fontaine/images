@@ -69,6 +69,44 @@ export interface PhotoCopy {
   modified_at: string
 }
 
+/** Paths are relative to the library, here and below. */
+export interface LibraryFolders {
+  path: string
+  folders: { name: string; path: string }[]
+}
+
+/** What a move would do. Nothing has changed yet. */
+export interface MoveCheck {
+  /** Real name of the folder. */
+  folder: string
+  is_new: boolean
+  photos: PhotoCheck[]
+}
+
+export interface PhotoCheck {
+  id: number
+  /** Null if the photo is no longer in the library. */
+  path: string | null
+  /** Why the photo would stay where it is; null if it can move. */
+  problem: string | null
+  /** To offer when the photo's own name is taken. */
+  free_name: string | null
+  /** Files that go with the photo, and would be left behind. */
+  companions: string[]
+}
+
+export interface PhotoToMove {
+  id: number
+  /** Only if the user accepted another name. */
+  name?: string
+}
+
+export interface MoveResult {
+  folder: string
+  moved: number[]
+  refused: { id: number; path: string | null; reason: string }[]
+}
+
 export interface DiskFolders {
   /** Null for the list of disks. */
   path: string | null
@@ -101,6 +139,10 @@ async function get<T>(path: string): Promise<T> {
   return (await send('GET', path)).json()
 }
 
+async function post<T>(path: string, body: unknown): Promise<T> {
+  return (await send('POST', path, body)).json()
+}
+
 export const getStatus = () => get<Status>('/status')
 export const getWeeks = () => get<Group[]>('/weeks')
 export const getPhotosOfWeek = (monday: string) =>
@@ -113,6 +155,13 @@ export const getDuplicates = () => get<Duplicates>('/duplicates')
 export const getCopies = (hash: string) => get<PhotoCopy[]>(`/duplicates/${hash}`)
 export const getDiskFolders = (path: string | null) =>
   get<DiskFolders>(path === null ? '/disk-folders' : `/disk-folders?path=${encodeURIComponent(path)}`)
+
+export const getLibraryFolders = (path: string) =>
+  get<LibraryFolders>(`/library-folders?path=${encodeURIComponent(path)}`)
+export const checkMove = (folder: string, photos: number[]) =>
+  post<MoveCheck>('/moves/check', { folder, photos })
+export const movePhotos = (folder: string, photos: PhotoToMove[]) =>
+  post<MoveResult>('/moves', { folder, photos })
 
 export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')

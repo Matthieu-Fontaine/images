@@ -1,6 +1,6 @@
 # Plan for « Rangement »: moving photos between folders
 
-**Status: approved by the owner on 27 December 2026, with the decisions below. Step 3 is in progress.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
+**Status: approved by the owner on 27 December 2026, with the decisions below. Step 4 is in progress.** Once the feature is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
 
 Need: [cahier-des-charges.md](cahier-des-charges.md), « Rangement ». Acceptance criteria: [feuille-de-route.md](feuille-de-route.md#rangement). Safety rules: [CLAUDE.md](../CLAUDE.md); they win over everything below.
 
@@ -71,6 +71,10 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 
 The page names photos by their identifier in the index, never by a path on the disk. The folder is found on the disk first, to keep its real name: for Windows, "été" is also "Été".
 
+### Interface
+
+A selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser.
+
 ### Code
 
 ```
@@ -83,6 +87,7 @@ app/arrange/journal      SQLite journal
 app/arrange/files        the only code allowed to move the user's files
 app/store/moves          where photos are, for the index
 app/web/api/moves        requests
+components/moves         selection bar, dialog, choice of the folder
 ```
 
 ## Steps
@@ -91,6 +96,6 @@ Each one is shown to the owner and approved before the next.
 
 - [x] 1. **Safe move, journal, recovery.** Tests only, nothing in the interface.
 - [x] 2. **API and index**: list of possible folders, check, move, index updated without a scan. Nothing in the interface.
-- [ ] 3. **Interface**: selection, choice of the folder, summary, confirmation.
+- [x] 3. **Interface**: selection, choice of the folder, summary, confirmation.
 - [ ] 4. **History and undo.** Do not use step 3 on real photos before this one is approved.
 - [ ] 5. **Full trial** on the small generated library, documentation, changelog, merge and tag `fini-rangement`.

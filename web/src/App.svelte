@@ -70,6 +70,13 @@
     }
   }
 
+  function photosChanged() {
+    revision++
+    // After an error, the server starts a scan, whose result must be shown.
+    mustReload = true
+    void refresh()
+  }
+
   /** `D:\Photos` gives "Photos", and a whole disk `D:`. */
   const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
 
@@ -163,6 +170,8 @@
             bind:open={openFolder}
             photoCount={library.photos}
             {revision}
+            scanning={status.scan.progress !== null}
+            onchanged={photosChanged}
           />
         {:else if view === 'duplicates'}
           <DuplicateList scan={status.scan} {revision} />

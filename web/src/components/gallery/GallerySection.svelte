@@ -14,9 +14,11 @@
     bottom: number
     /** Undefined until loaded: grey tiles hold the place. */
     photos: Photo[] | undefined
-    onopen: (photo: Photo) => void
+    /** Undefined when the user is not selecting. */
+    selected?: ReadonlySet<number> | undefined
+    onpick: (photo: Photo, event: MouseEvent) => void
   }
-  let { title, layout, section, top, bottom, photos, onopen }: Props = $props()
+  let { title, layout, section, top, bottom, photos, selected, onpick }: Props = $props()
 
   const rows = $derived(visibleRows(layout, section, top, bottom))
 </script>
@@ -35,7 +37,11 @@
   >
     {#if photos}
       {#each photos.slice(rows.start, rows.end) as photo (photo.id)}
-        <PhotoTile {photo} onclick={() => onopen(photo)} />
+        <PhotoTile
+          {photo}
+          selected={selected?.has(photo.id)}
+          onclick={(event) => onpick(photo, event)}
+        />
       {/each}
     {:else}
       {#each { length: rows.end - rows.start }}

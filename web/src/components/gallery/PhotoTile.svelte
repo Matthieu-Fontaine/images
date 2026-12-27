@@ -1,9 +1,15 @@
-<!-- A square thumbnail, which opens the photo. -->
+<!-- A square thumbnail, which opens the photo or selects it. -->
 <script lang="ts">
   import { thumbnailUrl, type Photo } from '../../lib/api'
   import { dateAndTime, fileName } from '../../lib/text'
 
-  let { photo, onclick }: { photo: Photo; onclick: () => void } = $props()
+  interface Props {
+    photo: Photo
+    /** Undefined when the user is not selecting. */
+    selected?: boolean | undefined
+    onclick: (event: MouseEvent) => void
+  }
+  let { photo, selected, onclick }: Props = $props()
 
   let broken = $state(false)
   const name = $derived(fileName(photo.path))
@@ -16,7 +22,7 @@
   )
 </script>
 
-<button class="tile" title={details} {onclick}>
+<button class={['tile', { selected }]} title={details} aria-pressed={selected} {onclick}>
   {#if broken}
     <span class="broken">Miniature absente<br />{name}</span>
   {:else}
@@ -30,6 +36,9 @@
   {/if}
   {#if photo.incomplete}
     <span class="badge">Incomplète</span>
+  {/if}
+  {#if selected !== undefined}
+    <span class="mark" aria-hidden="true">{selected ? '✓' : ''}</span>
   {/if}
 </button>
 
@@ -58,6 +67,38 @@
 
   .tile:hover img {
     filter: brightness(1.12);
+  }
+
+  .selected img {
+    opacity: 0.6;
+  }
+
+  .selected::after {
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--accent);
+    border-radius: 4px;
+    content: '';
+  }
+
+  .mark {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    box-sizing: border-box;
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: rgb(8 9 11 / 0.45);
+    line-height: 1.25rem;
+    font-weight: 700;
+  }
+
+  .selected .mark {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #0c1626;
   }
 
   .broken {

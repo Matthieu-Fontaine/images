@@ -1,10 +1,19 @@
 <!-- Photos arranged by folder, as on the disk. -->
 <script lang="ts">
-  import { getFolders, getPhotosOfFolder, type Group } from '../../lib/api'
+  import {
+    getFolders,
+    getPhotosOfFolder,
+    type Group,
+    type MoveResult,
+    type Photo,
+  } from '../../lib/api'
   import { buildTree, pathTo } from '../../lib/folders'
+  import { extended, toggled } from '../../lib/selection'
   import { count } from '../../lib/text'
-  import FolderTree from './FolderTree.svelte'
   import Gallery from '../gallery/Gallery.svelte'
+  import MoveDialog from '../moves/MoveDialog.svelte'
+  import SelectionBar from '../moves/SelectionBar.svelte'
+  import FolderTree from './FolderTree.svelte'
 
   interface Props {
     /** Name of the library's own folder. */
@@ -15,8 +24,19 @@
     photoCount: number
     /** Changes when loaded photos may be out of date. */
     revision: number
+    /** Nothing can move during a scan. */
+    scanning: boolean
+    /** Called when photos have changed place. */
+    onchanged: () => void
   }
-  let { rootName, open = $bindable(), photoCount, revision }: Props = $props()
+  let {
+    rootName,
+    open = $bindable(),
+    photoCount,
+    revision,
+    scanning,
+    onchanged,
+  }: Props = $props()
 
   let groups = $state.raw<Group[] | null>(null)
   let error = $state('')
@@ -44,20 +64,81 @@
   const current = $derived(pathTo(root, open))
   const folder = $derived(current.at(-1)!)
   const shown = $derived(folder.own > 0 ? [{ key: folder.path, count: folder.own }] : [])
+  const folderPath = $derived(folder.path)
+
+  /** Photos of the open folder, in the order they are shown. */
+  let photos = $state.raw<Photo[]>([])
+  /** Undefined when the user is not selecting. */
+  let selected = $state.raw<ReadonlySet<number> | undefined>()
+  /** Last photo clicked, from which Shift+click extends. */
+  let anchor: number | undefined
+  let moving = $state(false)
+  let result = $state.raw<MoveResult | null>(null)
+
+  /** Without the photos that have left the folder since they were selected. */
+  const chosen = $derived(photos.filter(({ id }) => selected?.has(id)).map(({ id }) => id))
+
+  // A selection never spans several folders: the user could not see all of it.
+  $effect(() => {
+    void folderPath
+    stopSelecting()
+  })
+
+  async function load(path: string): Promise<Photo[]> {
+    const answer = await getPhotosOfFolder(path)
+    if (path === folderPath) photos = answer
+    return answer
+  }
+
+  function openFolder(path: string) {
+    result = null
+    open = path
+  }
+
+  function startSelecting() {
+    result = null
+    selected = new Set()
+  }
+
+  function stopSelecting() {
+    selected = undefined
+    anchor = undefined
+  }
+
+  function select({ id }: Photo, extend: boolean) {
+    if (!selected) return
+    const ids = photos.map((photo) => photo.id)
+    selected = extend ? extended(selected, ids, anchor, id) : toggled(selected, id)
+    anchor = id
+  }
+
+  function moved(answer: MoveResult) {
+    result = answer
+    stopSelecting()
+    onchanged()
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    // An open dialog uses Escape for itself.
+    if (event.key === 'Escape' && !moving) stopSelecting()
+  }
 </script>
 
 {#snippet header()}
   <div class="path" aria-label="Dossier ouvert">
     {#each current as step, index (step.path)}
       {#if index > 0}<span aria-hidden="true">›</span>{/if}
-      <button disabled={step === folder} onclick={() => (open = step.path)}>{step.name}</button>
+      <button disabled={step === folder} onclick={() => openFolder(step.path)}>{step.name}</button>
     {/each}
+    {#if folder.own > 0 && !selected}
+      <button class="select" onclick={startSelecting}>Sélectionner</button>
+    {/if}
   </div>
   {#if folder.children.length > 0}
     <ul>
       {#each folder.children as child (child.path)}
         <li>
-          <button title={child.name} onclick={() => (open = child.path)}>
+          <button title={child.name} onclick={() => openFolder(child.path)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" />
             </svg>
@@ -72,26 +153,55 @@
   {/if}
 {/snippet}
 
+<svelte:window {onkeydown} />
+
 {#if error}
   <p role="alert">{error}</p>
 {/if}
 {#if groups}
   <div class="view">
     <div class="tree">
-      <FolderTree {root} {current} onopen={(path) => (open = path)} />
+      <FolderTree {root} {current} onopen={openFolder} />
     </div>
-    <!-- Starts again at the top of each folder. -->
-    {#key folder.path}
-      <Gallery
-        label="Photos du dossier {folder.name}"
-        groups={shown}
-        {revision}
-        titleOf={() => folder.name}
-        load={getPhotosOfFolder}
-        {header}
+    <div class="content">
+      <div class="photos">
+        <!-- Starts again at the top of each folder. -->
+        {#key folder.path}
+          <Gallery
+            label="Photos du dossier {folder.name}"
+            groups={shown}
+            {revision}
+            titleOf={() => folder.name}
+            {load}
+            {header}
+            {selected}
+            onselect={select}
+          />
+        {/key}
+      </div>
+      <SelectionBar
+        selected={selected && chosen.length}
+        total={photos.length}
+        {scanning}
+        {result}
+        {rootName}
+        onall={() => (selected = new Set(photos.map(({ id }) => id)))}
+        onmove={() => (moving = true)}
+        oncancel={stopSelecting}
+        onopen={openFolder}
       />
-    {/key}
+    </div>
   </div>
+{/if}
+{#if moving}
+  <MoveDialog
+    photos={chosen}
+    source={folder.path}
+    {rootName}
+    onmoved={moved}
+    oninterrupted={onchanged}
+    onclose={() => (moving = false)}
+  />
 {/if}
 
 <style>
@@ -104,6 +214,17 @@
   }
 
   .tree {
+    min-height: 0;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .photos {
+    flex: 1;
     min-height: 0;
   }
 
@@ -121,6 +242,13 @@
     border-color: transparent;
     background: none;
     color: var(--muted);
+  }
+
+  .path .select {
+    margin-left: auto;
+    border-color: var(--border);
+    background: var(--surface);
+    color: var(--text);
   }
 
   .path button:disabled {

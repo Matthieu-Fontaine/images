@@ -48,8 +48,8 @@
 <div class="page">
   <h1>Choisir le dossier de photos</h1>
   <p>
-    Ses sous-dossiers sont inclus. Vos fichiers sont seulement lus : rien n'est modifié, déplacé ni
-    supprimé.
+    Ses sous-dossiers sont inclus. L'analyse lit seulement vos fichiers : rien n'est modifié,
+    déplacé ni supprimé.
   </p>
 
   <form onsubmit={submit}>
