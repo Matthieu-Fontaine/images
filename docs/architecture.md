@@ -7,10 +7,10 @@ What the user needs is in [cahier-des-charges.md](cahier-des-charges.md), and th
 ```
 crates/core/   photo-core: pure domain logic (types, scan rules, date choice)
 crates/app/    photo-app: everything that touches the outside world
-  originals/   only module that opens the user's files, read-only (planned)
-  store/       SQLite index (planned)
+  originals    only module that touches the user's files, read-only
+  store        SQLite index
   media/       EXIF, decoding, thumbnails (planned)
-  scan/        scan execution, progress, cancellation (planned)
+  scan         inventory; processing, progress, cancellation (planned)
   web          HTTP server and embedded interface
 web/           Svelte + TypeScript interface
 .local/        index, thumbnails, temporary files; ignored by Git
@@ -21,14 +21,15 @@ web/           Svelte + TypeScript interface
 ## File safety
 
 - `clippy.toml` lists the standard library functions that can create, change, move or delete a file. Using one is a lint error unless the code carries an explicit `#[expect]` with a reason. This covers our code, not our dependencies, and does not replace review.
-- A test will compare contents, names and modification dates before and after a scan *(planned)*.
-- Symbolic links are not followed. Cloud files that are not downloaded are reported, not opened *(planned)*.
-- If the library root is unreachable, the scan is refused and the index is kept. A file that is not found is marked missing, never removed from the index *(planned)*.
+- A test compares contents, names and modification dates before and after an inventory.
+- Symbolic links are not followed. Cloud files that are not downloaded are reported, not opened. Recycle bins and other system folders are skipped.
+- If the library root is unreachable, the scan is refused and the index is kept. A file that is not found is marked missing, never removed from the index.
+- If no photo is found although the index knows some, the scan is refused too: an unplugged disk can leave an empty folder behind. Photos under an unreadable folder are not marked missing.
 
-## Scan *(planned)*
+## Scan
 
-1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending.
-2. **Processing**: for each pending file, read it once, compute its BLAKE3 hash, date and thumbnail, then save the result.
+1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending. No file is opened. The whole inventory is one transaction: an interruption leaves the previous index intact.
+2. **Processing** *(planned)*: for each pending file, read it once, compute its BLAKE3 hash, date and thumbnail, then save the result.
 
 After an interruption the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
 
@@ -38,6 +39,7 @@ After an interruption the inventory runs again, and only the files still pending
 |---|---|---|
 | Structure | Two crates | One crate: simpler, but the separation is not enforced |
 | Index | SQLite through `rusqlite` | ORM: hides the SQL |
+| Folder walk | `walkdir` 2 | `walkdir` 3: complete rewrite released in December 2026, too recent |
 | Hash | BLAKE3, from 0.1, for photos | Waiting for 0.2: every photo would be read again |
 | Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
@@ -56,7 +58,7 @@ The server listens on `127.0.0.1` only. Its content security policy forbids the 
 ## Steps for 0.1
 
 - [x] 1. Repository, skeleton, documentation
-- [ ] 2. Inventory and SQLite index
+- [x] 2. Inventory and SQLite index
 - [ ] 3. Hash, date and thumbnails (JPEG, PNG)
 - [ ] 4. Interruption, resume, unreadable files
 - [ ] 5. Web API and progress
@@ -76,7 +78,10 @@ npm run build
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p photo-app    # http://127.0.0.1:8420
+cargo run -p photo-app                  # http://127.0.0.1:8420
+cargo run -p photo-app -- scan <folder> # inventory only
 ```
+
+`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder.
 
 For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

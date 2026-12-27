@@ -4,4 +4,6 @@
 //! socket. Those belong to `photo-app`, which depends on this crate and not the
 //! other way round.
 
+pub mod inventory;
 pub mod media_kind;
+pub mod relative_path;

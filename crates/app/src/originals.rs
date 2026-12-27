@@ -1,0 +1,130 @@
+//! The user's files. Only this module touches them, and only to read.
+
+use std::fs::Metadata;
+use std::io;
+use std::path::Path;
+
+use photo_core::inventory::{FileStamp, is_system_folder};
+use photo_core::media_kind::MediaKind;
+use photo_core::relative_path::RelativePath;
+use walkdir::{DirEntry, WalkDir};
+
+/// Something met while walking the library. Other files are silently ignored.
+#[derive(Debug)]
+pub enum Found {
+    Photo {
+        path: RelativePath,
+        stamp: FileStamp,
+    },
+    Video,
+    Issue(Issue),
+}
+
+/// A file or folder that could not be inventoried.
+#[derive(Debug)]
+pub struct Issue {
+    /// Relative to the library root; empty if the root itself is concerned.
+    pub path: String,
+    pub reason: IssueReason,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum IssueReason {
+    #[error("illisible ({0})")]
+    Unreadable(io::Error),
+    #[error("nom de fichier non valide en Unicode")]
+    InvalidName,
+    #[error("présent uniquement dans le cloud, non téléchargé")]
+    NotDownloaded,
+}
+
+/// Checks that the root is a folder whose content can be listed right now.
+pub fn check_root(root: &Path) -> io::Result<()> {
+    std::fs::read_dir(root).map(|_| ())
+}
+
+/// Walks the library without opening any file: names, sizes and dates come from
+/// the folders. Symbolic links are not followed. `excluded` is the application's
+/// own data folder, whose thumbnails must not be taken for photos.
+pub fn walk<'a>(root: &'a Path, excluded: &'a Path) -> impl Iterator<Item = Found> + 'a {
+    WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(move |entry| !is_skipped_folder(entry, excluded))
+        .filter_map(move |entry| match entry {
+            Ok(entry) => inspect(root, &entry),
+            Err(error) => {
+                // No path means we cannot tell what is concerned: assume everything.
+                let path = error.path().unwrap_or(root).to_owned();
+                Some(issue(root, &path, IssueReason::Unreadable(io_error(error))))
+            }
+        })
+}
+
+fn is_skipped_folder(entry: &DirEntry, excluded: &Path) -> bool {
+    // Depth 0 is the root itself, which the user chose explicitly.
+    entry.depth() > 0
+        && entry.file_type().is_dir()
+        && (entry.path() == excluded || entry.file_name().to_str().is_some_and(is_system_folder))
+}
+
+fn inspect(root: &Path, entry: &DirEntry) -> Option<Found> {
+    // False for folders, and for links since they are not followed.
+    if !entry.file_type().is_file() {
+        return None;
+    }
+    let path = entry.path();
+    match MediaKind::from_extension(path.extension()?.to_str()?)? {
+        MediaKind::Video => return Some(Found::Video),
+        MediaKind::Photo => {}
+    }
+
+    let Some(relative) = path.strip_prefix(root).ok().and_then(RelativePath::new) else {
+        return Some(issue(root, path, IssueReason::InvalidName));
+    };
+    let stamp = entry.metadata().map_err(io_error).and_then(|metadata| {
+        let stamp = FileStamp::new(metadata.len(), metadata.modified()?);
+        Ok((stamp, is_cloud_only(&metadata)))
+    });
+    Some(match stamp {
+        Ok((_, true)) => issue(root, path, IssueReason::NotDownloaded),
+        Ok((stamp, false)) => Found::Photo {
+            path: relative,
+            stamp,
+        },
+        Err(error) => issue(root, path, IssueReason::Unreadable(error)),
+    })
+}
+
+/// Keeps the system's own message, without the full path walkdir adds to it.
+fn io_error(error: walkdir::Error) -> io::Error {
+    let description = error.to_string();
+    error
+        .into_io_error()
+        .unwrap_or_else(|| io::Error::other(description))
+}
+
+fn issue(root: &Path, path: &Path, reason: IssueReason) -> Found {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let path = match RelativePath::new(relative) {
+        Some(relative) => relative.as_str().to_owned(),
+        None => relative.to_string_lossy().into_owned(),
+    };
+    Found::Issue(Issue { path, reason })
+}
+
+/// Reading a OneDrive placeholder would download it: slow, and it would use the
+/// Internet without the user asking.
+#[cfg(windows)]
+fn is_cloud_only(metadata: &Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const OFFLINE: u32 = 0x1000;
+    const RECALL_ON_OPEN: u32 = 0x4_0000;
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    metadata.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
+}
+
+#[cfg(not(windows))]
+fn is_cloud_only(_metadata: &Metadata) -> bool {
+    false
+}

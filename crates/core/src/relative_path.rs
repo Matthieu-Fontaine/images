@@ -1,0 +1,54 @@
+//! Location of a file inside the library, written the same way on every system.
+
+use std::fmt;
+use std::path::{Component, Path};
+
+/// A path relative to the library root, always separated by `/`.
+///
+/// Storing this form instead of an absolute Windows path is what will let the
+/// library move to another disk or to Linux.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelativePath(String);
+
+impl RelativePath {
+    /// Returns `None` if the path is not relative, goes up with `..`, or has a
+    /// name that is not valid Unicode and could not be stored faithfully.
+    pub fn new(path: &Path) -> Option<Self> {
+        let mut names = Vec::new();
+        for component in path.components() {
+            match component {
+                Component::Normal(name) => names.push(name.to_str()?),
+                _ => return None,
+            }
+        }
+        Some(Self(names.join("/")))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RelativePath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uses_slashes_on_every_system() {
+        let native: std::path::PathBuf = ["Été 2020", "plage", "a.jpg"].iter().collect();
+        let path = RelativePath::new(&native).unwrap();
+        assert_eq!(path.as_str(), "Été 2020/plage/a.jpg");
+    }
+
+    #[test]
+    fn rejects_paths_that_could_leave_the_library() {
+        assert_eq!(RelativePath::new(Path::new("../a.jpg")), None);
+        assert_eq!(RelativePath::new(Path::new("/a.jpg")), None);
+    }
+}
