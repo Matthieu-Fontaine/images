@@ -161,11 +161,4 @@
   .error {
     color: var(--danger);
   }
-
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 1.25rem;
-  }
 </style>

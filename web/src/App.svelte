@@ -4,6 +4,7 @@
   import DuplicateList from './components/duplicates/DuplicateList.svelte'
   import FolderPicker from './components/library/FolderPicker.svelte'
   import FolderView from './components/folders/FolderView.svelte'
+  import History from './components/moves/History.svelte'
   import ProblemList from './components/library/ProblemList.svelte'
   import ScanBar from './components/library/ScanBar.svelte'
   import Timeline from './components/gallery/Timeline.svelte'
@@ -15,7 +16,7 @@
 
   let status = $state.raw<Status | null>(null)
   let error = $state('')
-  let view = $state<'timeline' | 'folders' | 'duplicates' | 'problems'>('timeline')
+  let view = $state<'timeline' | 'folders' | 'duplicates' | 'history' | 'problems'>('timeline')
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
   let choosing = $state(false)
@@ -125,6 +126,13 @@
         >
           Doublons
         </button>
+        <button
+          class="tab"
+          aria-current={view === 'history' ? 'page' : undefined}
+          onclick={() => (view = 'history')}
+        >
+          Historique
+        </button>
         {#if library.problems > 0 || view === 'problems'}
           <button
             class="tab"
@@ -175,6 +183,12 @@
           />
         {:else if view === 'duplicates'}
           <DuplicateList scan={status.scan} {revision} />
+        {:else if view === 'history'}
+          <History
+            {revision}
+            scanning={status.scan.progress !== null}
+            onchanged={photosChanged}
+          />
         {:else}
           <ProblemList {revision} />
         {/if}

@@ -29,6 +29,16 @@ export function dateAndTime(taken: string): string {
   return `${day(date)} ${month(date)} ${date.getUTCFullYear()} à ${taken.slice(11, 16)}`
 }
 
+/** Same, for a moment given in UTC (`…Z`), shown in the time of this computer. */
+export function localDateAndTime(moment: string): string {
+  const date = new Date(moment)
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+  return dateAndTime(local.toISOString().slice(0, 19))
+}
+
+/** Between French quotes, which stay on the same line as the name. */
+export const quoted = (name: string) => `«\u00a0${name}\u00a0»`
+
 /** `Été/plage/a.jpg` gives "a.jpg". */
 export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 

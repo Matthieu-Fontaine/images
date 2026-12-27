@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { count, dateAndTime, fileName, fileSize, folderOf, weekTitle } from './text.ts'
+import { count, dateAndTime, fileName, fileSize, folderOf, localDateAndTime, quoted, weekTitle } from './text.ts'
 
 test('week titles only repeat what changes', () => {
   assert.equal(weekTitle('2025-07-14'), 'Semaine du 14 au 20 juillet 2025')
@@ -12,6 +12,16 @@ test('week titles only repeat what changes', () => {
 
 test('dates are shown as the camera recorded them', () => {
   assert.equal(dateAndTime('2019-07-14T00:05:09'), '14 juillet 2019 à 00:05')
+})
+
+test('moments are shown in local time', () => {
+  // Built from local time, so that the test holds in every time zone.
+  const moment = new Date(2026, 6, 1, 0, 5).toISOString()
+  assert.equal(localDateAndTime(moment), '1er juillet 2026 à 00:05')
+})
+
+test('quotes stay with the name', () => {
+  assert.equal(quoted('Été'), '«\u00a0Été\u00a0»')
 })
 
 test('paths are split into folder and name', () => {

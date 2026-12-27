@@ -1,6 +1,5 @@
-<!-- Always visible under the photos: what is selected, or what was just moved. -->
+<!-- Always visible under the photos: what is selected, or what was just done. -->
 <script lang="ts">
-  import type { MoveResult } from '../../lib/api'
   import { count } from '../../lib/text'
 
   interface Props {
@@ -8,26 +7,20 @@
     selected: number | undefined
     total: number
     scanning: boolean
-    /** Latest move, until something else is done. */
-    result: MoveResult | null
-    rootName: string
     onall: () => void
     onmove: () => void
     oncancel: () => void
+    /** What was just done, until something else is. */
+    message: string
     /** Opens the folder where photos have just gone. */
-    onopen: (folder: string) => void
+    onopen: (() => void) | undefined
+    /** Goes back on what was just done. */
+    onundo: (() => void) | undefined
   }
-  let {
-    selected,
-    total,
-    scanning,
-    result,
-    rootName,
-    onall,
-    onmove,
-    oncancel,
-    onopen,
-  }: Props = $props()
+  let { selected, total, scanning, onall, onmove, oncancel, message, onopen, onundo }: Props =
+    $props()
+
+  const waiting = $derived(scanning ? 'Possible une fois le scan terminé' : undefined)
 </script>
 
 {#if selected !== undefined}
@@ -42,19 +35,21 @@
     <button
       class="primary"
       disabled={selected === 0 || scanning}
-      title={scanning ? 'Possible une fois le scan terminé' : undefined}
+      title={waiting}
       onclick={onmove}
     >
       Déplacer…
     </button>
   </div>
-{:else if result && result.moved.length > 0}
+{:else if message}
   <div class="bar">
-    <span role="status">
-      {count(result.moved.length, 'photo déplacée', 'photos déplacées')} vers « {result.folder ||
-        rootName} »
-    </span>
-    <button onclick={() => onopen(result.folder)}>Ouvrir ce dossier</button>
+    <span role="status">{message}</span>
+    {#if onundo}
+      <button disabled={scanning} title={waiting} onclick={onundo}>Annuler ce déplacement…</button>
+    {/if}
+    {#if onopen}
+      <button onclick={onopen}>Ouvrir ce dossier</button>
+    {/if}
   </div>
 {/if}
 

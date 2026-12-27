@@ -103,8 +103,40 @@ export interface PhotoToMove {
 
 export interface MoveResult {
   folder: string
+  /** In the history; null if no photo could be tried. */
+  operation: number | null
   moved: number[]
   refused: { id: number; path: string | null; reason: string }[]
+}
+
+/** One move, or its undo. Folders are null when there are several. */
+export interface Operation {
+  id: number
+  /** `YYYY-MM-DDTHH:MM:SSZ`, UTC. */
+  started_at: string
+  /** The operation this one goes back on. */
+  undoes: number | null
+  source: string | null
+  destination: string | null
+  moved: number
+  /** Among those that moved. */
+  undone: number
+  refused: number
+  uncertain: number
+}
+
+export interface HistoryEntry {
+  source: string
+  destination: string
+  state: 'planned' | 'moved' | 'refused' | 'uncertain'
+  reason: string | null
+  undone: boolean
+}
+
+export interface UndoResult {
+  moved: number[]
+  /** `path`: where the photo stays. */
+  refused: { path: string; reason: string }[]
 }
 
 export interface DiskFolders {
@@ -139,7 +171,7 @@ async function get<T>(path: string): Promise<T> {
   return (await send('GET', path)).json()
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function post<T>(path: string, body?: unknown): Promise<T> {
   return (await send('POST', path, body)).json()
 }
 
@@ -162,6 +194,12 @@ export const checkMove = (folder: string, photos: number[]) =>
   post<MoveCheck>('/moves/check', { folder, photos })
 export const movePhotos = (folder: string, photos: PhotoToMove[]) =>
   post<MoveResult>('/moves', { folder, photos })
+
+/** Latest first; `before` gives the operations older than that one. */
+export const getHistory = (before?: number) =>
+  get<Operation[]>(before === undefined ? '/history' : `/history?before=${before}`)
+export const getOperation = (id: number) => get<HistoryEntry[]>(`/history/${id}`)
+export const undoOperation = (id: number) => post<UndoResult>(`/history/${id}/undo`)
 
 export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')

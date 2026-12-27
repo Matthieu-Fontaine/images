@@ -6,13 +6,15 @@
     type Group,
     type MoveResult,
     type Photo,
+    type UndoResult,
   } from '../../lib/api'
   import { buildTree, pathTo } from '../../lib/folders'
   import { extended, toggled } from '../../lib/selection'
-  import { count } from '../../lib/text'
+  import { count, quoted } from '../../lib/text'
   import Gallery from '../gallery/Gallery.svelte'
   import MoveDialog from '../moves/MoveDialog.svelte'
   import SelectionBar from '../moves/SelectionBar.svelte'
+  import UndoDialog from '../moves/UndoDialog.svelte'
   import FolderTree from './FolderTree.svelte'
 
   interface Props {
@@ -73,7 +75,12 @@
   /** Last photo clicked, from which Shift+click extends. */
   let anchor: number | undefined
   let moving = $state(false)
+  /** Kept apart from the latest move, which is forgotten once undone. */
+  let undoing = $state.raw<{ operation: number; photos: number } | null>(null)
+  /** Latest move, which can be undone at once. */
   let result = $state.raw<MoveResult | null>(null)
+  /** What was just done, until something else is. */
+  let message = $state('')
 
   /** Without the photos that have left the folder since they were selected. */
   const chosen = $derived(photos.filter(({ id }) => selected?.has(id)).map(({ id }) => id))
@@ -90,13 +97,18 @@
     return answer
   }
 
-  function openFolder(path: string) {
+  function forgetLatest() {
     result = null
+    message = ''
+  }
+
+  function openFolder(path: string) {
+    forgetLatest()
     open = path
   }
 
   function startSelecting() {
-    result = null
+    forgetLatest()
     selected = new Set()
   }
 
@@ -113,8 +125,23 @@
   }
 
   function moved(answer: MoveResult) {
-    result = answer
+    if (answer.moved.length > 0) {
+      const photos = count(answer.moved.length, 'photo déplacée', 'photos déplacées')
+      message = `${photos} vers ${quoted(answer.folder || rootName)}`
+      result = answer
+    }
     stopSelecting()
+    onchanged()
+  }
+
+  function startUndoing() {
+    if (result?.operation == null) return
+    undoing = { operation: result.operation, photos: result.moved.length }
+  }
+
+  function undone(answer: UndoResult) {
+    result = null
+    message = count(answer.moved.length, 'photo remise à sa place', 'photos remises à leur place')
     onchanged()
   }
 
@@ -183,12 +210,12 @@
         selected={selected && chosen.length}
         total={photos.length}
         {scanning}
-        {result}
-        {rootName}
         onall={() => (selected = new Set(photos.map(({ id }) => id)))}
         onmove={() => (moving = true)}
         oncancel={stopSelecting}
-        onopen={openFolder}
+        {message}
+        onopen={result ? () => openFolder(result?.folder ?? '') : undefined}
+        onundo={result ? startUndoing : undefined}
       />
     </div>
   </div>
@@ -201,6 +228,14 @@
     onmoved={moved}
     oninterrupted={onchanged}
     onclose={() => (moving = false)}
+  />
+{/if}
+{#if undoing}
+  <UndoDialog
+    {...undoing}
+    onundone={undone}
+    oninterrupted={onchanged}
+    onclose={() => (undoing = null)}
   />
 {/if}
 

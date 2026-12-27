@@ -77,6 +77,7 @@
 </script>
 
 <dialog
+  class="question"
   bind:this={dialog}
   aria-labelledby="move-title"
   {onclose}
@@ -197,27 +198,6 @@
 </dialog>
 
 <style>
-  dialog {
-    box-sizing: border-box;
-    width: min(40rem, calc(100vw - 2rem));
-    max-height: calc(100vh - 4rem);
-    padding: 1.25rem 1.5rem;
-    overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--background);
-    color: var(--text);
-  }
-
-  dialog::backdrop {
-    background: rgb(8 9 11 / 0.7);
-  }
-
-  h1 {
-    margin: 0 0 1rem;
-    font-size: 1.25rem;
-  }
-
   h2 {
     margin: 1.25rem 0 0.25rem;
     font-size: 1rem;
@@ -268,13 +248,5 @@
     gap: 0.6rem;
     align-items: baseline;
     cursor: pointer;
-  }
-
-  footer {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 1.25rem;
   }
 </style>
