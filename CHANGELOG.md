@@ -3,6 +3,7 @@
 ## [Non publié]
 
 ### Ajouté
+- Outils de mesure : génération d'une bibliothèque d'essai et mesure des performances, vérifiées avec 100 000 photos.
 - Squelette du projet : logique métier et application en Rust, interface en Svelte.
 - Serveur local, accessible uniquement depuis cette machine.
 - Onglet Dossiers : arborescence, sous-dossiers et photos du dossier ouvert.

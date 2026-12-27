@@ -101,8 +101,37 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 - [x] 6a. Interface: folder choice, progress, timeline, error list
 - [x] 6a, addition: photo shown almost full screen
 - [x] 6b. Interface: folders
-- [ ] 7. HEIC, tried on copies of real photos
-- [ ] 8. Generated set of 100,000 files, measurements, tag `v0.1.0`
+- [ ] 7. HEIC, tried on copies of real photos. On hold until the owner has HEIC photos; until then they are listed as unsupported
+- [x] 8. Generated set of 100,000 files, measurements
+- [ ] 8, end: criteria checked by the owner, tag `v0.1.0`
+
+## Measurements
+
+Version 0.1, December 2026, on a PC with an i7-9700K and an SSD. Not measured on the Raspberry Pi yet.
+
+| 100,000 generated photos | Goal | Measured |
+|---|---|---|
+| Gallery shown, once indexed | under 1 s | 0.2 s |
+| Scrolling | smooth | 7.6 ms per frame (median), 14 ms at worst |
+| New scan without change | under 2 min | 4 s |
+| Server memory at rest | under 300 MB | 11 MB |
+| Interface during a scan | usable | list of weeks in 7 ms, 115 ms at worst |
+| First scan | none | 10 min 22 s, 33 MB of memory |
+| Index | none | 40 MB, plus thumbnails |
+
+The generated photos are small (640 × 480), so they measure the effect of the number of photos, not of their size. On 82 real photos already in the system's cache, the first scan took 1.7 s, about 20 ms per photo, and 142 MB of memory. Reading a slow disk comes on top.
+
+For small photos, most of the first scan goes into writing thumbnails, partly because each is forced to the disk before it gets its final name. This stays: a scan does not repair a thumbnail damaged by a power cut, and the cost is small next to decoding a real photo.
+
+To measure again, from the root, after building the interface:
+
+```sh
+cargo build --release -p photo-app --bins --examples
+target/release/examples/generate_library .local/tmp/library 100000   # about 6 GB
+node scripts/measure.mjs target/release/photo-app .local/tmp/library .local/tmp/measure-data
+```
+
+On Windows, add `.exe` to the path given to `measure.mjs`. Both refuse to use a folder that already exists. Gallery and scrolling were measured separately, in headless Edge.
 
 ## Commands
 
