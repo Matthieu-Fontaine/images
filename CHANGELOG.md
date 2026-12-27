@@ -5,6 +5,7 @@
 ### Ajouté
 - Squelette du projet : logique métier et application en Rust, interface en Svelte.
 - Serveur local, accessible uniquement depuis cette machine.
+- Onglet Dossiers : arborescence, sous-dossiers et photos du dossier ouvert.
 - Affichage d'une photo presque en plein écran, avec navigation au clavier.
 - Page web : choix du dossier, progression et arrêt du scan, chronologie semaine par semaine, liste des problèmes.
 - API web : choix du dossier, scan en arrière-plan avec progression, photos par semaine et par dossier, miniatures.

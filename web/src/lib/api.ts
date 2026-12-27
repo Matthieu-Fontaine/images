@@ -81,6 +81,9 @@ export const getStatus = () => get<Status>('/status')
 export const getWeeks = () => get<Group[]>('/weeks')
 export const getPhotosOfWeek = (monday: string) =>
   get<Photo[]>(`/photos?week=${encodeURIComponent(monday)}`)
+export const getFolders = () => get<Group[]>('/folders')
+export const getPhotosOfFolder = (path: string) =>
+  get<Photo[]>(`/photos?folder=${encodeURIComponent(path)}`)
 export const getProblems = () => get<Problem[]>('/problems')
 export const getDiskFolders = (path: string | null) =>
   get<DiskFolders>(path === null ? '/disk-folders' : `/disk-folders?path=${encodeURIComponent(path)}`)

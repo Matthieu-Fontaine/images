@@ -89,7 +89,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 
 `web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens; `lib/` holds what can be tested without a browser.
 
-The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view.
+The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos.
 
 ## Steps for 0.1
 
@@ -100,7 +100,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 - [x] 5. Web API, progress, scan at startup
 - [x] 6a. Interface: folder choice, progress, timeline, error list
 - [x] 6a, addition: photo shown almost full screen
-- [ ] 6b. Interface: folders
+- [x] 6b. Interface: folders
 - [ ] 7. HEIC, tried on copies of real photos
 - [ ] 8. Generated set of 100,000 files, measurements, tag `v0.1.0`
 

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
 
   import FolderPicker from './components/FolderPicker.svelte'
+  import FolderView from './components/FolderView.svelte'
   import ProblemList from './components/ProblemList.svelte'
   import ScanBar from './components/ScanBar.svelte'
   import Timeline from './components/Timeline.svelte'
@@ -13,7 +14,9 @@
 
   let status = $state.raw<Status | null>(null)
   let error = $state('')
-  let view = $state<'timeline' | 'problems'>('timeline')
+  let view = $state<'timeline' | 'folders' | 'problems'>('timeline')
+  /** Folder open in the "Dossiers" tab. */
+  let openFolder = $state('')
   let choosing = $state(false)
   /** Incremented when photos already loaded may be out of date. */
   let revision = $state(0)
@@ -66,9 +69,13 @@
     }
   }
 
+  /** `D:\Photos` gives "Photos", and a whole disk `D:`. */
+  const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
+
   function chosen() {
     choosing = false
     view = 'timeline'
+    openFolder = ''
     mustReload = true
     void refresh()
   }
@@ -95,6 +102,13 @@
           onclick={() => (view = 'timeline')}
         >
           Chronologie
+        </button>
+        <button
+          class="tab"
+          aria-current={view === 'folders' ? 'page' : undefined}
+          onclick={() => (view = 'folders')}
+        >
+          Dossiers
         </button>
         {#if library.problems > 0 || view === 'problems'}
           <button
@@ -135,6 +149,13 @@
       {#key library.root}
         {#if view === 'timeline'}
           <Timeline photoCount={library.photos} {revision} />
+        {:else if view === 'folders'}
+          <FolderView
+            rootName={folderName(library.root)}
+            bind:open={openFolder}
+            photoCount={library.photos}
+            {revision}
+          />
         {:else}
           <ProblemList {revision} />
         {/if}

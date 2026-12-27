@@ -170,7 +170,7 @@
   bind:this={viewport}
   bind:clientWidth={width}
   bind:clientHeight={height}
-  onscroll={() => (scrollTop = viewport.scrollTop)}
+  onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}
 >
   <div class="header" bind:clientHeight={headerHeight}>
     {#if error}
