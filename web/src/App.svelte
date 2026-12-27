@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
 
+  import DuplicateList from './components/DuplicateList.svelte'
   import FolderPicker from './components/FolderPicker.svelte'
   import FolderView from './components/FolderView.svelte'
   import ProblemList from './components/ProblemList.svelte'
@@ -14,7 +15,7 @@
 
   let status = $state.raw<Status | null>(null)
   let error = $state('')
-  let view = $state<'timeline' | 'folders' | 'problems'>('timeline')
+  let view = $state<'timeline' | 'folders' | 'duplicates' | 'problems'>('timeline')
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
   let choosing = $state(false)
@@ -110,6 +111,13 @@
         >
           Dossiers
         </button>
+        <button
+          class="tab"
+          aria-current={view === 'duplicates' ? 'page' : undefined}
+          onclick={() => (view = 'duplicates')}
+        >
+          Doublons
+        </button>
         {#if library.problems > 0 || view === 'problems'}
           <button
             class="tab"
@@ -156,6 +164,8 @@
             photoCount={library.photos}
             {revision}
           />
+        {:else if view === 'duplicates'}
+          <DuplicateList scan={status.scan} {revision} />
         {:else}
           <ProblemList {revision} />
         {/if}

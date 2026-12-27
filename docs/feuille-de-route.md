@@ -2,7 +2,7 @@
 
 Une version est terminée quand ses critères sont vérifiés par moi, que les tests passent sur Windows et Linux, que le `CHANGELOG.md` est à jour et que l'étiquette Git est posée.
 
-**Dernière version terminée : 0.1, le 27 décembre 2026.** Prochaine version : 0.2, pas encore commencée ; son plan, à valider, est dans [plan-0.2.md](plan-0.2.md). La lecture des photos HEIC est en attente de vraies photos pour l'essayer. Le détail des étapes de la 0.1 est dans [architecture.md](architecture.md#steps-for-01).
+**Dernière version terminée : 0.1, le 27 décembre 2026.** La 0.2 est en pause après sa première étape, le rangement passant en priorité ; son plan, validé le 27 décembre 2026, et l'avancement des étapes sont dans [plan-0.2.md](plan-0.2.md). La lecture des photos HEIC est en attente de vraies photos pour l'essayer. Le détail des étapes de la 0.1 est dans [architecture.md](architecture.md#steps-for-01).
 
 ## 0.1 : bibliothèque
 Scan, index, miniatures, galerie.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { count, dateAndTime, fileName, folderOf, weekTitle } from './text.ts'
+import { count, dateAndTime, fileName, fileSize, folderOf, weekTitle } from './text.ts'
 
 test('week titles only repeat what changes', () => {
   assert.equal(weekTitle('2025-07-14'), 'Semaine du 14 au 20 juillet 2025')
@@ -24,4 +24,13 @@ test('zero and one are singular', () => {
   assert.equal(count(1, 'photo'), '1 photo')
   // The separator is a narrow no-break space.
   assert.equal(count(1234, 'photo').replace(/\s/g, ' '), '1 234 photos')
+})
+
+test('sizes use the largest unit that fits', () => {
+  assert.equal(fileSize(0), '0 octet')
+  assert.equal(fileSize(1023), '1 023 octets'.replace(' ', '\u202f'))
+  assert.equal(fileSize(1024), '1 Ko')
+  assert.equal(fileSize(1.5 * 1024 ** 2), '1,5 Mo')
+  assert.equal(fileSize(1024 ** 3), '1 Go')
+  assert.equal(fileSize(5000 * 1024 ** 4).replace(/\s/g, ' '), '5 000 To')
 })

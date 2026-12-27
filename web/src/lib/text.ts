@@ -42,3 +42,17 @@ export function count(value: number, noun: string, plural = `${noun}s`): string 
   // In French, 0 and 1 are singular.
   return `${numbers.format(value)} ${value < 2 ? noun : plural}`
 }
+
+const sizes = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+
+/** `fileSize(1_572_864)` gives "1,5 Mo", counted as in the Windows explorer. */
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return count(bytes, 'octet')
+  let value = bytes
+  let unit = ''
+  for (unit of ['Ko', 'Mo', 'Go', 'To']) {
+    value /= 1024
+    if (value < 1024) break
+  }
+  return `${sizes.format(value)} ${unit}`
+}

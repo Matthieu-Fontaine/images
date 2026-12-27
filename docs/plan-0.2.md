@@ -1,18 +1,18 @@
 # Plan for 0.2: duplicates and trash
 
-**Status: waiting for the owner's approval. No code written yet.** Once 0.2 is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
+**Status: approved by the owner on 27 December 2026, with the six proposals below. Paused after step 1: the owner wants moving photos between folders first.** Once 0.2 is finished, what is worth keeping moves to [architecture.md](architecture.md) and this file is deleted.
 
 Need: [cahier-des-charges.md](cahier-des-charges.md), « Doublons » and « Corbeille ». Acceptance criteria: [feuille-de-route.md](feuille-de-route.md), 0.2. Safety rules: [CLAUDE.md](../CLAUDE.md); they win over everything below.
 
 This is the first version that moves the owner's files. Until now they were only read.
 
-## To decide with the owner
+## Decided by the owner
 
-| # | Question | Proposal | Alternative |
+| # | Question | Decision | Rejected alternative |
 |---|---|---|---|
 | 1 | Where is the trash? | `.trash-photos`, at the root of the library | See "Trash folder" |
 | 2 | Can several copies of a group be kept? | Yes, at least one. A photo may belong in two folders on purpose | Exactly one, as the requirements say literally |
-| 3 | How many groups per confirmation? | One. Simple to review; add bulk choices later if there are many groups | Choices on many groups, then one summary: long operations, needs progress and stop |
+| 3 | How many groups per confirmation? | One. Simple to review; bulk choices may come later if there are many groups | Choices on many groups, then one summary: long operations, needs progress and stop |
 | 4 | What if the original place is taken when restoring? | Refuse, and offer a free name such as `photo (2).jpg`, which the user confirms | Refuse only |
 | 5 | Can the trash be emptied before 15 days? | No | Yes, with a confirmation |
 | 6 | What if no identical copy is left in the library at permanent deletion? | Not part of the group deletion: a separate warning and confirmation for each photo | Same treatment as the others |
@@ -110,7 +110,7 @@ store/duplicates   groups, from the index
 
 | Request | Purpose |
 |---|---|
-| `GET /api/duplicates` | Groups: hash, number of copies, size, space to regain |
+| `GET /api/duplicates` | Groups: hash, number of copies, size, space to regain; and how many photos are not read yet, so not compared |
 | `GET /api/duplicates/{hash}` | Copies: path, size, date |
 | `POST /api/trash` `{"hash","keep","discard"}` | Move copies to the trash |
 | `GET /api/trash` | Content of the trash, with what is due |
@@ -123,7 +123,7 @@ Interface: two more tabs, « Doublons » and « Corbeille ». No copy is presele
 
 Each one is shown to the owner and approved before the next.
 
-- [ ] 1. **Duplicates, display only**: query, API, tab. No file is touched. Say when a scan is not finished, since groups are then incomplete. Measure with 100,000 photos.
+- [x] 1. **Duplicates, display only**: query, API, tab. No file is touched. Say when a scan is not finished, since groups are then incomplete. Not measured with 100,000 photos: the owner finds the small trial library sufficient.
 - [ ] 2. **Safe move and journal**: `trash/files`, `trash/journal`, recovery. Tests only, nothing in the interface yet. If `renamore` disappoints on either system, stop and discuss.
 - [ ] 3. **To the trash**: choice, summary, confirmation, checks.
 - [ ] 4. **Trash tab and restoration.** Do not use step 3 on real photos before this one is approved.

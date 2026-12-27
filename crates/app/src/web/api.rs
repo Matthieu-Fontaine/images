@@ -15,7 +15,7 @@ use super::AppState;
 use crate::originals;
 use crate::scan::{Location, ScanError};
 use crate::scanner::ScanStatus;
-use crate::store::{GalleryPhoto, Group, Problem, Store, StoreError};
+use crate::store::{Duplicates, GalleryPhoto, Group, PhotoCopy, Problem, Store, StoreError};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -28,6 +28,8 @@ pub fn router(state: AppState) -> Router {
         .route("/folders", get(folders))
         .route("/photos", get(photos))
         .route("/problems", get(problems))
+        .route("/duplicates", get(duplicates))
+        .route("/duplicates/{hash}", get(copies))
         .route("/thumbnails/{hash}", get(thumbnail))
         .route("/originals/{hash}", get(original))
         .fallback(async || ApiError::new(StatusCode::NOT_FOUND, "Adresse inconnue."))
@@ -211,6 +213,30 @@ async fn folders(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
 
 async fn problems(State(state): State<AppState>) -> ApiResult<Vec<Problem>> {
     query(state, |store, root| store.problems(root)).await
+}
+
+async fn duplicates(State(state): State<AppState>) -> ApiResult<Duplicates> {
+    query(state, |store, root| store.duplicates(root)).await
+}
+
+/// Copies of one group. A photo without a duplicate is not a group: the page
+/// that asks for it is out of date.
+async fn copies(
+    State(state): State<AppState>,
+    UrlPath(hash): UrlPath<String>,
+) -> ApiResult<Vec<PhotoCopy>> {
+    let not_found = || {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "Cette photo n'est plus en double : la liste a changé depuis son affichage.",
+        )
+    };
+    let hash = blake3::Hash::from_hex(&hash).map_err(|_| not_found())?;
+    let copies = query(state, move |store, root| store.copies(root, &hash)).await?;
+    if copies.len() < 2 {
+        return Err(not_found());
+    }
+    Ok(copies)
 }
 
 /// Exactly one of the two must be given.
@@ -497,6 +523,43 @@ mod tests {
         app.fixture.library.rename("Été/a.jpg", "a.away");
         let response = app.send("GET", &address, None).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn duplicates_are_listed_and_left_untouched() {
+        let app = TestApp::new();
+        let photo = TestPhoto::new(60, 40).jpeg();
+        let single = TestPhoto::new(61, 40).jpeg();
+        app.fixture.library.write("a.jpg", &photo);
+        app.fixture.library.write("Été/b.jpg", &photo);
+        app.fixture.library.write("single.jpg", &single);
+        let before = app.fixture.library.snapshot();
+        assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);
+        app.wait_for_scan().await;
+
+        let hash = blake3::hash(&photo).to_hex();
+        let expected = json!({
+            "groups": [{
+                "hash": hash.as_str(),
+                "copies": 2,
+                "size": photo.len(),
+                "reclaimable": photo.len(),
+            }],
+            "unread": 0,
+        });
+        assert_eq!(app.json("/api/duplicates").await, expected);
+        let copies = app.json(&format!("/api/duplicates/{hash}")).await;
+        assert_eq!(copies.as_array().unwrap().len(), 2);
+        assert_eq!(copies[1]["path"], "Été/b.jpg");
+        assert_eq!(copies[1]["size"], photo.len());
+
+        let single = blake3::hash(&single).to_hex().to_string();
+        for hash in [single.as_str(), "abc"] {
+            let path = format!("/api/duplicates/{hash}");
+            let response = app.send("GET", &path, None).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+        assert_eq!(app.fixture.library.snapshot(), before);
     }
 
     #[tokio::test]

@@ -1,5 +1,6 @@
 //! SQLite index: what the application remembers about the library.
 
+mod duplicates;
 mod gallery;
 
 use std::collections::HashMap;
@@ -15,6 +16,7 @@ use serde::Serialize;
 
 use crate::media::PhotoDetails;
 
+pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{GalleryPhoto, Group};
 
 /// Applied in order, once each. A migration that has been released is never

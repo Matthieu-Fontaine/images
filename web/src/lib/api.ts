@@ -45,6 +45,30 @@ export interface Problem {
   reason: string
 }
 
+/** Photos whose files are strictly identical. Sizes are in bytes. */
+export interface DuplicateGroup {
+  hash: string
+  copies: number
+  /** Of one copy. */
+  size: number
+  /** Space regained by keeping a single copy. */
+  reclaimable: number
+}
+
+export interface Duplicates {
+  /** Those that take the most space first. */
+  groups: DuplicateGroup[]
+  /** Photos known but not read yet, which may be copies too. */
+  unread: number
+}
+
+export interface PhotoCopy {
+  path: string
+  size: number
+  /** Date of the file: `YYYY-MM-DDTHH:MM:SS`, local time. */
+  modified_at: string
+}
+
 export interface DiskFolders {
   /** Null for the list of disks. */
   path: string | null
@@ -85,6 +109,8 @@ export const getFolders = () => get<Group[]>('/folders')
 export const getPhotosOfFolder = (path: string) =>
   get<Photo[]>(`/photos?folder=${encodeURIComponent(path)}`)
 export const getProblems = () => get<Problem[]>('/problems')
+export const getDuplicates = () => get<Duplicates>('/duplicates')
+export const getCopies = (hash: string) => get<PhotoCopy[]>(`/duplicates/${hash}`)
 export const getDiskFolders = (path: string | null) =>
   get<DiskFolders>(path === null ? '/disk-folders' : `/disk-folders?path=${encodeURIComponent(path)}`)
 
@@ -92,5 +118,5 @@ export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')
 export const stopScan = () => send('POST', '/scan/stop')
 
-export const thumbnailUrl = (photo: Photo) => `/api/thumbnails/${photo.hash}`
+export const thumbnailUrl = (photo: { hash: string }) => `/api/thumbnails/${photo.hash}`
 export const originalUrl = (photo: Photo) => `/api/originals/${photo.hash}`

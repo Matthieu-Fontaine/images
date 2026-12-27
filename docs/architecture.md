@@ -82,6 +82,8 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `GET /api/weeks`, `GET /api/folders` | Groups with their number of photos; a week is named by its Monday |
 | `GET /api/photos?week=` or `?folder=` | Photos of one group |
 | `GET /api/problems` | Unreadable, damaged or inaccessible files |
+| `GET /api/duplicates` | Groups of identical photos, and number of photos not read yet, so not compared |
+| `GET /api/duplicates/{hash}` | Copies of one group: path, size, file date |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 | `GET /api/originals/{hash}` | The photo itself, read from the library; refused if it changed since the scan |
 
@@ -90,6 +92,8 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 `web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens; `lib/` holds what can be tested without a browser.
 
 The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos.
+
+The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
 
 ## Steps for 0.1
 

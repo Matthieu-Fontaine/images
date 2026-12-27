@@ -2,6 +2,9 @@
 
 ## [Non publié]
 
+### Ajouté
+- Onglet Doublons : photos strictement identiques, par groupes, avec le chemin, la date et la taille de chaque exemplaire. Affichage seulement, aucun fichier n'est déplacé.
+
 ## [0.1.0] - 2026-12-27
 
 ### À savoir
