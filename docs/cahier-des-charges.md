@@ -42,7 +42,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 ### Carte
 - Onglet « Carte » avec les photos qui ont des coordonnées GPS.
 - Carte du monde sombre et hors ligne, pastilles de regroupement avec leur nombre, miniature pour une photo isolée, zoom, clic pour voir les photos (inspiration : Immich).
-- Données installées en local : monde peu détaillé et France détaillée.
+- Contours des pays seulement, sans autre détail. Fond de carte du domaine public (Natural Earth), intégré à l'application.
 
 ### Accès
 - Par défaut, uniquement depuis la machine locale.
@@ -52,6 +52,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 - Reconnaissance et tri par visage.
 - Recherche en français par contenu (« arbre », « soirée »).
 - Score de ressemblance entre photos.
+- Autre fond de carte possible, plus détaillé (villes, routes), à installer en local.
 - IA locale, exécutable sur un PC plus puissant que le Raspberry Pi, qui ne fait que servir les résultats.
 
 ### Hors périmètre
@@ -67,4 +68,4 @@ Objectifs proposés pour 100 000 fichiers, à confirmer, puis à mesurer quand j
 Un jeu de test généré automatiquement permet de rejouer ces mesures.
 
 ## Choix techniques proposés, à confirmer
-Axum (serveur), SQLite (index), BLAKE3 (empreintes), Svelte avec TypeScript (interface), MapLibre GL avec PMTiles (carte). À vérifier : lecture du format HEIC et compilation pour ARM64.
+Axum (serveur), SQLite (index), BLAKE3 (empreintes), Svelte avec TypeScript (interface), MapLibre GL avec les contours de Natural Earth (carte). À vérifier : lecture du format HEIC et compilation pour ARM64.

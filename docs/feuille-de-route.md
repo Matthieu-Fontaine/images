@@ -9,14 +9,14 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Bibliothèque](#bibliothèque) | Terminée le 27 décembre 2026 (étiquette `v0.1.0`) |
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
-| [Carte hors ligne](#carte-hors-ligne) | À faire |
+| [Carte hors ligne](#carte-hors-ligne) | En cours : [plan](plan-carte.md) |
 | [Vidéos](#vidéos) | À faire |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
 **Aucune suppression.** L'application ne propose ni suppression ni corbeille, pour qu'une erreur ne puisse pas faire perdre de photos. Le plan d'une corbeille, étudié puis écarté, reste dans l'historique Git (`git show fini-doublons~1:docs/plan-0.2.md`).
 
 ## Bibliothèque
-Scan, index, miniatures, galerie. Le détail des étapes est dans [architecture.md](architecture.md#steps-for-the-library). La lecture des photos HEIC attend de vraies photos pour l'essayer.
+Scan, index, miniatures, galerie. Le détail des étapes est dans [architecture.md](architecture.md#steps-for-the-library). La lecture des photos HEIC reste à faire : la vraie collection en contient environ 930.
 - [x] Je choisis un dossier et je vois la progression du scan.
 - [x] J'interromps le scan et il reprend sans tout recommencer.
 - [x] L'onglet Chronologie affiche les miniatures triées par date, semaine par semaine.
@@ -39,6 +39,7 @@ Affichage seul.
 - [x] Je peux annuler un déplacement.
 
 ## Carte hors ligne
+- [ ] Je vois combien de photos ont une position.
 - [ ] Les photos géolocalisées apparaissent au bon endroit.
 - [ ] La carte fonctionne sans connexion Internet.
 
