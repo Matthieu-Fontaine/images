@@ -17,9 +17,12 @@
 
   let status = $state.raw<Status | null>(null)
   let error = $state('')
-  let view = $state<'timeline' | 'folders' | 'duplicates' | 'history' | 'problems'>('timeline')
+  let view = $state<'timeline' | 'folders' | 'map' | 'duplicates' | 'history' | 'problems'>('timeline')
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
+  /** The map is loaded on first use, then only hidden: it is slow to build, and
+      the user finds it again as they left it. */
+  let mapOpened = $state(false)
   let choosing = $state(false)
   /** Incremented when photos already loaded may be out of date. */
   let revision = $state(0)
@@ -86,6 +89,7 @@
     choosing = false
     view = 'timeline'
     openFolder = ''
+    mapOpened = false
     mustReload = true
     void refresh()
   }
@@ -119,6 +123,16 @@
           onclick={() => (view = 'folders')}
         >
           Dossiers
+        </button>
+        <button
+          class="tab"
+          aria-current={view === 'map' ? 'page' : undefined}
+          onclick={() => {
+            view = 'map'
+            mapOpened = true
+          }}
+        >
+          Carte
         </button>
         <button
           class="tab"
@@ -191,8 +205,22 @@
             scanning={status.scan.progress !== null}
             onchanged={photosChanged}
           />
-        {:else}
+        {:else if view === 'problems'}
           <ProblemList {revision} />
+        {/if}
+        {#if mapOpened}
+          <div class={['map', { away: view !== 'map' }]} inert={view !== 'map'}>
+            {#await import('./components/map/PhotoMap.svelte') then { default: PhotoMap }}
+              <PhotoMap
+                photoCount={library.photos}
+                positions={library.positions}
+                {revision}
+                active={view === 'map'}
+              />
+            {:catch}
+              <p class="alert" role="alert">La carte n'a pas pu être chargée. Rechargez la page.</p>
+            {/await}
+          </div>
         {/if}
       {/key}
     </main>
@@ -207,8 +235,19 @@
   }
 
   main {
+    position: relative;
     flex: 1;
     min-height: 0;
+  }
+
+  .map {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* Keeps its size, unlike with "display: none", which the map would follow. */
+  .away {
+    visibility: hidden;
   }
 
   header {
@@ -222,6 +261,7 @@
 
   nav {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
   }
 

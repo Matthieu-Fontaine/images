@@ -40,6 +40,7 @@ Affichage seul.
 
 ## Carte hors ligne
 - [ ] Je vois combien de photos ont une position.
+- [ ] Un clic sur une pastille mène aux photos.
 - [ ] Les photos géolocalisées apparaissent au bon endroit.
 - [ ] La carte fonctionne sans connexion Internet.
 

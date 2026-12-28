@@ -54,9 +54,21 @@ The place where a photo was taken comes from its EXIF block. `core/position` ref
 - **Header only**: for JPEG, our own code stops at the pixels, because `kamadak-exif` reads a file without EXIF to its end. A PNG file without EXIF is still read to its end.
 - **Unread files**: a file that cannot be read is listed as a problem, stays unchecked and is tried again by the next scan.
 - **Changed files**: an inventory that finds a photo modified forgets its position, which is then looked for again.
-- **Privacy**: `/api/status` only sends numbers.
+- **Privacy**: positions are only sent by `/api/map`, to the page itself. Tests and generated photos use invented ones.
 
 Photos that the application cannot display, HEIC or damaged, are counted apart. Until a photo is read, its extension decides; afterwards, whether it could be decoded.
+
+## Map
+
+`web/src/components/map` draws the "Carte" tab with MapLibre, loaded when the tab is first opened, then only hidden: building the map again at each visit is slow, and once in about ninety trials it did not come back, for a reason not found. Everything comes from the application, and the content policy of the page did not have to change.
+
+- **Background**: `web/src/assets/countries.json`, 9 MB, the outlines of the countries from Natural Earth 5.1.2 (1:10 M, public domain), reduced by `scripts/build-countries.mjs`. No name and no font. Its borders are those of its authors, who show who controls a place, not who claims it.
+- **Worker**: MapLibre 6 works in a second thread, whose script must be named with `setWorkerUrl` and served by the application.
+- **Groups**: computed by MapLibre in the browser from `/api/map`, about 130 bytes per photo. Circles and thumbnails are HTML buttons, so they need no font and can be reached with the keyboard.
+- **Clicks**: a group zooms until it splits. Photos still together at zoom 12, about 600 m apart at most in France, open in a `Gallery` beside the map.
+- **Licences**: the build writes those of the libraries in `/licences.md`, as their terms require.
+
+Measured on the development PC with 35,000 located photos: first circles after 2.8 s, then 7 ms per frame while zooming. Not measured on the Raspberry Pi, where 9 MB must also cross the network; compressing the background (2.7 MB) is the first thing to try.
 
 ## Moves
 
@@ -140,6 +152,8 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 | Full-size view | The original file | A reduced copy: less sharp, and more to store |
 | Search for positions | A step of the scan, on the header only | Sending photos back to `pending`: everything would be read and decoded again |
 | Progress | The page asks for the status every second | Pushed events: more code on both sides for the same result |
+| Background of the map | Outlines of Natural Earth, embedded | Protomaps with PMTiles: streets and towns, but gigabytes to install; possible later |
+| Drawing of the map | MapLibre 6 | Our own drawing: zoom, touch and groups to write; Leaflet: slow with 550,000 points |
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
@@ -163,6 +177,8 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
 | `GET /api/weeks`, `GET /api/folders` | Groups with their number of photos; a week is named by its Monday |
 | `GET /api/photos?week=` or `?folder=` | Photos of one group |
+| `GET /api/map` | Position and hash of every photo that has one and can be displayed |
+| `POST /api/map/photos` `{"photos":[id]}` | These photos, latest first. Changes nothing |
 | `GET /api/problems` | Unreadable, damaged or inaccessible files |
 | `GET /api/duplicates` | Groups of identical photos, and number of photos not read yet, so not compared |
 | `GET /api/duplicates/{hash}` | Copies of one group: path, size, file date |

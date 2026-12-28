@@ -10,5 +10,9 @@ export default defineConfig({
   build: {
     // Inlined assets become data: URLs, which the server's content policy blocks.
     assetsInlineLimit: 0,
+    // MapLibre weighs 1 MB; it comes from this machine, and only for the map.
+    chunkSizeWarningLimit: 1100,
+    // Libraries may be distributed on condition that their licence follows.
+    license: { fileName: 'licences.md' },
   },
 })

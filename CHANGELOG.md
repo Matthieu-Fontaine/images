@@ -8,6 +8,8 @@ Par fonctionnalité, la plus récente en premier.
 - Au premier scan après la mise à jour, l'application lit l'en-tête de chaque photo pour y chercher sa position. Les miniatures ne sont pas refaites.
 
 ### Ajouté
+- Onglet Carte : contours des pays, pastilles avec le nombre de photos, miniature pour une photo seule. La carte fonctionne sans Internet.
+- Un clic sur une pastille zoome ; les photos prises au même endroit s'ouvrent à côté de la carte.
 - Nombre de photos qui ont une position GPS, en haut de la page et dans le terminal. Celles que l'application ne sait pas afficher (HEIC, ou abîmées) sont comptées à part.
 
 ## Rangement - 2026-12-28

@@ -51,6 +51,14 @@ export interface Photo {
   incomplete: boolean
 }
 
+/** A photo that has a position, in decimal degrees. */
+export interface MapPhoto {
+  id: number
+  hash: string
+  latitude: number
+  longitude: number
+}
+
 export interface Problem {
   path: string
   reason: string
@@ -193,6 +201,9 @@ export const getPhotosOfWeek = (monday: string) =>
 export const getFolders = () => get<Group[]>('/folders')
 export const getPhotosOfFolder = (path: string) =>
   get<Photo[]>(`/photos?folder=${encodeURIComponent(path)}`)
+export const getMapPhotos = () => get<MapPhoto[]>('/map')
+/** Latest first. */
+export const getPhotosOfMap = (photos: number[]) => post<Photo[]>('/map/photos', { photos })
 export const getProblems = () => get<Problem[]>('/problems')
 export const getDuplicates = () => get<Duplicates>('/duplicates')
 export const getCopies = (hash: string) => get<PhotoCopy[]>(`/duplicates/${hash}`)
