@@ -3,12 +3,12 @@
   import {
     getFolders,
     getPhotosOfFolder,
-    type Group,
+    type FolderGroup,
     type MoveResult,
     type Photo,
     type UndoResult,
   } from '../../lib/api'
-  import { buildTree, pathTo } from '../../lib/folders'
+  import { buildTree, pathTo, photosOf } from '../../lib/folders'
   import { extended, toggled } from '../../lib/selection'
   import { count, quoted } from '../../lib/text'
   import Gallery from '../gallery/Gallery.svelte'
@@ -26,8 +26,8 @@
     photoCount: number
     /** Changes when loaded photos may be out of date. */
     revision: number
-    /** Nothing can move during a scan. */
-    scanning: boolean
+    /** Step of the running scan. Folders are known as soon as the first ends. */
+    phase: string | undefined
     /** Called when photos have changed place. */
     onchanged: () => void
   }
@@ -36,17 +36,21 @@
     open = $bindable(),
     photoCount,
     revision,
-    scanning,
+    phase,
     onchanged,
   }: Props = $props()
 
-  let groups = $state.raw<Group[] | null>(null)
+  /** Nothing can move during a scan. */
+  const scanning = $derived(phase !== undefined)
+
+  let groups = $state.raw<FolderGroup[] | null>(null)
   let error = $state('')
 
   $effect(() => {
     // Read only so that this runs again when they change.
     void photoCount
     void revision
+    void phase
     // A slow answer must not replace a more recent one.
     let outdated = false
     getFolders().then(
@@ -170,12 +174,25 @@
               <path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" />
             </svg>
             <span class="name">{child.name}</span>
-            <small>{count(child.total, 'photo')}</small>
+            <small>{photosOf(child)}</small>
+            {#if child.unread > 0}
+              <progress
+                max={child.total + child.unread}
+                value={child.total}
+                aria-label="Photos lues"
+              ></progress>
+            {/if}
           </button>
         </li>
       {/each}
     </ul>
-  {:else if groups && folder.own === 0}
+  {/if}
+  {#if folder.ownUnread > 0}
+    <p class={{ brief: folder.own > 0 }} role="status">
+      {count(folder.ownUnread, 'photo')} de ce dossier à lire.
+      {scanning ? 'Affichage au fur et à mesure du scan.' : 'Reprenez le scan pour tout afficher.'}
+    </p>
+  {:else if groups && folder.children.length === 0 && folder.own === 0}
     <p>Aucune photo à afficher pour le moment.</p>
   {/if}
 {/snippet}
@@ -326,10 +343,23 @@
     color: var(--muted);
   }
 
+  progress {
+    grid-column: 2;
+    width: 100%;
+    height: 0.4rem;
+    margin-top: 0.3rem;
+    accent-color: var(--accent);
+  }
+
   p {
     margin: 3rem 1rem;
     color: var(--muted);
     text-align: center;
+  }
+
+  .brief {
+    margin: 0.6rem 0.5rem;
+    text-align: left;
   }
 
   /* No room for the tree: the path and the subfolders are enough to move. */

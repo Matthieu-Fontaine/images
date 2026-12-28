@@ -14,6 +14,11 @@ Par fonctionnalité, la plus récente en premier.
 - Une vidéo déplacée ou renommée dans l'explorateur est reconnue.
 - La progression du scan indique la quantité de vidéos déjà lue.
 
+## Correctif : dossiers en attente de lecture - 2026-12-28
+
+### Corrigé
+- L'onglet Dossiers montre tous les dossiers dès la fin de l'inventaire, avec une barre de progression et le nombre de photos déjà lues. Avant, un dossier restait invisible jusqu'à la lecture de ses premières photos.
+
 ## Carte hors ligne - 2026-12-28
 
 ### À savoir

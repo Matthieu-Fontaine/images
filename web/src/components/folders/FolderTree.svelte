@@ -2,7 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
 
-  import { treeRows, type Folder } from '../../lib/folders'
+  import { photosOf, treeRows, type Folder } from '../../lib/folders'
 
   interface Props {
     root: Folder
@@ -47,12 +47,16 @@
         {/if}
         <button
           class="name"
-          title={folder.name}
+          title="{folder.name} : {photosOf(folder)}"
           aria-current={folder.path === currentPath ? 'true' : undefined}
           onclick={() => onopen(folder.path)}
         >
-          <span>{folder.name}</span>
-          <small>{folder.total.toLocaleString('fr-FR')}</small>
+          <span class={{ waiting: folder.total === 0 }}>{folder.name}</span>
+          <small>
+            {folder.total.toLocaleString('fr-FR')}{folder.unread > 0
+              ? ` / ${(folder.total + folder.unread).toLocaleString('fr-FR')}`
+              : ''}
+          </small>
         </button>
       </li>
     {/each}
@@ -114,6 +118,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .name .waiting {
+    color: var(--muted);
   }
 
   .current .name span {

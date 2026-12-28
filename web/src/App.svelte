@@ -197,7 +197,7 @@
             bind:open={openFolder}
             photoCount={library.photos}
             {revision}
-            scanning={status.scan.progress !== null}
+            phase={status.scan.progress?.phase}
             onchanged={photosChanged}
           />
         {:else if view === 'duplicates'}

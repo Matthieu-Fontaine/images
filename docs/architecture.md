@@ -187,7 +187,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
-| `GET /api/weeks`, `GET /api/folders` | Groups with their number of photos; a week is named by its Monday |
+| `GET /api/weeks`, `GET /api/folders` | Groups with their number of photos; a week is named by its Monday. Folders also give the photos not read yet |
 | `GET /api/photos?week=` or `?folder=` | Photos of one group |
 | `GET /api/map` | Position and hash of every photo that has one and can be displayed |
 | `POST /api/map/photos` `{"photos":[id]}` | These photos, latest first. Changes nothing |
@@ -209,7 +209,7 @@ The page names photos by their identifier in the index, never by a path on the d
 
 `web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature; `lib/` holds what can be tested without a browser.
 
-The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos.
+The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos. That list includes the photos not read yet: a first scan lasts long, and a folder absent until its turn comes looks forgotten.
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
 
