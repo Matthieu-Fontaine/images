@@ -30,11 +30,11 @@ Comptée en lecture seule : 2 296 vidéos, 236 Gio, la plus grosse fait 12 Gio.
 | Carte | Hors de cette fonctionnalité, bien qu'environ 950 vidéos aient une position | |
 
 ## Étapes
-1. **Inventaire et doublons** : vidéos dans l'index, empreintes, onglet Doublons. *Faite.*
-2. **Galerie et lecture** : Chronologie, Dossiers, lecteur dans la vue plein écran.
-3. **Miniatures, durée et date de tournage** avec FFmpeg.
-4. **Déplacement** des vidéos dans Rangement.
-5. **Anciens formats** : conversion temporaire, à décider.
+- [x] 1. **Inventaire et doublons** : vidéos dans l'index, empreintes, onglet Doublons.
+- [ ] 2. **Galerie et lecture** : Chronologie, Dossiers, lecteur dans la vue plein écran.
+- [ ] 3. **Miniatures, durée et date de tournage** avec FFmpeg.
+- [ ] 4. **Déplacement** des vidéos dans Rangement.
+- [ ] 5. **Anciens formats** : conversion temporaire, à décider.
 
 ## À savoir
 - Le premier scan lit tout : environ 30 à 45 minutes à 100-150 Mo/s. Les suivants ne relisent rien.
