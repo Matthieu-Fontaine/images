@@ -2,7 +2,7 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Carte hors ligne - en cours
+## Carte hors ligne - 2026-12-28
 
 ### À savoir
 - Au premier scan après la mise à jour, l'application lit l'en-tête de chaque photo pour y chercher sa position. Les miniatures ne sont pas refaites.

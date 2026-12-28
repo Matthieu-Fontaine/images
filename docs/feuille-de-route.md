@@ -9,7 +9,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Bibliothèque](#bibliothèque) | Terminée le 27 décembre 2026 (étiquette `v0.1.0`) |
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
-| [Carte hors ligne](#carte-hors-ligne) | En cours : [plan](plan-carte.md) |
+| [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
 | [Vidéos](#vidéos) | À faire, prioritaire après la carte |
 | [Importation](#importation) | À faire, après les vidéos |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
@@ -41,10 +41,10 @@ Affichage seul.
 - [x] Je peux annuler un déplacement.
 
 ## Carte hors ligne
-- [ ] Je vois combien de photos ont une position.
-- [ ] Un clic sur une pastille mène aux photos.
-- [ ] Les photos géolocalisées apparaissent au bon endroit.
-- [ ] La carte fonctionne sans connexion Internet.
+- [x] Je vois combien de photos ont une position.
+- [x] Un clic sur une pastille mène aux photos.
+- [x] Les photos géolocalisées apparaissent au bon endroit.
+- [x] La carte fonctionne sans connexion Internet.
 
 ## Vidéos
 - [ ] Les vidéos apparaissent dans la galerie et se lisent.

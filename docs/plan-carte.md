@@ -1,6 +1,6 @@
 # Plan de la carte hors ligne
 
-Écrit le 28 décembre 2026, pour pouvoir reprendre dans une autre conversation. Branche : `carte`.
+Écrit le 28 décembre 2026. Fonctionnalité terminée le même jour (étiquette `fini-carte`).
 
 ## Décisions prises
 | Sujet | Choix | Écarté |
@@ -16,8 +16,8 @@
 
 ## Étapes
 1. **Compter les positions** : les lire, les garder dans l'index, afficher « N photos ont une position ». *Faite.*
-2. **Onglet « Carte »** : fond sombre, contours des pays, zoom, pastilles avec leur nombre, miniature pour une photo isolée. *Faite, à valider.*
-3. **Clic sur les pastilles**, essai complet, documentation. *Faite, à valider.*
+2. **Onglet « Carte »** : fond sombre, contours des pays, zoom, pastilles avec leur nombre, miniature pour une photo isolée. *Faite.*
+3. **Clic sur les pastilles**, essai complet, documentation. *Faite.*
 
 ## Choix faits aux étapes 2 et 3
 - **Affichage** : MapLibre 6 (zoom et regroupement déjà faits). Il est libre (BSD-3) ; sa licence est dans `/licences.md`.
