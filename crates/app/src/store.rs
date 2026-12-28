@@ -225,6 +225,19 @@ impl Store {
         Ok(())
     }
 
+    /// Whether this scan has already reported this file, or a folder above it.
+    pub fn has_issue(&self, root: &str, path: &str) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT EXISTS (
+                     SELECT 1 FROM scan_issue
+                     WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+                       AND (path IN ('', ?2) OR substr(?2, 1, length(path) + 1) = path || '/'))",
+            )?
+            .query_row([root, path], |row| row.get(0))?)
+    }
+
     /// Everything the user should know about: photos that are damaged, and
     /// what the latest scan could not list or read.
     pub fn problems(&self, root: &str) -> Result<Vec<Problem>> {

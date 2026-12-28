@@ -32,13 +32,12 @@ pub fn search_positions(
                 // One bad file is normal; an unplugged disk must stop the scan.
                 location.check()?;
                 // The processing will report a pending photo, and the inventory
-                // has already reported one that is only in the cloud.
-                if !photo.pending && !matches!(reason, IssueReason::NotDownloaded) {
-                    store.save_issue(
-                        &location.root_name,
-                        photo.path.as_str(),
-                        &reason.to_string(),
-                    )?;
+                // has already reported one that is only in the cloud, or all
+                // those of an unreadable folder.
+                let (root, path) = (&location.root_name, photo.path.as_str());
+                let reported = photo.pending || matches!(reason, IssueReason::NotDownloaded);
+                if !reported && !store.has_issue(root, path)? {
+                    store.save_issue(root, path, &reason.to_string())?;
                 }
             }
         }
@@ -217,6 +216,25 @@ mod tests {
         fixture.scan();
         assert_eq!(numbers(&fixture), [2, 0, 0]);
         assert!(fixture.problems().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_folder_is_reported_once_and_not_for_each_photo() {
+        let mut fixture = Fixture::new(&[]);
+        for name in ["a.jpg", "locked/b.jpg", "locked/sub/c.jpg"] {
+            fixture.library.write(name, &located(60).jpeg());
+        }
+        fixture.scan();
+        fixture.store.forget_positions();
+
+        fixture.library.set_mode("locked", 0o000);
+        fixture.scan();
+        fixture.library.set_mode("locked", 0o755);
+
+        let problems = fixture.problems();
+        assert_eq!((problems.len(), problems[0].path.as_str()), (1, "locked"));
+        assert_eq!(numbers(&fixture), [1, 0, 2]);
     }
 
     #[test]
