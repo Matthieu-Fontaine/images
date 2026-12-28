@@ -10,7 +10,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
 | [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
-| [Vidéos](#vidéos) | À faire, prioritaire après la carte |
+| [Vidéos](#vidéos) | En cours : [plan](plan-videos.md) |
 | [Importation](#importation) | À faire, après les vidéos |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
@@ -65,6 +65,7 @@ Lecture directe à essayer le moment venu. Solution de repli : copier le télép
 
 ## Options de triage
 Des fonctionnalités indépendantes, calculées en local. Le triage ne supprime ni ne modifie aucun fichier. Les albums sont les dossiers Windows (onglet Dossiers) : l'application n'en crée pas d'autres.
+Trier par taille de fichier
 
 ### Photos ressemblantes
 Rafales et prises presque identiques, que Doublons ne voit pas.
@@ -86,3 +87,5 @@ Rafales et prises presque identiques, que Doublons ne voit pas.
 - [ ] Le serveur tourne sur le Raspberry Pi.
 - [ ] L'accès depuis mon ordinateur demande un mot de passe.
 - [ ] La bibliothèque déplacée de Windows vers le Pi est reconnue.
+
+Pour le moment, les fonctionnalités sont conçues et essayées sur PC, sans prendre particulièrement en compte le Raspberry Pi. Ce qu'il faudra revoir pour les vidéos est dans [leur plan](plan-videos.md#à-revoir-pour-le-raspberry-pi).
