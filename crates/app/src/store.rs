@@ -3,6 +3,7 @@
 mod duplicates;
 mod gallery;
 mod moves;
+mod positions;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -20,14 +21,16 @@ use crate::media::PhotoDetails;
 pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{GalleryPhoto, Group};
 pub use moves::PhotoPlace;
+pub use positions::PositionCounts;
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     include_str!("store/migrations/0001_inventory.sql"),
     include_str!("store/migrations/0002_processing.sql"),
     include_str!("store/migrations/0003_moves_and_issues.sql"),
     include_str!("store/migrations/0004_gallery.sql"),
+    include_str!("store/migrations/0005_positions.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -140,8 +143,11 @@ impl Store {
         if let Some(origin) = origin {
             self.connection
                 .prepare_cached(
-                    "UPDATE photo SET (size, modified_ns, last_seen_scan, missing) =
-                         (SELECT size, modified_ns, last_seen_scan, 0 FROM photo WHERE id = ?2)
+                    "UPDATE photo SET (size, modified_ns, last_seen_scan, missing,
+                                       latitude, longitude, position_checked) =
+                         (SELECT size, modified_ns, last_seen_scan, 0,
+                                 latitude, longitude, position_checked
+                          FROM photo WHERE id = ?2)
                      WHERE id = ?1",
                 )?
                 .execute([origin, photo.id])?;
@@ -342,8 +348,11 @@ impl InventoryWriter<'_> {
                      size = excluded.size,
                      modified_ns = excluded.modified_ns,
                      status = excluded.status,
-                     -- The old hash no longer describes the file.
+                     -- What was read no longer describes the file.
                      hash = NULL,
+                     latitude = NULL,
+                     longitude = NULL,
+                     position_checked = 0,
                      last_seen_scan = excluded.last_seen_scan,
                      missing = 0",
             )?
@@ -443,6 +452,25 @@ impl Store {
             .unwrap()
     }
 
+    pub fn position(&self, path: &str) -> Option<(f64, f64)> {
+        self.connection
+            .query_row(
+                "SELECT latitude, longitude FROM photo WHERE path = ?1",
+                [path],
+                |row| Ok(row.get::<_, Option<f64>>(0)?.zip(row.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    /// Back to what an index made before positions existed contains.
+    pub fn forget_positions(&self) {
+        self.connection
+            .execute_batch(
+                "UPDATE photo SET latitude = NULL, longitude = NULL, position_checked = 0",
+            )
+            .unwrap();
+    }
+
     pub fn photo(&self, path: &str) -> StoredPhoto {
         self.connection
             .query_row(
@@ -502,6 +530,28 @@ mod tests {
         let store = Store::open(folder.path()).unwrap();
         assert_eq!(store.pending_photos("root").unwrap().len(), 1);
         assert_eq!(store.photo("a.jpg").hash, None);
+    }
+
+    #[test]
+    fn positions_do_not_send_photos_back_to_processing() {
+        let folder = TestFolder::new();
+        let old = Connection::open(folder.path().join("index.sqlite")).unwrap();
+        for migration in &MIGRATIONS[..4] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.execute_batch(
+            "PRAGMA user_version = 4;
+             INSERT INTO library (root) VALUES ('root');
+             INSERT INTO photo (library_id, path, size, modified_ns, status, last_seen_scan)
+             VALUES (1, 'a.jpg', 1, 1, 'done', 1);",
+        )
+        .unwrap();
+        drop(old);
+
+        let store = Store::open(folder.path()).unwrap();
+        assert!(store.pending_photos("root").unwrap().is_empty());
+        assert_eq!(store.photo("a.jpg").status, "done");
+        assert_eq!(store.unchecked_positions("root").unwrap().len(), 1);
     }
 
     #[test]

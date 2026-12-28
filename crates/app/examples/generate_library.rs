@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use exif::experimental::Writer;
-use exif::{Field, In, Tag, Value};
+use exif::{Field, In, Rational, Tag, Value};
 use image::codecs::jpeg::JpegEncoder;
 use image::{Rgb, RgbImage};
 
@@ -31,6 +31,22 @@ const PHOTOS_PER_FOLDER: usize = 250;
 const COPY_EVERY: usize = 100;
 /// One stray document for this many photos; the application must ignore them.
 const DOCUMENT_EVERY: usize = 1000;
+/// One photo in this many has a position, except those without signal.
+const POSITION_EVERY: usize = 3;
+/// Among them, one in this many has the (0, 0) of a device without signal,
+/// which the application must not count.
+const NO_SIGNAL_EVERY: usize = 20;
+/// Well-known cities, in hundredths of a degree: north, then east.
+const PLACES: [(i32, i32); 8] = [
+    (4886, 235),
+    (4576, 484),
+    (4330, 537),
+    (4839, -449),
+    (4071, -7401),
+    (3568, 13969),
+    (-3387, 15121),
+    (-2291, -4317),
+];
 const THREADS: usize = 4;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -69,7 +85,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Ok::<_, Box<dyn Error>>(())
     })?;
-    println!("{count} photos created in {}", folder.display());
+    let located =
+        (0..count).filter(|&index| place(source_of(index)).is_some_and(|it| it != (0, 0)));
+    println!(
+        "{count} photos created in {}, {} with a position",
+        folder.display(),
+        located.count()
+    );
     Ok(())
 }
 
@@ -85,12 +107,7 @@ fn write_folder(
     fs::create_dir_all(&folder)?;
 
     for index in photos {
-        // A copy has the content of the previous photo under its own name.
-        let source = if index % COPY_EVERY == COPY_EVERY - 1 {
-            index - 1
-        } else {
-            index
-        };
+        let source = source_of(index);
         let content = with_metadata(&images[source % images.len()], source)?;
         fs::write(folder.join(format!("IMG_{index:06}.jpg")), content)?;
         if index % DOCUMENT_EVERY == 0 {
@@ -98,6 +115,29 @@ fn write_folder(
         }
     }
     Ok(())
+}
+
+/// A copy has the content of the previous photo under its own name.
+fn source_of(index: usize) -> usize {
+    if index % COPY_EVERY == COPY_EVERY - 1 {
+        index - 1
+    } else {
+        index
+    }
+}
+
+/// Invented place of a photo, in hundredths of a degree, around a city.
+fn place(index: usize) -> Option<(i32, i32)> {
+    if !index.is_multiple_of(POSITION_EVERY) {
+        return None;
+    }
+    let number = index / POSITION_EVERY;
+    if number % NO_SIGNAL_EVERY == NO_SIGNAL_EVERY - 1 {
+        return Some((0, 0));
+    }
+    let (north, east) = PLACES[number % PLACES.len()];
+    let shift = |step: usize| (number * step % 41) as i32 - 20;
+    Some((north + shift(7), east + shift(11)))
 }
 
 /// A gradient with some grain. Small, so that 100,000 files fit in about 6 GB:
@@ -129,13 +169,14 @@ fn encode(seed: u32) -> Result<Vec<u8>, image::ImageError> {
     Ok(content)
 }
 
-/// Inserts a capture date and a unique description at the start of a JPEG file.
+/// Inserts a capture date, a unique description and sometimes a position at the start of a JPEG file.
 fn with_metadata(jpeg: &[u8], index: usize) -> Result<Vec<u8>, Box<dyn Error>> {
-    let field = |tag, text: String| Field {
+    let field = |tag, value| Field {
         tag,
         ifd_num: In::PRIMARY,
-        value: Value::Ascii(vec![text.into_bytes()]),
+        value,
     };
+    let text = |text: String| Value::Ascii(vec![text.into_bytes()]);
     // Scattered over 20 years. 7919 is prime with every range used here, so
     // neighbouring photos do not follow a visible pattern.
     let step = index * 7919;
@@ -148,10 +189,26 @@ fn with_metadata(jpeg: &[u8], index: usize) -> Result<Vec<u8>, Box<dyn Error>> {
         index % 60,
         index / 60 % 60
     );
-    let fields = [
-        field(Tag::ImageDescription, format!("Photo {index}")),
-        field(Tag::DateTimeOriginal, date),
+    let mut fields = vec![
+        field(Tag::ImageDescription, text(format!("Photo {index}"))),
+        field(Tag::DateTimeOriginal, text(date)),
     ];
+    if let Some((north, east)) = place(index) {
+        // Degrees, minutes and seconds; decimal degrees are allowed.
+        let angle = |hundredths: i32| {
+            let numbers = [(hundredths.unsigned_abs(), 100), (0, 1), (0, 1)];
+            Value::Rational(numbers.map(Rational::from).to_vec())
+        };
+        let side = |value, positive: &str, negative: &str| {
+            text(if value < 0 { negative } else { positive }.to_owned())
+        };
+        fields.extend([
+            field(Tag::GPSLatitudeRef, side(north, "N", "S")),
+            field(Tag::GPSLatitude, angle(north)),
+            field(Tag::GPSLongitudeRef, side(east, "E", "W")),
+            field(Tag::GPSLongitude, angle(east)),
+        ]);
+    }
     let mut writer = Writer::new();
     for field in &fields {
         writer.push_field(field);

@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use super::AppState;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
-use crate::store::{Duplicates, GalleryPhoto, Group, PhotoCopy, Problem, Store, StoreError};
+use crate::store::{
+    Duplicates, GalleryPhoto, Group, PhotoCopy, PositionCounts, Problem, Store, StoreError,
+};
 
 pub fn router(state: AppState) -> Router {
     Router::new()
@@ -144,6 +146,7 @@ struct LibraryStatus {
     photos: u32,
     missing: usize,
     problems: usize,
+    positions: PositionCounts,
 }
 
 /// Polled by the interface while a scan is running.
@@ -159,6 +162,7 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
                 photos: store.gallery_count(&root)?,
                 missing: store.missing_count(&root)?,
                 problems: store.problems(&root)?.len(),
+                positions: store.position_counts(&root)?,
                 root: display_path(&root),
             }),
         };
@@ -485,7 +489,10 @@ mod tests {
     #[tokio::test]
     async fn from_choosing_a_folder_to_showing_its_photos() {
         let app = TestApp::new();
-        let photo = TestPhoto::new(60, 40).taken("2019:07:14 10:30:00").jpeg();
+        let photo = TestPhoto::new(60, 40)
+            .taken("2019:07:14 10:30:00")
+            .position(-10.5, 20.25)
+            .jpeg();
         app.fixture.library.write("Été/a.jpg", &photo);
         app.fixture.library.write("broken.jpg", b"not a photo");
 
@@ -499,6 +506,9 @@ mod tests {
         let status = app.json("/api/status").await;
         assert_eq!(status["library"]["photos"], 1);
         assert_eq!(status["library"]["problems"], 1);
+        // Numbers, never the places themselves.
+        let positions = json!({ "located": 1, "located_hidden": 0, "unchecked": 0 });
+        assert_eq!(status["library"]["positions"], positions);
         assert_eq!(status["scan"]["progress"], Value::Null);
         assert_eq!(status["scan"]["last"]["outcome"], "completed");
 

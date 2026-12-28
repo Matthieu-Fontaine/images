@@ -1,7 +1,7 @@
 //! The user's files. Only this module touches them, and only to read.
 
 use std::fs::{self, File, Metadata};
-use std::io::{self, Read};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use photo_core::inventory::{FileStamp, is_system_folder};
@@ -105,6 +105,35 @@ fn is_hidden(entry: &fs::DirEntry) -> bool {
 
 /// Reads the whole content of a photo.
 pub fn read(root: &Path, path: &RelativePath) -> Result<Vec<u8>, IssueReason> {
+    read_stable(&mut open(root, path)?).map_err(IssueReason::Unreadable)?
+}
+
+/// Lets `look` read the part of a photo it needs, usually its header.
+pub fn read_part<T>(
+    root: &Path,
+    path: &RelativePath,
+    look: impl FnOnce(&mut BufReader<File>) -> io::Result<T>,
+) -> Result<T, IssueReason> {
+    let mut reader = BufReader::new(open(root, path)?);
+    // Not compared with the index: Windows can give another date for an open
+    // file than for its entry in the folder. A change made since the inventory
+    // is seen by the next one, which forgets the answer.
+    let before = stamp(reader.get_ref()).map_err(IssueReason::Unreadable)?;
+    let answer = look(&mut reader).map_err(IssueReason::Unreadable)?;
+    let after = stamp(reader.get_ref()).map_err(IssueReason::Unreadable)?;
+    if before == after {
+        Ok(answer)
+    } else {
+        Err(IssueReason::ChangedWhileReading)
+    }
+}
+
+fn stamp(file: &File) -> io::Result<FileStamp> {
+    let metadata = file.metadata()?;
+    Ok(FileStamp::new(metadata.len(), metadata.modified()?))
+}
+
+fn open(root: &Path, path: &RelativePath) -> Result<File, IssueReason> {
     let native = path.under(root);
 
     // The file may have changed nature since the inventory, so check again
@@ -122,8 +151,7 @@ pub fn read(root: &Path, path: &RelativePath) -> Result<Vec<u8>, IssueReason> {
     }
 
     // File::open gives read-only access.
-    let mut file = File::open(&native).map_err(IssueReason::Unreadable)?;
-    read_stable(&mut file).map_err(IssueReason::Unreadable)?
+    File::open(&native).map_err(IssueReason::Unreadable)
 }
 
 /// Reads an open file, refusing a mix of two versions if another program is

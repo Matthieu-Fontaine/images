@@ -1,6 +1,7 @@
 //! Turns the bytes of a photo into what the gallery needs. Never touches a file.
 
 mod jpeg;
+mod position;
 
 use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
@@ -12,6 +13,8 @@ use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat, ImageReader, Rgb, RgbImage,
 };
 use photo_core::capture_date::CaptureDate;
+
+pub use position::position;
 
 /// Longest side of a thumbnail. An ordinary 3:2 photo keeps 320 pixels on its
 /// short side, enough for a square tile on a high-density screen.

@@ -127,6 +127,12 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     let summary = scan::run(&mut store, &location, stop, &mut |progress| {
         match progress {
             Progress::Inventory { found } => print!("\rInventaire         : {found}"),
+            Progress::Positions { finished: 1, total } => {
+                print!("\nPositions          : 1 / {total}");
+            }
+            Progress::Positions { finished, total } => {
+                print!("\rPositions          : {finished} / {total}");
+            }
             Progress::Reading { finished: 1, total } => {
                 print!("\nLecture            : 1 / {total}");
             }
@@ -139,6 +145,7 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     })?;
     let ScanSummary {
         inventory,
+        positions_remaining,
         processing,
     } = summary;
 
@@ -152,16 +159,21 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
         "Photos introuvables: {}",
         store.missing_count(location.root_name())?
     );
+    let counts = store.position_counts(location.root_name())?;
+    println!("Avec une position  : {}", counts.located);
+    println!("  non affichables  : {}", counts.located_hidden);
+    println!("Position à vérifier: {}", counts.unchecked);
 
     let problems = store.problems(location.root_name())?;
     println!("Problèmes          : {}", problems.len());
     for problem in problems {
         println!("  {} : {}", problem.path, problem.reason);
     }
-    if processing.remaining > 0 {
+    if positions_remaining + processing.remaining > 0 {
         println!(
-            "Scan interrompu : {} photos restent à lire. Relancez la commande pour reprendre.",
-            processing.remaining
+            "Scan interrompu : {} positions restent à chercher et {} photos à lire. \
+             Relancez la commande pour reprendre.",
+            positions_remaining, processing.remaining
         );
     }
     Ok(())

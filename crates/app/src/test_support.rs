@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use exif::experimental::Writer;
-use exif::{Field, In, Tag, Value};
+use exif::{Field, In, Rational, Tag, Value};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ImageEncoder, Rgb, RgbImage, Rgba, RgbaImage};
 use tempfile::TempDir;
@@ -47,6 +47,26 @@ impl TestPhoto {
         self.exif_field(Tag::Orientation, Value::Short(vec![orientation]))
     }
 
+    /// In decimal degrees. (0, 0) is what a device without signal writes.
+    pub fn position(self, latitude: f64, longitude: f64) -> Self {
+        let angle = |degrees: f64| {
+            let seconds = (degrees.abs() * 3600.0).round() as u32;
+            let parts = [seconds / 3600, seconds / 60 % 60, seconds % 60];
+            Value::Rational(parts.map(|part| Rational::from((part, 1))).to_vec())
+        };
+        let side = |name: &str| Value::Ascii(vec![name.as_bytes().to_vec()]);
+        self.exif_field(
+            Tag::GPSLatitudeRef,
+            side(if latitude < 0.0 { "S" } else { "N" }),
+        )
+        .exif_field(Tag::GPSLatitude, angle(latitude))
+        .exif_field(
+            Tag::GPSLongitudeRef,
+            side(if longitude < 0.0 { "W" } else { "E" }),
+        )
+        .exif_field(Tag::GPSLongitude, angle(longitude))
+    }
+
     pub fn icc_profile(mut self, profile: Vec<u8>) -> Self {
         self.icc_profile = Some(profile);
         self
@@ -65,19 +85,51 @@ impl TestPhoto {
         let mut content = Vec::new();
         let mut encoder = JpegEncoder::new(&mut content);
         if !self.exif_fields.is_empty() {
-            let mut writer = Writer::new();
-            for field in &self.exif_fields {
-                writer.push_field(field);
-            }
-            let mut block = io::Cursor::new(Vec::new());
-            writer.write(&mut block, false).unwrap();
-            encoder.set_exif_metadata(block.into_inner()).unwrap();
+            encoder.set_exif_metadata(self.exif_block()).unwrap();
         }
         if let Some(profile) = &self.icc_profile {
             encoder.set_icc_profile(profile.clone()).unwrap();
         }
         encoder.encode_image(&self.image).unwrap();
         content
+    }
+
+    /// Only the header of a HEIC photo, without pixels: nothing decodes them yet.
+    /// A box is its length, its name, then its content.
+    pub fn heic(&self) -> Vec<u8> {
+        let make_box = |name: &[u8; 4], parts: &[&[u8]]| {
+            let content = parts.concat();
+            let length = (content.len() as u32 + 8).to_be_bytes();
+            [&length, name.as_slice(), &content].concat()
+        };
+        let file_type = make_box(b"ftyp", &[b"heic", &[0; 4], b"mif1", b"heic"]);
+        // The item is the block, after the length of the prefix it starts with.
+        let mut item = [&[0, 0, 0, 6], b"Exif\0\0".as_slice()].concat();
+        if !self.exif_fields.is_empty() {
+            item.extend(self.exif_block());
+        }
+        let entry = make_box(b"infe", &[&[2, 0, 0, 0], &[0, 1], &[0, 0], b"Exif", b"\0"]);
+        let items = make_box(b"iinf", &[&[0; 4], &[0, 1], &entry]);
+        let header = |start: u32| {
+            let place = [start.to_be_bytes(), (item.len() as u32).to_be_bytes()].concat();
+            let one_item = [0x44, 0, 0, 1, 0, 1, 0, 0, 0, 1];
+            let location = make_box(b"iloc", &[&[0; 4], &one_item, &place]);
+            let meta = make_box(b"meta", &[&[0; 4], &items, &location]);
+            [file_type.as_slice(), &meta].concat()
+        };
+        // The place of the item depends on the length of what comes before it.
+        let start = header(0).len() as u32 + 8;
+        [header(start), make_box(b"mdat", &[&item])].concat()
+    }
+
+    fn exif_block(&self) -> Vec<u8> {
+        let mut writer = Writer::new();
+        for field in &self.exif_fields {
+            writer.push_field(field);
+        }
+        let mut block = io::Cursor::new(Vec::new());
+        writer.write(&mut block, false).unwrap();
+        block.into_inner()
     }
 }
 

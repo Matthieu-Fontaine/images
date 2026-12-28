@@ -158,7 +158,7 @@ fn scan_library(
 }
 
 fn describe(summary: &ScanSummary) -> ScanEnd {
-    if summary.processing.remaining > 0 {
+    if summary.positions_remaining + summary.processing.remaining > 0 {
         return ScanEnd::Interrupted;
     }
     let moved = summary.processing.moved;

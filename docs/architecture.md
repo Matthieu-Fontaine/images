@@ -31,18 +31,32 @@ web/           Svelte + TypeScript interface
 ## Scan
 
 1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending. No file is opened. The whole inventory is one transaction: an interruption leaves the previous index intact.
-2. **Processing**: up to four threads each read a pending file once, compute its BLAKE3 hash, date and thumbnail. A single thread writes the results to the index, one by one.
+2. **Positions**: read the header of each photo whose position has never been looked for, in one thread, and save the answer, even "none". See [Positions](#positions).
+3. **Processing**: up to four threads each read a pending file once, compute its BLAKE3 hash, date and thumbnail. A single thread writes the results to the index, one by one.
    - A photo that cannot be decoded is marked `failed` and not retried until it changes. HEIC is in that case until step 7, which must set those rows back to `pending`.
    - A photo that cannot be read (locked, changed meanwhile) stays `pending` and is listed in `scan_issue`, which each inventory empties. If the library itself has become unreachable, the scan stops.
 
    - A JPEG file whose end is missing is processed, since its beginning is visible, but listed as incomplete. The decoder alone would hide it. Damage in the middle of a file is not detected.
-3. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
+4. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
 
 The date is the EXIF capture date, kept as the camera's local time. Without one, the file's modification date is used and marked as such.
 
 Deleting only the thumbnails is not repaired by a scan yet, since the index still says the photos are done; deleting all of `.local/data` is.
 
 A scan starts when the application opens, when a folder is chosen, and on request. A requested stop (Ctrl+C) lets the photos being read finish. After an interruption, even a crash, the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
+
+## Positions
+
+The place where a photo was taken comes from its EXIF block. `core/position` refuses impossible values, a missing hemisphere, and (0, 0), which devices without signal write. `app/media/position` finds the block, in HEIC files too.
+
+- **Separate from the processing**: `position_checked` is independent from `status`. An index made before this feature is completed by the next scan without decoding the photos or making their thumbnails again.
+- **Before the processing**: the count is known early, even when many photos have not been read. The price is that a new photo is opened twice.
+- **Header only**: for JPEG, our own code stops at the pixels, because `kamadak-exif` reads a file without EXIF to its end. A PNG file without EXIF is still read to its end.
+- **Unread files**: a file that cannot be read is listed as a problem, stays unchecked and is tried again by the next scan.
+- **Changed files**: an inventory that finds a photo modified forgets its position, which is then looked for again.
+- **Privacy**: `/api/status` only sends numbers.
+
+Photos that the application cannot display, HEIC or damaged, are counted apart. Until a photo is read, its extension decides; afterwards, whether it could be decoded.
 
 ## Moves
 
@@ -124,6 +138,7 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
 | Gallery | Two tabs: timeline loaded week by week, and folders | Loading everything: slow with 100,000 photos |
 | Full-size view | The original file | A reduced copy: less sharp, and more to store |
+| Search for positions | A step of the scan, on the header only | Sending photos back to `pending`: everything would be read and decoded again |
 | Progress | The page asks for the status every second | Pushed events: more code on both sides for the same result |
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
@@ -142,7 +157,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 
 | Request | Purpose |
 |---|---|
-| `GET /api/status` | Library, counts, scan progress and result of the latest scan |
+| `GET /api/status` | Library, counts (including photos with a position), scan progress and result of the latest scan |
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
@@ -182,7 +197,7 @@ To move photos, a selection stays within one folder, so that the user can see al
 - [x] 6a. Interface: folder choice, progress, timeline, error list
 - [x] 6a, addition: photo shown almost full screen
 - [x] 6b. Interface: folders
-- [ ] 7. HEIC, tried on copies of real photos. On hold until the owner has HEIC photos; until then they are listed as unsupported
+- [ ] 7. HEIC, tried on copies of real photos. Until then they are listed as unsupported, but their positions are counted
 - [x] 8. Generated set of 100,000 files, measurements
 - [x] 8, end: criteria checked by the owner, tag `v0.1.0`
 

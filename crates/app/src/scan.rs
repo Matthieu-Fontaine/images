@@ -1,6 +1,8 @@
-//! Scan of a library: the inventory, then the processing of pending photos.
+//! Scan of a library: the inventory, the search for positions, then the
+//! processing of pending photos.
 
 mod background;
+mod positions;
 mod processing;
 
 use std::io;
@@ -15,6 +17,7 @@ use serde::Serialize;
 use crate::originals::{self, Found};
 use crate::store::{Store, StoreError};
 
+use positions::search_positions;
 use processing::{ProcessingSummary, process_pending};
 
 pub use background::{ScanStatus, Scanner};
@@ -129,6 +132,11 @@ pub enum Progress {
     Inventory {
         found: usize,
     },
+    /// Looking for the places where photos were taken.
+    Positions {
+        finished: usize,
+        total: usize,
+    },
     Reading {
         finished: usize,
         total: usize,
@@ -138,6 +146,8 @@ pub enum Progress {
 #[derive(Debug)]
 pub struct ScanSummary {
     pub inventory: InventorySummary,
+    /// Positions left for the next scan because this one was stopped.
+    pub positions_remaining: usize,
     pub processing: ProcessingSummary,
 }
 
@@ -151,11 +161,15 @@ pub fn run(
     let inventory = take_inventory(store, location, stop, &mut |found| {
         progress(Progress::Inventory { found });
     })?;
+    let positions_remaining = search_positions(store, location, stop, &mut |finished, total| {
+        progress(Progress::Positions { finished, total });
+    })?;
     let processing = process_pending(store, location, stop, &mut |finished, total| {
         progress(Progress::Reading { finished, total });
     })?;
     Ok(ScanSummary {
         inventory,
+        positions_remaining,
         processing,
     })
 }

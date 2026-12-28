@@ -11,5 +11,6 @@ pub mod inventory;
 pub mod media_kind;
 pub mod moves;
 pub mod portable_name;
+pub mod position;
 pub mod recovery;
 pub mod relative_path;
