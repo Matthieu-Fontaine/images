@@ -21,7 +21,7 @@ use crate::media::PhotoDetails;
 pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{GalleryPhoto, Group};
 pub use moves::PhotoPlace;
-pub use positions::PositionCounts;
+pub use positions::{MapPhoto, PositionCounts};
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.

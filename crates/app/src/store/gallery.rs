@@ -122,6 +122,30 @@ impl Store {
         )
     }
 
+    /// These photos, most recent first, without those no longer displayed.
+    pub fn photos_by_id(&self, root: &str, ids: &[i64]) -> Result<Vec<GalleryPhoto>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
+             FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND status = 'done' AND missing = 0 AND id = ?2",
+        )?;
+        let mut photos = Vec::new();
+        for id in ids {
+            photos.extend(
+                statement
+                    .query_row(params![root, id], gallery_photo)
+                    .optional()?,
+            );
+        }
+        photos.sort_by(|a, b| {
+            b.taken_at
+                .cmp(&a.taken_at)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        Ok(photos)
+    }
+
     /// Where to find a photo with this content. Identical copies are equivalent.
     pub fn path_of(&self, root: &str, hash: &blake3::Hash) -> Result<Option<RelativePath>> {
         self.connection

@@ -17,7 +17,8 @@ use super::AppState;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{
-    Duplicates, GalleryPhoto, Group, PhotoCopy, PositionCounts, Problem, Store, StoreError,
+    Duplicates, GalleryPhoto, Group, MapPhoto, PhotoCopy, PositionCounts, Problem, Store,
+    StoreError,
 };
 
 pub fn router(state: AppState) -> Router {
@@ -30,6 +31,8 @@ pub fn router(state: AppState) -> Router {
         .route("/weeks", get(weeks))
         .route("/folders", get(folders))
         .route("/photos", get(photos))
+        .route("/map", get(map))
+        .route("/map/photos", post(photos_of_the_map))
         .route("/problems", get(problems))
         .route("/duplicates", get(duplicates))
         .route("/duplicates/{hash}", get(copies))
@@ -237,6 +240,26 @@ async fn weeks(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
 
 async fn folders(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
     query(state, |store, root| store.folders(root)).await
+}
+
+async fn map(State(state): State<AppState>) -> ApiResult<Vec<MapPhoto>> {
+    query(state, |store, root| store.map_photos(root)).await
+}
+
+#[derive(Deserialize)]
+struct ChosenPhotos {
+    photos: Vec<i64>,
+}
+
+/// Changes nothing: a POST request only because the list can be long.
+async fn photos_of_the_map(
+    State(state): State<AppState>,
+    Json(chosen): Json<ChosenPhotos>,
+) -> ApiResult<Vec<GalleryPhoto>> {
+    query(state, move |store, root| {
+        store.photos_by_id(root, &chosen.photos)
+    })
+    .await
 }
 
 async fn problems(State(state): State<AppState>) -> ApiResult<Vec<Problem>> {
@@ -484,6 +507,46 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_map_shows_photos_with_a_position() {
+        let app = TestApp::new();
+        let library = &app.fixture.library;
+        let photo = |width, date| TestPhoto::new(width, 40).taken(date);
+        let old = photo(60, "2019:07:14 10:30:00").position(-10.5, 20.25);
+        let recent = photo(61, "2021:07:14 10:30:00").position(48.75, 2.5);
+        library.write("old.jpg", &old.jpeg());
+        library.write("recent.jpg", &recent.jpeg());
+        library.write("nowhere.jpg", &photo(62, "2020:07:14 10:30:00").jpeg());
+        library.write("phone.heic", &recent.heic());
+        app.choose(&app.fixture.root).await;
+        app.wait_for_scan().await;
+
+        let mut places = app.json("/api/map").await;
+        let places = places.as_array_mut().unwrap();
+        // Photos are numbered in the order of the disk, which varies.
+        places.sort_by_key(|place| place["latitude"].to_string());
+        let coordinates: Vec<_> = places
+            .iter()
+            .map(|place| (place["latitude"].as_f64(), place["longitude"].as_f64()))
+            .collect();
+        assert_eq!(
+            coordinates,
+            [(Some(-10.5), Some(20.25)), (Some(48.75), Some(2.5))]
+        );
+
+        // Most recent first; an unknown photo is left out.
+        let chosen = json!({ "photos": [places[0]["id"], 999, places[1]["id"]] });
+        let response = app.send("POST", "/api/map/photos", Some(chosen)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let photos: Value = serde_json::from_slice(&body).unwrap();
+        let paths = [&photos[0]["path"], &photos[1]["path"], &photos[2]];
+        assert_eq!(
+            paths,
+            [&json!("recent.jpg"), &json!("old.jpg"), &Value::Null]
+        );
     }
 
     #[tokio::test]

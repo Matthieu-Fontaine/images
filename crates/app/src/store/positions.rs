@@ -16,7 +16,19 @@ pub struct UncheckedPhoto {
     pub pending: bool,
 }
 
-/// Numbers only: positions themselves do not leave the index.
+/// A photo on the map. The rest is asked for when the user opens it, so that
+/// the whole library can be sent at once.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct MapPhoto {
+    pub id: i64,
+    /// Names the thumbnail.
+    pub hash: String,
+    /// In decimal degrees, as is the longitude.
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// Numbers of photos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct PositionCounts {
     /// Photos with a position, displayed already or once they are read.
@@ -64,6 +76,24 @@ impl Store {
                 position.map(Position::longitude)
             ])?;
         Ok(())
+    }
+
+    /// Photos that have a position and can be displayed.
+    pub fn map_photos(&self, root: &str) -> Result<Vec<MapPhoto>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, hash, latitude, longitude FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND latitude IS NOT NULL AND status = 'done' AND missing = 0",
+        )?;
+        let rows = statement.query_map([root], |row| {
+            Ok(MapPhoto {
+                id: row.get(0)?,
+                hash: row.get(1)?,
+                latitude: row.get(2)?,
+                longitude: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn position_counts(&self, root: &str) -> Result<PositionCounts> {
