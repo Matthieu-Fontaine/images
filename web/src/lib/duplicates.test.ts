@@ -23,8 +23,8 @@ test('a scan that did not finish is announced', () => {
   assert.match(incompleteReason({ progress: null, last: failed }, 0), /a échoué/)
 })
 
-test('photos that could not be read are counted', () => {
+test('files that could not be read are counted', () => {
   const reason = (unread: number) => incompleteReason({ progress: null, last: completed }, unread)
-  assert.match(reason(1), /1 photo n'a pas pu être lue\./)
-  assert.match(reason(2), /2 photos n'ont pas pu être lues\./)
+  assert.match(reason(1), /1 fichier n'a pas pu être lu\./)
+  assert.match(reason(2), /2 fichiers n'ont pas pu être lus\./)
 })

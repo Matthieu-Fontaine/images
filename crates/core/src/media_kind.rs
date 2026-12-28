@@ -15,7 +15,7 @@ impl MediaKind {
     pub fn from_extension(extension: &str) -> Option<Self> {
         match extension.to_ascii_lowercase().as_str() {
             "jpg" | "jpeg" | "png" | "heic" | "heif" => Some(Self::Photo),
-            "mp4" | "mov" | "m4v" | "avi" | "mkv" => Some(Self::Video),
+            "mp4" | "mov" | "m4v" | "avi" | "mkv" | "mpg" | "mpeg" | "wmv" => Some(Self::Video),
             _ => None,
         }
     }
@@ -30,6 +30,7 @@ mod tests {
         assert_eq!(MediaKind::from_extension("jpg"), Some(MediaKind::Photo));
         assert_eq!(MediaKind::from_extension("HEIC"), Some(MediaKind::Photo));
         assert_eq!(MediaKind::from_extension("Mp4"), Some(MediaKind::Video));
+        assert_eq!(MediaKind::from_extension("mpg"), Some(MediaKind::Video));
     }
 
     #[test]

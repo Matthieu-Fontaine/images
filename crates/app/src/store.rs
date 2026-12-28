@@ -10,6 +10,7 @@ use std::path::Path;
 
 use photo_core::capture_date::CaptureDate;
 use photo_core::inventory::FileStamp;
+use photo_core::media_kind::MediaKind;
 use photo_core::moves::choose_origin;
 use photo_core::relative_path::RelativePath;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -25,12 +26,13 @@ pub use positions::{MapPhoto, PositionCounts};
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     include_str!("store/migrations/0001_inventory.sql"),
     include_str!("store/migrations/0002_processing.sql"),
     include_str!("store/migrations/0003_moves_and_issues.sql"),
     include_str!("store/migrations/0004_gallery.sql"),
     include_str!("store/migrations/0005_positions.sql"),
+    include_str!("store/migrations/0006_videos.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -45,18 +47,19 @@ pub enum StoreError {
 
 type Result<T> = std::result::Result<T, StoreError>;
 
-/// A photo waiting to be read.
+/// A photo or a video waiting to be read.
 #[derive(Debug)]
-pub struct PendingPhoto {
+pub struct PendingFile {
     pub id: i64,
     pub path: RelativePath,
+    pub size: u64,
 }
 
-/// What became of a processed photo in the index.
+/// What became of a processed file in the index.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Saved {
     InPlace,
-    /// It was a missing photo: it has been moved or renamed.
+    /// It was a missing file: it has been moved or renamed.
     Moved,
 }
 
@@ -86,21 +89,22 @@ impl Store {
         Ok(Self { connection })
     }
 
-    /// Photos to process, folder by folder to spare hard disks.
-    pub fn pending_photos(&self, root: &str) -> Result<Vec<PendingPhoto>> {
+    /// Files to process, folder by folder to spare hard disks.
+    pub fn pending(&self, root: &str, kind: MediaKind) -> Result<Vec<PendingFile>> {
         let mut statement = self.connection.prepare(
-            "SELECT photo.id, path FROM photo JOIN library ON library.id = library_id
-             WHERE root = ?1 AND status = 'pending' AND missing = 0
+            "SELECT photo.id, path, size FROM photo JOIN library ON library.id = library_id
+             WHERE root = ?1 AND kind = ?2 AND status = 'pending' AND missing = 0
              ORDER BY path",
         )?;
-        let rows = statement.query_map([root], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        let rows = statement.query_map([root, kind_name(kind)], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get::<_, i64>(2)?))
         })?;
         rows.map(|row| {
-            let (id, path) = row?;
-            Ok(PendingPhoto {
+            let (id, path, size) = row?;
+            Ok(PendingFile {
                 id,
                 path: stored_path(path)?,
+                size: size.cast_unsigned(),
             })
         })
         .collect()
@@ -112,7 +116,7 @@ impl Store {
         let mut statement = self.connection.prepare(
             "SELECT hash, iif(taken_at_source = 'exif', taken_at, NULL), width, height, incomplete
              FROM photo JOIN library ON library.id = library_id
-             WHERE root = ?1 AND missing = 1 AND status = 'done'",
+             WHERE root = ?1 AND kind = 'photo' AND missing = 1 AND status = 'done'",
         )?;
         let rows = statement.query_map([root], |row| {
             let taken: Option<String> = row.get(1)?;
@@ -127,14 +131,17 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Saves a processed photo. If it is a missing photo found at a new place,
-    /// that photo's row takes the new path, so that everything attached to it
-    /// follows, and the row created by the inventory disappears.
+    /// Saves a processed file. If it is a missing one found at a new place, the
+    /// row it had takes the new path, so that everything attached to it follows,
+    /// and the row created by the inventory disappears.
+    ///
+    /// Without `details`, as for videos, only its content and the date of the
+    /// file are known.
     pub fn save_done(
         &self,
-        photo: &PendingPhoto,
+        photo: &PendingFile,
         hash: &blake3::Hash,
-        details: &PhotoDetails,
+        details: Option<&PhotoDetails>,
     ) -> Result<Saved> {
         let hash = hash.to_hex();
         // All or nothing: a move must never leave two rows, or none.
@@ -181,10 +188,10 @@ impl Store {
             .execute(params![
                 origin.unwrap_or(photo.id),
                 hash.as_str(),
-                details.taken.as_ref().map(CaptureDate::as_str),
-                details.width,
-                details.height,
-                details.incomplete
+                details.and_then(|details| details.taken.as_ref().map(CaptureDate::as_str)),
+                details.map(|details| details.width),
+                details.map(|details| details.height),
+                details.is_some_and(|details| details.incomplete)
             ])?;
         transaction.commit()?;
         Ok(match origin {
@@ -201,7 +208,7 @@ impl Store {
             "SELECT twin.id, twin.path
              FROM photo AS new JOIN photo AS twin ON twin.library_id = new.library_id
              WHERE new.id = ?1 AND new.taken_at IS NULL AND new.error IS NULL
-               AND twin.hash = ?2 AND twin.missing = 1
+               AND twin.kind = new.kind AND twin.hash = ?2 AND twin.missing = 1
              ORDER BY twin.id",
         )?;
         let rows = statement.query_map(params![id, hash], |row| {
@@ -308,6 +315,14 @@ impl Store {
     }
 }
 
+/// How the index writes the kind of a file.
+fn kind_name(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Photo => "photo",
+        MediaKind::Video => "video",
+    }
+}
+
 fn stored_path(path: String) -> Result<RelativePath> {
     RelativePath::new(Path::new(&path)).ok_or(StoreError::InvalidPath(path))
 }
@@ -351,12 +366,18 @@ impl InventoryWriter<'_> {
         Ok(stamp)
     }
 
-    /// Records a new or modified photo, to be processed.
-    pub fn save_pending(&self, path: &RelativePath, stamp: FileStamp) -> Result<()> {
+    /// Records a new or modified file, to be processed.
+    pub fn save_pending(
+        &self,
+        kind: MediaKind,
+        path: &RelativePath,
+        stamp: FileStamp,
+    ) -> Result<()> {
         self.transaction
             .prepare_cached(
-                "INSERT INTO photo (library_id, path, size, modified_ns, status, last_seen_scan)
-                 VALUES (?1, ?2, ?3, ?4, 'pending', ?5)
+                "INSERT INTO photo
+                     (library_id, path, size, modified_ns, status, last_seen_scan, kind)
+                 VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6)
                  ON CONFLICT (library_id, path) DO UPDATE SET
                      size = excluded.size,
                      modified_ns = excluded.modified_ns,
@@ -374,7 +395,8 @@ impl InventoryWriter<'_> {
                 path.as_str(),
                 stamp.size.cast_signed(),
                 stamp.modified_ns,
-                self.scan_number
+                self.scan_number,
+                kind_name(kind)
             ])?;
         Ok(())
     }
@@ -423,7 +445,7 @@ impl InventoryWriter<'_> {
         )?)
     }
 
-    pub fn has_present_photos(&self) -> Result<bool> {
+    pub fn has_present_files(&self) -> Result<bool> {
         Ok(self.transaction.query_row(
             "SELECT EXISTS (SELECT 1 FROM photo WHERE library_id = ?1 AND missing = 0)",
             [self.library_id],
@@ -541,7 +563,10 @@ mod tests {
         drop(old);
 
         let store = Store::open(folder.path()).unwrap();
-        assert_eq!(store.pending_photos("root").unwrap().len(), 1);
+        // Everything known before videos existed is a photo.
+        let pending = |kind| store.pending("root", kind).unwrap().len();
+        assert_eq!(pending(MediaKind::Photo), 1);
+        assert_eq!(pending(MediaKind::Video), 0);
         assert_eq!(store.photo("a.jpg").hash, None);
     }
 
@@ -562,7 +587,7 @@ mod tests {
         drop(old);
 
         let store = Store::open(folder.path()).unwrap();
-        assert!(store.pending_photos("root").unwrap().is_empty());
+        assert!(store.pending("root", MediaKind::Photo).unwrap().is_empty());
         assert_eq!(store.photo("a.jpg").status, "done");
         assert_eq!(store.unchecked_positions("root").unwrap().len(), 1);
     }
@@ -584,7 +609,9 @@ mod tests {
             "été_1-bis/c.jpg",
             "étéX1/d.jpg",
         ] {
-            first.save_pending(&path(photo), stamp).unwrap();
+            first
+                .save_pending(MediaKind::Photo, &path(photo), stamp)
+                .unwrap();
         }
         first.commit().unwrap();
 

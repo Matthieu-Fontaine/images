@@ -2,6 +2,7 @@
 
 use std::fs::{self, File, Metadata};
 use std::io::{self, BufReader, Read};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use photo_core::inventory::{FileStamp, is_system_folder};
@@ -12,14 +13,17 @@ use walkdir::{DirEntry, WalkDir};
 /// Photos are read whole in memory; this bounds what a mislabelled file can use.
 const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
+/// How much of a video is in memory at once.
+pub const BLOCK_BYTES: usize = 1024 * 1024;
+
 /// Something met while walking the library. Other files are silently ignored.
 #[derive(Debug)]
 pub enum Found {
-    Photo {
+    Media {
+        kind: MediaKind,
         path: RelativePath,
         stamp: FileStamp,
     },
-    Video,
     Issue(Issue),
 }
 
@@ -105,7 +109,7 @@ fn is_hidden(entry: &fs::DirEntry) -> bool {
 
 /// Reads the whole content of a photo.
 pub fn read(root: &Path, path: &RelativePath) -> Result<Vec<u8>, IssueReason> {
-    read_stable(&mut open(root, path)?).map_err(IssueReason::Unreadable)?
+    read_stable(&mut open_photo(root, path)?).map_err(IssueReason::Unreadable)?
 }
 
 /// Lets `look` read the part of a photo it needs, usually its header.
@@ -114,7 +118,7 @@ pub fn read_part<T>(
     path: &RelativePath,
     look: impl FnOnce(&mut BufReader<File>) -> io::Result<T>,
 ) -> Result<T, IssueReason> {
-    let mut reader = BufReader::new(open(root, path)?);
+    let mut reader = BufReader::new(open_photo(root, path)?);
     // Not compared with the index: Windows can give another date for an open
     // file than for its entry in the folder. A change made since the inventory
     // is seen by the next one, which forgets the answer.
@@ -128,12 +132,55 @@ pub fn read_part<T>(
     }
 }
 
+/// Reads a file of any size, one block after the other, until its end or until
+/// `each` asks to stop. The blocks are only worth something if the answer is
+/// `Continue`: otherwise some are missing, or come from two versions of the file.
+pub fn read_blocks(
+    root: &Path,
+    path: &RelativePath,
+    mut each: impl FnMut(&[u8]) -> ControlFlow<()>,
+) -> Result<ControlFlow<()>, IssueReason> {
+    let (mut file, _) = open(root, path)?;
+    let before = stamp(&file).map_err(IssueReason::Unreadable)?;
+    let mut block = vec![0; BLOCK_BYTES];
+    let mut total = 0;
+    loop {
+        let length = match file.read(&mut block) {
+            Ok(0) => break,
+            Ok(length) => length,
+            // The system may interrupt a read for no reason of ours.
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(IssueReason::Unreadable(error)),
+        };
+        total += length as u64;
+        if each(&block[..length]).is_break() {
+            return Ok(ControlFlow::Break(()));
+        }
+    }
+    let after = stamp(&file).map_err(IssueReason::Unreadable)?;
+    if before == after && total == after.size {
+        Ok(ControlFlow::Continue(()))
+    } else {
+        Err(IssueReason::ChangedWhileReading)
+    }
+}
+
 fn stamp(file: &File) -> io::Result<FileStamp> {
     let metadata = file.metadata()?;
     Ok(FileStamp::new(metadata.len(), metadata.modified()?))
 }
 
-fn open(root: &Path, path: &RelativePath) -> Result<File, IssueReason> {
+/// Opens a file that is about to be held in memory.
+fn open_photo(root: &Path, path: &RelativePath) -> Result<File, IssueReason> {
+    let (file, size) = open(root, path)?;
+    if size > MAX_FILE_BYTES {
+        return Err(IssueReason::TooLarge);
+    }
+    Ok(file)
+}
+
+/// The file, open for reading only, and its size.
+fn open(root: &Path, path: &RelativePath) -> Result<(File, u64), IssueReason> {
     let native = path.under(root);
 
     // The file may have changed nature since the inventory, so check again
@@ -146,12 +193,10 @@ fn open(root: &Path, path: &RelativePath) -> Result<File, IssueReason> {
     if is_cloud_only(&metadata) {
         return Err(IssueReason::NotDownloaded);
     }
-    if metadata.len() > MAX_FILE_BYTES {
-        return Err(IssueReason::TooLarge);
-    }
 
     // File::open gives read-only access.
-    File::open(&native).map_err(IssueReason::Unreadable)
+    let file = File::open(&native).map_err(IssueReason::Unreadable)?;
+    Ok((file, metadata.len()))
 }
 
 /// Reads an open file, refusing a mix of two versions if another program is
@@ -203,10 +248,7 @@ fn inspect(root: &Path, entry: &DirEntry) -> Option<Found> {
         return None;
     }
     let path = entry.path();
-    match MediaKind::from_extension(path.extension()?.to_str()?)? {
-        MediaKind::Video => return Some(Found::Video),
-        MediaKind::Photo => {}
-    }
+    let kind = MediaKind::from_extension(path.extension()?.to_str()?)?;
 
     let Some(relative) = path.strip_prefix(root).ok().and_then(RelativePath::new) else {
         return Some(issue(root, path, IssueReason::InvalidName));
@@ -217,7 +259,8 @@ fn inspect(root: &Path, entry: &DirEntry) -> Option<Found> {
     });
     Some(match stamp {
         Ok((_, true)) => issue(root, path, IssueReason::NotDownloaded),
-        Ok((stamp, false)) => Found::Photo {
+        Ok((stamp, false)) => Found::Media {
+            kind,
             path: relative,
             stamp,
         },

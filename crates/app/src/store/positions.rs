@@ -47,7 +47,7 @@ impl Store {
         let mut statement = self.connection.prepare(
             "SELECT id, path, status = 'pending' FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND position_checked = 0 AND missing = 0
+               AND kind = 'photo' AND position_checked = 0 AND missing = 0
              ORDER BY path",
         )?;
         let rows =
@@ -115,7 +115,7 @@ impl Store {
             .prepare_cached(
                 "SELECT count(*) FROM photo
                  WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-                   AND position_checked = 0 AND missing = 0",
+                   AND kind = 'photo' AND position_checked = 0 AND missing = 0",
             )?
             .query_row([root], |row| row.get(0))?;
         Ok(PositionCounts {

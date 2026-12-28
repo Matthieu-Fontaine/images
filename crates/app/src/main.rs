@@ -139,24 +139,40 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
             Progress::Reading { finished, total } => {
                 print!("\rLecture            : {finished} / {total}");
             }
+            Progress::Videos {
+                finished,
+                total,
+                bytes_read,
+                bytes_total,
+            } => {
+                // On the line of the photos, wiped by the spaces.
+                let megabytes = |bytes: u64| bytes / (1024 * 1024);
+                print!(
+                    "\rVidéos             : {finished} / {total} ({} / {} Mo)   ",
+                    megabytes(bytes_read),
+                    megabytes(bytes_total)
+                );
+            }
         }
         // Shown at once, since the line is not finished. Only cosmetic.
         let _ = io::stdout().flush();
     })?;
+    let partial = summary.is_partial();
     let ScanSummary {
         inventory,
         positions_remaining,
         processing,
+        videos,
     } = summary;
 
     println!();
-    println!("Photos inchangées  : {}", inventory.unchanged);
-    println!("Photos modifiées   : {}", inventory.modified);
+    println!("Fichiers inchangés : {}", inventory.unchanged);
+    println!("Fichiers modifiés  : {}", inventory.modified);
     println!("Fichiers nouveaux  : {}", inventory.new);
-    println!("Vidéos (ignorées)  : {}", inventory.videos);
-    println!("Photos déplacées   : {}", processing.moved);
+    println!("Vidéos lues        : {}", videos.done);
+    println!("Fichiers déplacés  : {}", processing.moved + videos.moved);
     println!(
-        "Photos introuvables: {}",
+        "Introuvables       : {}",
         store.missing_count(location.root_name())?
     );
     let counts = store.position_counts(location.root_name())?;
@@ -169,11 +185,11 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     for problem in problems {
         println!("  {} : {}", problem.path, problem.reason);
     }
-    if positions_remaining + processing.remaining > 0 {
+    if partial {
         println!(
-            "Scan interrompu : {} positions restent à chercher et {} photos à lire. \
+            "Scan interrompu : {} positions restent à chercher, {} photos et {} vidéos à lire. \
              Relancez la commande pour reprendre.",
-            positions_remaining, processing.remaining
+            positions_remaining, processing.remaining, videos.remaining
         );
     }
     Ok(())

@@ -161,7 +161,10 @@
       <div class="library">
         <strong title={library.root}>{library.root}</strong>
         <span>
-          {count(library.photos, 'photo')}{#if library.missing > 0}, {count(
+          {count(library.photos, 'photo')}{#if library.videos > 0}, {count(
+              library.videos,
+              'vidéo',
+            )}{/if}{#if library.missing > 0}, {count(
               library.missing,
               'introuvable',
             )}{/if}

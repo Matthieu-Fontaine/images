@@ -1,4 +1,5 @@
-//! What the interface reads from the index.
+//! What the interface reads from the index. Only photos for now: the gallery
+//! cannot show videos yet.
 
 use photo_core::relative_path::RelativePath;
 use rusqlite::{OptionalExtension, Row, params};
@@ -57,7 +58,18 @@ impl Store {
         Ok(self.connection.query_row(
             "SELECT count(*) FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0",
+               AND kind = 'photo' AND status = 'done' AND missing = 0",
+            [root],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Videos whose content is known.
+    pub fn video_count(&self, root: &str) -> Result<u32> {
+        Ok(self.connection.query_row(
+            "SELECT count(*) FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND kind = 'video' AND status = 'done' AND missing = 0",
             [root],
             |row| row.get(0),
         )?)
@@ -68,7 +80,7 @@ impl Store {
         self.groups(
             "SELECT week, count(*) FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0
+               AND kind = 'photo' AND status = 'done' AND missing = 0
              GROUP BY week ORDER BY week DESC",
             root,
         )
@@ -79,7 +91,7 @@ impl Store {
         self.groups(
             "SELECT folder, count(*) FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0
+               AND kind = 'photo' AND status = 'done' AND missing = 0
              GROUP BY folder ORDER BY folder",
             root,
         )
@@ -102,7 +114,7 @@ impl Store {
             "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0 AND week = ?2
+               AND kind = 'photo' AND status = 'done' AND missing = 0 AND week = ?2
              ORDER BY taken_at DESC, path",
             root,
             monday,
@@ -115,7 +127,7 @@ impl Store {
             "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0 AND folder = ?2
+               AND kind = 'photo' AND status = 'done' AND missing = 0 AND folder = ?2
              ORDER BY taken_at DESC, path",
             root,
             folder,
@@ -128,7 +140,7 @@ impl Store {
             "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0 AND id = ?2",
+               AND kind = 'photo' AND status = 'done' AND missing = 0 AND id = ?2",
         )?;
         let mut photos = Vec::new();
         for id in ids {
@@ -152,7 +164,7 @@ impl Store {
             .prepare_cached(
                 "SELECT path FROM photo
                  WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-                   AND hash = ?2 AND status = 'done' AND missing = 0
+                   AND hash = ?2 AND kind = 'photo' AND status = 'done' AND missing = 0
                  LIMIT 1",
             )?
             .query_row([root, hash.to_hex().as_str()], |row| row.get(0))

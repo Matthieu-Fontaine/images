@@ -1,9 +1,10 @@
-//! Scan of a library: the inventory, the search for positions, then the
-//! processing of pending photos.
+//! Scan of a library: the inventory, the search for positions, the processing of
+//! pending photos, then the reading of new videos.
 
 mod background;
 mod positions;
 mod processing;
+mod videos;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ use crate::store::{Store, StoreError};
 
 use positions::search_positions;
 use processing::{ProcessingSummary, process_pending};
+use videos::{VideoProgress, process_videos};
 
 pub use background::{ScanStatus, Scanner};
 
@@ -34,7 +36,7 @@ pub enum ScanError {
     #[error("ce dossier contient les données de l'application, pas des photos")]
     RootInsideData,
     #[error(
-        "aucune photo trouvée alors que l'index en connaît : le disque est peut-être débranché, \
+        "aucune photo ni vidéo trouvée alors que l'index en connaît : le disque est peut-être débranché, \
          l'index reste inchangé"
     )]
     LooksEmpty,
@@ -104,16 +106,16 @@ impl Location {
     }
 }
 
+/// Numbers of files, photos and videos together.
 #[derive(Debug, Default)]
 pub struct InventorySummary {
     pub new: usize,
     pub modified: usize,
     pub unchanged: usize,
-    /// Photos that were present at the previous inventory.
+    /// Files that were present at the previous inventory.
     pub newly_missing: usize,
-    /// Photos waiting to be processed, including those of previous inventories.
+    /// Files waiting to be processed, including those of previous inventories.
     pub pending: usize,
-    pub videos: usize,
     /// Files and folders that could not be listed; details are in the index.
     pub issues: usize,
 }
@@ -141,6 +143,12 @@ pub enum Progress {
         finished: usize,
         total: usize,
     },
+    Videos {
+        finished: usize,
+        total: usize,
+        bytes_read: u64,
+        bytes_total: u64,
+    },
 }
 
 #[derive(Debug)]
@@ -148,7 +156,16 @@ pub struct ScanSummary {
     pub inventory: InventorySummary,
     /// Positions left for the next scan because this one was stopped.
     pub positions_remaining: usize,
+    /// Photos only.
     pub processing: ProcessingSummary,
+    pub videos: ProcessingSummary,
+}
+
+impl ScanSummary {
+    /// Whether something is left for the next scan because this one was stopped.
+    pub fn is_partial(&self) -> bool {
+        self.positions_remaining + self.processing.remaining + self.videos.remaining > 0
+    }
 }
 
 /// Runs a whole scan. Setting `stop` ends it early; the next one resumes.
@@ -167,16 +184,32 @@ pub fn run(
     let processing = process_pending(store, location, stop, &mut |finished, total| {
         progress(Progress::Reading { finished, total });
     })?;
+    // Last: the photos are few gigabytes, and must not wait behind the videos.
+    let videos = process_videos(store, location, stop, &mut |state| {
+        let VideoProgress {
+            finished,
+            total,
+            bytes_read,
+            bytes_total,
+        } = state;
+        progress(Progress::Videos {
+            finished,
+            total,
+            bytes_read,
+            bytes_total,
+        });
+    })?;
     Ok(ScanSummary {
         inventory,
         positions_remaining,
         processing,
+        videos,
     })
 }
 
 /// Compares the library with the index and records the differences.
 ///
-/// Calls `progress` with the number of photos found so far. All or nothing: on
+/// Calls `progress` with the number of files found so far. All or nothing: on
 /// error, or once `stop` is set, the index stays as it was.
 pub fn take_inventory(
     store: &mut Store,
@@ -185,7 +218,7 @@ pub fn take_inventory(
     progress: &mut dyn FnMut(usize),
 ) -> Result<InventorySummary, ScanError> {
     let writer = store.begin_inventory(&location.root_name)?;
-    let had_photos = writer.has_present_photos()?;
+    let had_files = writer.has_present_files()?;
     let mut summary = InventorySummary::default();
 
     for found in originals::walk(&location.root, &location.data_dir) {
@@ -193,14 +226,14 @@ pub fn take_inventory(
             return Err(ScanError::Interrupted);
         }
         match found {
-            Found::Photo { path, stamp } => {
+            Found::Media { kind, path, stamp } => {
                 match compare(writer.known_stamp(&path)?, stamp) {
                     Change::New => {
-                        writer.save_pending(&path, stamp)?;
+                        writer.save_pending(kind, &path, stamp)?;
                         summary.new += 1;
                     }
                     Change::Modified => {
-                        writer.save_pending(&path, stamp)?;
+                        writer.save_pending(kind, &path, stamp)?;
                         summary.modified += 1;
                     }
                     Change::Unchanged => {
@@ -210,7 +243,6 @@ pub fn take_inventory(
                 }
                 progress(summary.seen());
             }
-            Found::Video => summary.videos += 1,
             Found::Issue(issue) => {
                 writer.keep_unverified(&issue.path)?;
                 writer.save_issue(&issue.path, &issue.reason.to_string())?;
@@ -220,7 +252,7 @@ pub fn take_inventory(
     }
 
     // An unplugged disk can leave an empty, perfectly readable folder behind.
-    if had_photos && summary.seen() == 0 {
+    if had_files && summary.seen() == 0 {
         return Err(ScanError::LooksEmpty);
     }
 
@@ -288,12 +320,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn finds_photos_in_subfolders_and_ignores_other_files() {
+    fn finds_photos_and_videos_in_subfolders_and_ignores_other_files() {
         let mut fixture = Fixture::new(&["a.jpg", "Été/plage/B.HEIC", "film.mp4", "cv.pdf"]);
         let summary = fixture.inventory().unwrap();
 
-        assert_eq!((summary.new, summary.videos), (2, 1));
-        assert_eq!(summary.pending, 2);
+        assert_eq!((summary.new, summary.pending), (3, 3));
         assert!(fixture.problems().is_empty());
     }
 
