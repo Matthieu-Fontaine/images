@@ -10,7 +10,9 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
 | [Carte hors ligne](#carte-hors-ligne) | À faire |
-| [Vidéos](#vidéos) | À faire |
+| [Vidéos](#vidéos) | À faire, prioritaire après la carte |
+| [Importation](#importation) | À faire, après les vidéos |
+| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
 **Aucune suppression.** L'application ne propose ni suppression ni corbeille, pour qu'une erreur ne puisse pas faire perdre de photos. Le plan d'une corbeille, étudié puis écarté, reste dans l'historique Git (`git show fini-doublons~1:docs/plan-0.2.md`).
@@ -45,6 +47,19 @@ Affichage seul.
 ## Vidéos
 - [ ] Les vidéos apparaissent dans la galerie et se lisent.
 - [ ] Les vidéos identiques sont détectées (s'appuie sur Doublons).
+
+## Importation
+Depuis des dossiers ordinaires : disque dur, clé USB, carte SD (s'appuie sur Vidéos).
+- [ ] Je choisis un ou plusieurs dossiers sources.
+- [ ] Je vois combien de photos et de vidéos sont nouvelles avant de confirmer.
+- [ ] Seuls les fichiers absents de la bibliothèque sont copiés, en un seul exemplaire, dans un dossier « Import date heure ».
+- [ ] Les sources restent inchangées et aucun fichier n'est écrasé.
+
+## Importation depuis le téléphone
+Téléphone Android (Samsung) branché en USB au PC, même quand l'application est sur le Raspberry Pi (s'appuie sur Importation).
+Lecture directe à essayer le moment venu. Solution de repli : copier le téléphone sur le PC, puis importer ce dossier.
+- [ ] Je choisis mon téléphone branché et seuls les fichiers nouveaux sont copiés.
+- [ ] Je peux importer plusieurs téléphones le même jour.
 
 ## Réseau et Raspberry Pi
 - [ ] Le serveur tourne sur le Raspberry Pi.
