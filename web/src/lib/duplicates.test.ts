@@ -4,7 +4,8 @@ import test from 'node:test'
 import type { ScanEnd } from './api.ts'
 import { incompleteReason } from './duplicates.ts'
 
-const completed: ScanEnd = { outcome: 'completed', added: 0, modified: 0, moved: 0 }
+const none = { added: 0, modified: 0, moved: 0 }
+const completed: ScanEnd = { outcome: 'completed', photos: none, videos: none }
 
 test('nothing to say once every photo was compared', () => {
   assert.equal(incompleteReason({ progress: null, last: completed }, 0), '')

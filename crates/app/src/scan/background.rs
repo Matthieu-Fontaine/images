@@ -10,6 +10,7 @@ use photo_core::inventory::JOURNAL_FOLDER;
 use serde::Serialize;
 
 use crate::arrange;
+use crate::scan::processing::ProcessingSummary;
 use crate::scan::{self, Location, Progress, ScanError, ScanSummary};
 use crate::store::Store;
 
@@ -25,15 +26,30 @@ pub struct ScanStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum ScanEnd {
-    Completed {
-        added: usize,
-        modified: usize,
-        moved: usize,
-    },
+    Completed { photos: Changes, videos: Changes },
     Interrupted,
-    Failed {
-        message: String,
-    },
+    Failed { message: String },
+}
+
+/// What a scan brought, for one kind of files. Those that could not be read or
+/// decoded are listed as problems instead.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Changes {
+    pub added: usize,
+    pub modified: usize,
+    pub moved: usize,
+}
+
+impl From<&ProcessingSummary> for Changes {
+    fn from(summary: &ProcessingSummary) -> Self {
+        // Counted from what was read, not from the inventory: a scan that
+        // completes an interrupted one finds nothing new, but adds the rest.
+        Self {
+            added: summary.done - summary.modified - summary.moved,
+            modified: summary.modified,
+            moved: summary.moved,
+        }
+    }
 }
 
 pub struct Scanner {
@@ -161,13 +177,9 @@ fn describe(summary: &ScanSummary) -> ScanEnd {
     if summary.is_partial() {
         return ScanEnd::Interrupted;
     }
-    let moved = summary.processing.moved + summary.videos.moved;
     ScanEnd::Completed {
-        // The inventory first counts moved files as new. Those left by an
-        // interrupted scan are not in its count, hence the saturation.
-        added: summary.inventory.new.saturating_sub(moved),
-        modified: summary.inventory.modified,
-        moved,
+        photos: (&summary.processing).into(),
+        videos: (&summary.videos).into(),
     }
 }
 
@@ -199,16 +211,49 @@ mod tests {
         let scanner = Scanner::new(fixture.data.path());
 
         assert!(scanner.start(fixture.root.clone()));
-        let completed = |added, moved| ScanEnd::Completed {
-            added,
-            modified: 0,
-            moved,
+        let photos = |added, modified, moved| ScanEnd::Completed {
+            photos: Changes {
+                added,
+                modified,
+                moved,
+            },
+            videos: Changes::default(),
         };
-        assert_eq!(wait(&scanner), completed(1, 0));
+        assert_eq!(wait(&scanner), photos(1, 0, 0));
 
         fixture.library.rename("a.jpg", "b.jpg");
         assert!(scanner.start(fixture.root.clone()));
-        assert_eq!(wait(&scanner), completed(0, 1));
+        assert_eq!(wait(&scanner), photos(0, 0, 1));
+
+        fixture
+            .library
+            .write("b.jpg", &TestPhoto::new(61, 40).jpeg());
+        assert!(scanner.start(fixture.root.clone()));
+        assert_eq!(wait(&scanner), photos(0, 1, 0));
+    }
+
+    #[test]
+    fn a_scan_that_completes_another_reports_what_it_added() {
+        let mut fixture = Fixture::new(&["a.mp4", "b.mp4"]);
+        fixture
+            .library
+            .write("a.jpg", &TestPhoto::new(60, 40).jpeg());
+        // As if the first scan had been stopped after its inventory.
+        fixture.inventory().unwrap();
+        fixture.library.write("b.mp4", b"another video");
+        fixture.library.write("empty.mp4", b"");
+
+        let scanner = Scanner::new(fixture.data.path());
+        scanner.start(fixture.root.clone());
+        let added = |added| Changes {
+            added,
+            ..Changes::default()
+        };
+        let expected = ScanEnd::Completed {
+            photos: added(1),
+            videos: added(2),
+        };
+        assert_eq!(wait(&scanner), expected);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 // The tree of folders, rebuilt from the flat list sent by the server.
 
 import type { FolderGroup } from './api.ts'
-import { count } from './text.ts'
+import { count, countOf } from './text.ts'
 
 export interface Folder {
   /** Relative to the library, separated by `/`; empty for the library itself. */
@@ -60,10 +60,8 @@ export function buildTree(groups: FolderGroup[], rootName: string): Folder {
 
 /** How many photos a folder has, and how many of them have been read. */
 export function photosOf({ total, unread }: Folder): string {
-  if (unread === 0) return count(total, 'photo')
-  if (total === 0) return `${count(unread, 'photo')} à lire`
-  const all = count(total + unread, 'photo')
-  return `${total.toLocaleString('fr-FR')} sur ${all}`
+  if (total === 0 && unread > 0) return `${count(unread, 'photo')} à lire`
+  return countOf(total, total + unread, 'photo')
 }
 
 /** Folders from the root to this one. Stops at the last that still exists. */

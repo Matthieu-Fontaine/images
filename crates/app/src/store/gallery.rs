@@ -24,6 +24,17 @@ pub struct GalleryPhoto {
     pub incomplete: bool,
 }
 
+/// Files of one kind present on the disk, by what became of them.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct FileCounts {
+    /// Read, and usable by the application.
+    pub ready: u32,
+    /// Waiting to be read by the scan.
+    pub unread: u32,
+    /// Read, but damaged or in a format that is not supported.
+    pub failed: u32,
+}
+
 /// A folder, with the numbers of photos directly in it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct FolderGroup {
@@ -65,25 +76,29 @@ impl Store {
             .optional()?)
     }
 
-    pub fn gallery_count(&self, root: &str) -> Result<u32> {
-        Ok(self.connection.query_row(
-            "SELECT count(*) FROM photo
-             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND kind = 'photo' AND status = 'done' AND missing = 0",
-            [root],
-            |row| row.get(0),
-        )?)
-    }
-
-    /// Videos whose content is known.
-    pub fn video_count(&self, root: &str) -> Result<u32> {
-        Ok(self.connection.query_row(
-            "SELECT count(*) FROM photo
-             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND kind = 'video' AND status = 'done' AND missing = 0",
-            [root],
-            |row| row.get(0),
-        )?)
+    /// Photos, then videos.
+    pub fn file_counts(&self, root: &str) -> Result<(FileCounts, FileCounts)> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT kind = 'video', status, count(*) FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1) AND missing = 0
+             GROUP BY kind, status",
+        )?;
+        let mut rows = statement.query([root])?;
+        let (mut photos, mut videos) = (FileCounts::default(), FileCounts::default());
+        while let Some(row) = rows.next()? {
+            let counts = if row.get(0)? {
+                &mut videos
+            } else {
+                &mut photos
+            };
+            let count = row.get(2)?;
+            match row.get::<_, String>(1)?.as_str() {
+                "done" => counts.ready = count,
+                "failed" => counts.failed = count,
+                _ => counts.unread = count,
+            }
+        }
+        Ok((photos, videos))
     }
 
     /// Weeks that contain photos, most recent first.
@@ -284,7 +299,7 @@ mod tests {
         );
         let photos = fixture.store.photos_of_folder(&root, "Été 2019").unwrap();
         assert_eq!(photos.len(), 2);
-        assert_eq!(fixture.store.gallery_count(&root).unwrap(), 4);
+        assert_eq!(fixture.store.file_counts(&root).unwrap().0.ready, 4);
     }
 
     #[test]
@@ -322,12 +337,40 @@ mod tests {
     }
 
     #[test]
+    fn photos_and_videos_are_counted_apart_by_state() {
+        let counts = |ready, unread, failed| FileCounts {
+            ready,
+            unread,
+            failed,
+        };
+        let date = "2019:07:14 12:00:00";
+        let (mut fixture, root) = scanned(&[("a.jpg", date), ("b.jpg", date)]);
+        fixture.library.write("broken.jpg", b"not a photo");
+        fixture.library.write("a.mp4", b"video");
+        fixture.library.write("empty.mp4", b"");
+        fixture.inventory().unwrap();
+        assert_eq!(
+            fixture.store.file_counts(&root).unwrap(),
+            (counts(2, 1, 0), counts(0, 2, 0))
+        );
+
+        fixture.scan();
+        // A file that is no longer there is not part of the total.
+        fixture.library.rename("b.jpg", "b.away");
+        fixture.inventory().unwrap();
+        assert_eq!(
+            fixture.store.file_counts(&root).unwrap(),
+            (counts(1, 0, 1), counts(1, 0, 1))
+        );
+    }
+
+    #[test]
     fn missing_photos_are_not_shown() {
         let date = "2019:07:14 12:00:00";
         let (mut fixture, root) = scanned(&[("a.jpg", date), ("b.jpg", date)]);
         fixture.library.rename("b.jpg", "b.away");
         fixture.scan();
-        assert_eq!(fixture.store.gallery_count(&root).unwrap(), 1);
+        assert_eq!(fixture.store.file_counts(&root).unwrap().0.ready, 1);
         assert_eq!(
             fixture.store.weeks(&root).unwrap(),
             [group("2019-07-08", 1)]

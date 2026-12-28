@@ -21,12 +21,25 @@ pub struct ProcessingSummary {
     pub done: usize,
     /// Among `done`, photos recognised as moved or renamed.
     pub moved: usize,
+    /// Among `done`, files already known whose content has changed.
+    pub modified: usize,
     /// Photos whose content cannot be decoded. Not retried until they change.
     pub failed: usize,
     /// Photos that could not be read this time. The next scan retries them.
     pub postponed: usize,
     /// Photos left for the next scan because this one was stopped.
     pub remaining: usize,
+}
+
+impl ProcessingSummary {
+    pub fn count_saved(&mut self, saved: &Saved) {
+        self.done += 1;
+        match saved {
+            Saved::Added => {}
+            Saved::Modified => self.modified += 1,
+            Saved::Moved => self.moved += 1,
+        }
+    }
 }
 
 enum Outcome {
@@ -132,10 +145,7 @@ fn record(
     for (index, (photo, outcome)) in receiver.into_iter().enumerate() {
         match outcome {
             Outcome::Done(hash, details) => {
-                if store.save_done(photo, &hash, Some(&details))? == Saved::Moved {
-                    summary.moved += 1;
-                }
-                summary.done += 1;
+                summary.count_saved(&store.save_done(photo, &hash, Some(&details))?);
             }
             Outcome::Failed(hash, reason) => {
                 store.save_failed(photo.id, &hash, &reason.to_string())?;

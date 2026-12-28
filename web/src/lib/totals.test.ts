@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { missingReason, totalOf } from './totals.ts'
+
+const complete = { ready: 3, unread: 0, failed: 0 }
+const partial = { ready: 10, unread: 5, failed: 2 }
+
+test('the total includes what is not read and what cannot be shown', () => {
+  assert.equal(totalOf(partial, 'photo'), '10 sur 17 photos')
+  assert.equal(totalOf(complete, 'vidéo'), '3 vidéos')
+})
+
+test('the difference is explained', () => {
+  assert.equal(missingReason(complete, complete), '')
+  assert.equal(missingReason(complete, { ...complete, failed: 1 }), '1 vidéo illisible')
+  assert.deepEqual(missingReason(partial, { ...complete, unread: 4 }).split('\n'), [
+    '5 photos à lire',
+    '2 photos non affichables (HEIC ou autre)',
+    '4 vidéos à lire',
+  ])
+})

@@ -53,6 +53,12 @@ export function count(value: number, noun: string, plural = `${noun}s`): string 
   return `${numbers.format(value)} ${value < 2 ? noun : plural}`
 }
 
+/** `countOf(4, 18, 'photo')` gives "4 sur 18 photos", or "18 photos" for all. */
+export function countOf(part: number, total: number, noun: string): string {
+  const all = count(total, noun)
+  return part === total ? all : `${numbers.format(part)} sur ${all}`
+}
+
 const sizes = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
 
 /** `fileSize(1_572_864)` gives "1,5 Mo", counted as in the Windows explorer. */

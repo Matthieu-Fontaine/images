@@ -11,6 +11,7 @@
   import { getStatus, startScan, stopScan, type Status } from './lib/api'
   import { positionSummary } from './lib/positions'
   import { count } from './lib/text'
+  import { missingReason, totalOf } from './lib/totals'
 
   const POLL_DURING_SCAN_MS = 1_000
   const POLL_AT_REST_MS = 5_000
@@ -160,11 +161,8 @@
       </nav>
       <div class="library">
         <strong title={library.root}>{library.root}</strong>
-        <span>
-          {count(library.photos, 'photo')}{#if library.videos > 0}, {count(
-              library.videos,
-              'vidéo',
-            )}{/if}{#if library.missing > 0}, {count(
+        <span title={missingReason(library.photos, library.videos)}>
+          {totalOf(library.photos, 'photo')}, {totalOf(library.videos, 'vidéo')}{#if library.missing > 0}, {count(
               library.missing,
               'introuvable',
             )}{/if}
@@ -190,12 +188,12 @@
     <main>
       {#key library.root}
         {#if view === 'timeline'}
-          <Timeline photoCount={library.photos} {revision} />
+          <Timeline photoCount={library.photos.ready} {revision} />
         {:else if view === 'folders'}
           <FolderView
             rootName={folderName(library.root)}
             bind:open={openFolder}
-            photoCount={library.photos}
+            photoCount={library.photos.ready}
             {revision}
             phase={status.scan.progress?.phase}
             onchanged={photosChanged}
@@ -215,7 +213,7 @@
           <div class={['map', { away: view !== 'map' }]} inert={view !== 'map'}>
             {#await import('./components/map/PhotoMap.svelte') then { default: PhotoMap }}
               <PhotoMap
-                photoCount={library.photos}
+                photoCount={library.photos.ready}
                 positions={library.positions}
                 {revision}
                 active={view === 'map'}

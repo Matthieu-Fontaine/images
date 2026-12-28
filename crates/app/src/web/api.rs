@@ -17,8 +17,8 @@ use super::AppState;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{
-    Duplicates, FolderGroup, GalleryPhoto, Group, MapPhoto, PhotoCopy, PositionCounts, Problem,
-    Store, StoreError,
+    Duplicates, FileCounts, FolderGroup, GalleryPhoto, Group, MapPhoto, PhotoCopy, PositionCounts,
+    Problem, Store, StoreError,
 };
 
 pub fn router(state: AppState) -> Router {
@@ -146,8 +146,8 @@ struct Status {
 #[derive(Serialize)]
 struct LibraryStatus {
     root: String,
-    photos: u32,
-    videos: u32,
+    photos: FileCounts,
+    videos: FileCounts,
     missing: usize,
     problems: usize,
     positions: PositionCounts,
@@ -162,14 +162,17 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
         let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
         let library = match store.selected_library()? {
             None => None,
-            Some(root) => Some(LibraryStatus {
-                photos: store.gallery_count(&root)?,
-                videos: store.video_count(&root)?,
-                missing: store.missing_count(&root)?,
-                problems: store.problems(&root)?.len(),
-                positions: store.position_counts(&root)?,
-                root: display_path(&root),
-            }),
+            Some(root) => {
+                let (photos, videos) = store.file_counts(&root)?;
+                Some(LibraryStatus {
+                    photos,
+                    videos,
+                    missing: store.missing_count(&root)?,
+                    problems: store.problems(&root)?.len(),
+                    positions: store.position_counts(&root)?,
+                    root: display_path(&root),
+                })
+            }
         };
         Ok(Json(Status { library, scan }))
     })
@@ -570,8 +573,10 @@ mod tests {
         app.wait_for_scan().await;
 
         let status = app.json("/api/status").await;
-        assert_eq!(status["library"]["photos"], 1);
-        assert_eq!(status["library"]["videos"], 1);
+        let counts = json!({ "ready": 1, "unread": 0, "failed": 1 });
+        assert_eq!(status["library"]["photos"], counts);
+        let counts = json!({ "ready": 1, "unread": 0, "failed": 0 });
+        assert_eq!(status["library"]["videos"], counts);
         assert_eq!(status["library"]["problems"], 1);
         // Numbers, never the places themselves.
         let positions = json!({ "located": 1, "located_hidden": 0, "unchecked": 0 });
