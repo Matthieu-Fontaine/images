@@ -1,4 +1,4 @@
-<!-- One group of identical photos. Its copies are requested when it is opened. -->
+<!-- One group of identical photos or videos. Its copies are requested when it is opened. -->
 <script lang="ts">
   import { getCopies, thumbnailUrl, type DuplicateGroup, type PhotoCopy } from '../../lib/api'
   import { count, dateAndTime, fileName, fileSize, folderOf } from '../../lib/text'
@@ -32,7 +32,9 @@
 
 <details bind:open>
   <summary>
-    {#if broken}
+    {#if group.is_video}
+      <span class="preview video">Vidéo</span>
+    {:else if broken}
       <span class="preview">Miniature absente</span>
     {:else}
       <!-- One preview for all the copies: their content is the same. -->
@@ -117,6 +119,11 @@
     padding: 0.5rem;
     color: var(--muted);
     font-size: 0.8rem;
+  }
+
+  .video {
+    display: grid;
+    place-items: center;
   }
 
   strong {

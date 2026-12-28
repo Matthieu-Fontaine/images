@@ -5,10 +5,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::{io, thread};
 
+use photo_core::media_kind::MediaKind;
+
 use super::{Location, ScanError};
 use crate::media::{self, MediaError, PhotoDetails};
 use crate::originals::{self, IssueReason};
-use crate::store::{PendingPhoto, Saved, Store};
+use crate::store::{PendingFile, Saved, Store};
 use crate::thumbnails::ThumbnailCache;
 
 /// More threads would use more memory and slow down hard disks.
@@ -45,7 +47,7 @@ pub fn process_pending(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<ProcessingSummary, ScanError> {
-    let pending = store.pending_photos(&location.root_name)?;
+    let pending = store.pending(&location.root_name, MediaKind::Photo)?;
     let worker = Worker {
         location,
         thumbnails: ThumbnailCache::new(&location.data_dir),
@@ -97,7 +99,7 @@ struct Worker<'scan> {
 }
 
 impl Worker<'_> {
-    fn process(&self, photo: &PendingPhoto) -> Outcome {
+    fn process(&self, photo: &PendingFile) -> Outcome {
         let content = match originals::read(&self.location.root, &photo.path) {
             Ok(content) => content,
             Err(reason) => return Outcome::Unread(reason),
@@ -121,7 +123,7 @@ impl Worker<'_> {
 }
 
 fn record(
-    receiver: Receiver<(&PendingPhoto, Outcome)>,
+    receiver: Receiver<(&PendingFile, Outcome)>,
     store: &Store,
     location: &Location,
     progress: &mut dyn FnMut(usize),
@@ -130,7 +132,7 @@ fn record(
     for (index, (photo, outcome)) in receiver.into_iter().enumerate() {
         match outcome {
             Outcome::Done(hash, details) => {
-                if store.save_done(photo, &hash, &details)? == Saved::Moved {
+                if store.save_done(photo, &hash, Some(&details))? == Saved::Moved {
                     summary.moved += 1;
                 }
                 summary.done += 1;

@@ -37,7 +37,8 @@ web/           Svelte + TypeScript interface
    - A photo that cannot be read (locked, changed meanwhile) stays `pending` and is listed in `scan_issue`, which each inventory empties. If the library itself has become unreachable, the scan stops.
 
    - A JPEG file whose end is missing is processed, since its beginning is visible, but listed as incomplete. The decoder alone would hide it. Damage in the middle of a file is not detected.
-4. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
+4. **Videos**: hashed one at a time, block by block, after the photos. Nothing is decoded: their date is that of the file. See [Videos](#videos).
+5. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
 
 The date is the EXIF capture date, kept as the camera's local time. Without one, the file's modification date is used and marked as such.
 
@@ -69,6 +70,17 @@ Photos that the application cannot display, HEIC or damaged, are counted apart. 
 - **Licences**: the build writes those of the libraries in `/licences.md`, as their terms require.
 
 Measured on the development PC with 35,000 located photos: first circles after 2.8 s, then 7 ms per frame while zooming. Not measured on the Raspberry Pi, where 9 MB must also cross the network; compressing the background (2.7 MB) is the first thing to try.
+
+## Videos
+
+*In progress: see [plan-videos.md](plan-videos.md). Designed for a PC; the Raspberry Pi has not been considered.* The gallery, the map and the search for positions still ask for photos only.
+
+- **Index**: videos are rows of the `photo` table, told apart by `kind`. What is missing, moved or identical follows the same rules.
+- **Reading**: `originals::read_blocks`, 1 MB at a time, because a video can weigh more than the memory. A stop takes effect inside a video, which is then read again from its beginning.
+- **Progress**: in bytes, since a single video can weigh as much as a thousand others.
+- **Empty files**: reported as problems. They are all identical, and would otherwise form a group of duplicates.
+
+Measured with two generated videos of 1.5 GB just written, so probably still in the system's cache: 3 GB in 2.4 s and 11 MB of memory. On a real disk, the disk sets the pace.
 
 ## Moves
 

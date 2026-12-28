@@ -158,12 +158,12 @@ fn scan_library(
 }
 
 fn describe(summary: &ScanSummary) -> ScanEnd {
-    if summary.positions_remaining + summary.processing.remaining > 0 {
+    if summary.is_partial() {
         return ScanEnd::Interrupted;
     }
-    let moved = summary.processing.moved;
+    let moved = summary.processing.moved + summary.videos.moved;
     ScanEnd::Completed {
-        // The inventory first counts moved photos as new. Those left by an
+        // The inventory first counts moved files as new. Those left by an
         // interrupted scan are not in its count, hence the saturation.
         added: summary.inventory.new.saturating_sub(moved),
         modified: summary.inventory.modified,

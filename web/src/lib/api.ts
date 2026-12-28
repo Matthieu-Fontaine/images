@@ -9,6 +9,7 @@ export interface Status {
 export interface Library {
   root: string
   photos: number
+  videos: number
   missing: number
   problems: number
   positions: Positions
@@ -27,6 +28,13 @@ export type Progress =
   | { phase: 'inventory'; found: number }
   | { phase: 'positions'; finished: number; total: number }
   | { phase: 'reading'; finished: number; total: number }
+  | {
+      phase: 'videos'
+      finished: number
+      total: number
+      bytes_read: number
+      bytes_total: number
+    }
 
 export type ScanEnd =
   | { outcome: 'completed'; added: number; modified: number; moved: number }
@@ -70,9 +78,11 @@ export interface Problem {
   reason: string
 }
 
-/** Photos whose files are strictly identical. Sizes are in bytes. */
+/** Files that are strictly identical. Sizes are in bytes. */
 export interface DuplicateGroup {
   hash: string
+  /** Videos have no thumbnail. */
+  is_video: boolean
   copies: number
   /** Of one copy. */
   size: number
@@ -83,7 +93,7 @@ export interface DuplicateGroup {
 export interface Duplicates {
   /** Those that take the most space first. */
   groups: DuplicateGroup[]
-  /** Photos known but not read yet, which may be copies too. */
+  /** Files known but not read yet, which may be copies too. */
   unread: number
 }
 

@@ -16,6 +16,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 - Windows 11 pour le développement et les premiers usages.
 - À terme : serveur sur un Raspberry Pi 4 (8 Go, ARM64), consulté depuis le navigateur de mon ordinateur.
 - Le Raspberry Pi héberge l'application et les données (photos, vidéos, index). Toutes les actions passent par l'interface web.
+- Décision du 28 décembre 2026 : pour le moment, les choix sont faits pour le PC. Le Raspberry Pi n'est pas particulièrement pris en compte, et sera étudié avec la fonctionnalité « Réseau et Raspberry Pi ».
 
 ## Fonctionnalités
 

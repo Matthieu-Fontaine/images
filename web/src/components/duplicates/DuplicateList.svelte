@@ -1,4 +1,4 @@
-<!-- Groups of strictly identical photos. Only shows them: nothing is moved. -->
+<!-- Groups of strictly identical photos or videos. Only shows them: nothing is moved. -->
 <script lang="ts">
   import { getDuplicates, type Duplicates, type Status } from '../../lib/api'
   import { incompleteReason } from '../../lib/duplicates'
@@ -51,11 +51,11 @@
   {/if}
   {#if duplicates}
     {#if groups.length === 0}
-      <p>Aucune photo en double{warning ? " trouvée pour l'instant" : ''}.</p>
+      <p>Aucune photo ni vidéo en double{warning ? " trouvée pour l'instant" : ''}.</p>
     {:else}
       <p>
-        <strong>{count(groups.length, 'groupe')} de photos identiques</strong>, quel que soit leur
-        nom. Garder un seul exemplaire de chacune libérerait {fileSize(reclaimable)}. Cet
+        <strong>{count(groups.length, 'groupe')} de fichiers identiques</strong>, photos ou
+        vidéos, quel que soit leur nom. Garder un seul exemplaire de chacun libérerait {fileSize(reclaimable)}. Cet
         onglet les affiche seulement : aucun fichier n'est déplacé ni supprimé.
       </p>
       <ul>

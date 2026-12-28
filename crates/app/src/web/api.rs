@@ -147,6 +147,7 @@ struct Status {
 struct LibraryStatus {
     root: String,
     photos: u32,
+    videos: u32,
     missing: usize,
     problems: usize,
     positions: PositionCounts,
@@ -163,6 +164,7 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
             None => None,
             Some(root) => Some(LibraryStatus {
                 photos: store.gallery_count(&root)?,
+                videos: store.video_count(&root)?,
                 missing: store.missing_count(&root)?,
                 problems: store.problems(&root)?.len(),
                 positions: store.position_counts(&root)?,
@@ -279,7 +281,7 @@ async fn copies(
     let not_found = || {
         ApiError::new(
             StatusCode::NOT_FOUND,
-            "Cette photo n'est plus en double : la liste a changé depuis son affichage.",
+            "Ce fichier n'est plus en double : la liste a changé depuis son affichage.",
         )
     };
     let hash = blake3::Hash::from_hex(&hash).map_err(|_| not_found())?;
@@ -558,6 +560,7 @@ mod tests {
             .jpeg();
         app.fixture.library.write("Été/a.jpg", &photo);
         app.fixture.library.write("broken.jpg", b"not a photo");
+        app.fixture.library.write("Été/film.mp4", b"video");
 
         assert_eq!(app.json("/api/status").await["library"], Value::Null);
         let refused = app.send("GET", "/api/weeks", None).await;
@@ -568,6 +571,7 @@ mod tests {
 
         let status = app.json("/api/status").await;
         assert_eq!(status["library"]["photos"], 1);
+        assert_eq!(status["library"]["videos"], 1);
         assert_eq!(status["library"]["problems"], 1);
         // Numbers, never the places themselves.
         let positions = json!({ "located": 1, "located_hidden": 0, "unchecked": 0 });
@@ -638,6 +642,7 @@ mod tests {
         let expected = json!({
             "groups": [{
                 "hash": hash.as_str(),
+                "is_video": false,
                 "copies": 2,
                 "size": photo.len(),
                 "reclaimable": photo.len(),

@@ -2,7 +2,7 @@
      failure can be long: the page shows it in its own banner. -->
 <script lang="ts">
   import type { Status } from '../../lib/api'
-  import { count } from '../../lib/text'
+  import { count, fileSize } from '../../lib/text'
 
   interface Props {
     scan: Status['scan']
@@ -13,6 +13,16 @@
 
   const progress = $derived(scan.progress)
   const last = $derived(scan.last)
+
+  /** Videos are measured by their size: one can weigh as much as a thousand. */
+  const bar = $derived.by(() => {
+    if (!progress || progress.phase === 'inventory') return undefined
+    if (progress.phase === 'videos') {
+      return { label: 'Lecture des vidéos', value: progress.bytes_read, max: progress.bytes_total }
+    }
+    const label = progress.phase === 'positions' ? 'Recherche des positions' : 'Lecture des photos'
+    return { label, value: progress.finished, max: progress.total }
+  })
 
   const result = $derived.by(() => {
     if (last?.outcome !== 'completed') return ''
@@ -29,21 +39,20 @@
   {#if progress}
     <span role="status">
       {#if progress.phase === 'inventory'}
-        Inventaire : {count(progress.found, 'photo trouvée', 'photos trouvées')}
+        Inventaire : {count(progress.found, 'fichier trouvé', 'fichiers trouvés')}
       {:else if progress.phase === 'positions'}
         Positions : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'photo')}
+      {:else if progress.phase === 'videos'}
+        Vidéos : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'vidéo')},
+        {fileSize(progress.bytes_read)} sur {fileSize(progress.bytes_total)}
       {:else}
         Lecture : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'photo')}
       {/if}
     </span>
-    {#if progress.phase === 'inventory'}
-      <progress aria-label="Inventaire"></progress>
+    {#if bar}
+      <progress max={bar.max} value={bar.value} aria-label={bar.label}></progress>
     {:else}
-      <progress
-        max={progress.total}
-        value={progress.finished}
-        aria-label={progress.phase === 'positions' ? 'Recherche des positions' : 'Lecture des photos'}
-      ></progress>
+      <progress aria-label="Inventaire"></progress>
     {/if}
     <button onclick={onstop}>Arrêter</button>
   {:else}

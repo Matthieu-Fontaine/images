@@ -1,23 +1,25 @@
-//! Photos whose files are strictly identical, whatever their names.
+//! Photos and videos whose files are strictly identical, whatever their names.
 
 use rusqlite::params;
 use serde::Serialize;
 
 use super::{Result, Store};
 
-/// Identical photos, and those the answer cannot take into account.
+/// Identical files, and those the answer cannot take into account.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Duplicates {
     /// Those that take the most space first.
     pub groups: Vec<DuplicateGroup>,
-    /// Photos known but not read yet: they may be copies too.
+    /// Files known but not read yet: they may be copies too.
     pub unread: u32,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct DuplicateGroup {
-    /// Content shared by all the copies. Also names the thumbnail.
+    /// Content shared by all the copies. Also names the thumbnail of a photo.
     pub hash: String,
+    /// Videos have no thumbnail.
+    pub is_video: bool,
     pub copies: u32,
     /// Size of one copy, in bytes.
     pub size: u64,
@@ -41,7 +43,8 @@ impl Store {
         // The hash settles the order of equal sizes, so that groups do not
         // change places from one request to the next.
         let mut statement = self.connection.prepare_cached(
-            "SELECT hash, count(*) AS copies, max(size) AS size FROM photo
+            "SELECT hash, count(*) AS copies, max(size) AS size, min(kind) = 'video' AS is_video
+             FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND status = 'done' AND missing = 0
              GROUP BY hash HAVING count(*) > 1
@@ -53,6 +56,7 @@ impl Store {
             let size = row.get::<_, i64>("size")?.cast_unsigned();
             Ok(DuplicateGroup {
                 hash: row.get("hash")?,
+                is_video: row.get("is_video")?,
                 copies,
                 size,
                 reclaimable: size * u64::from(copies - 1),
@@ -71,7 +75,7 @@ impl Store {
         })
     }
 
-    /// Every present photo with this content, in the order of the paths. A
+    /// Every present file with this content, in the order of the paths. A
     /// single one means that it has no duplicate, or no longer has.
     pub fn copies(&self, root: &str, hash: &blake3::Hash) -> Result<Vec<PhotoCopy>> {
         let mut statement = self.connection.prepare_cached(
@@ -120,6 +124,7 @@ mod tests {
         let size = content.len() as u64;
         DuplicateGroup {
             hash: blake3::hash(content).to_hex().to_string(),
+            is_video: false,
             copies,
             size,
             reclaimable: size * u64::from(copies - 1),
@@ -146,6 +151,26 @@ mod tests {
             paths(&fixture, &small),
             ["small.jpg", "Été/copie de small.JPEG"]
         );
+    }
+
+    #[test]
+    fn identical_videos_are_grouped_too() {
+        let mut fixture = Fixture::new(&[]);
+        let photo = TestPhoto::new(40, 30).jpeg();
+        let video = vec![7; photo.len() + 1];
+        fixture.library.write("a.jpg", &photo);
+        fixture.library.write("b.jpg", &photo);
+        fixture.library.write("a.mp4", &video);
+        fixture.library.write("Été/copie.MOV", &video);
+        fixture.library.write("other.mp4", b"other");
+        fixture.scan();
+
+        let videos = DuplicateGroup {
+            is_video: true,
+            ..group(&video, 2)
+        };
+        assert_eq!(groups(&fixture), [videos, group(&photo, 2)]);
+        assert_eq!(paths(&fixture, &video), ["a.mp4", "Été/copie.MOV"]);
     }
 
     #[test]

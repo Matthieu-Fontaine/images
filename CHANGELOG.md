@@ -2,6 +2,18 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Vidéos - en cours
+
+### À savoir
+- Le premier scan lit toutes les vidéos en entier, ce qui peut durer plus d'une demi-heure. Les photos passent d'abord, et le scan peut être arrêté puis repris.
+- Les vidéos ne sont pas encore affichées dans la galerie.
+
+### Ajouté
+- Les vidéos sont inventoriées, `.mpg`, `.mpeg` et `.wmv` compris. Leur nombre est affiché en haut de la page.
+- L'onglet Doublons compare aussi les vidéos.
+- Une vidéo déplacée ou renommée dans l'explorateur est reconnue.
+- La progression du scan indique la quantité de vidéos déjà lue.
+
 ## Correctif : dossiers en attente de lecture - 2026-12-28
 
 ### Corrigé
