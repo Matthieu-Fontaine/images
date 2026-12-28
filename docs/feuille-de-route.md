@@ -47,7 +47,7 @@ Affichage seul.
 - [x] La carte fonctionne sans connexion Internet.
 
 ## Vidéos
-- [ ] Les vidéos apparaissent dans la galerie et se lisent.
+- [ ] Les vidéos apparaissent dans la galerie et peuvent se lire.
 - [ ] Les vidéos identiques sont détectées (s'appuie sur Doublons).
 
 ## Importation
@@ -58,15 +58,31 @@ Depuis des dossiers ordinaires : disque dur, clé USB, carte SD (s'appuie sur Vi
 - [ ] Les sources restent inchangées et aucun fichier n'est écrasé.
 
 ## Importation depuis le téléphone
-Téléphone Android (Samsung) branché en USB au PC, même quand l'application est sur le Raspberry Pi (s'appuie sur Importation).
+Téléphone Android (Samsung) branché en USB au PC, plus tard l'option devra fonctionner meme est sur le Raspberry Pi (s'appuie sur Importation).
 Lecture directe à essayer le moment venu. Solution de repli : copier le téléphone sur le PC, puis importer ce dossier.
 - [ ] Je choisis mon téléphone branché et seuls les fichiers nouveaux sont copiés.
 - [ ] Je peux importer plusieurs téléphones le même jour.
+
+## Options de triage
+Des fonctionnalités indépendantes, calculées en local. Le triage ne supprime ni ne modifie aucun fichier. Les albums sont les dossiers Windows (onglet Dossiers) : l'application n'en crée pas d'autres.
+
+### Photos ressemblantes
+Rafales et prises presque identiques, que Doublons ne voit pas.
+- [ ] Les photos qui se ressemblent sont présentées en groupes.
+- [ ] Je règle le degré de ressemblance.
+
+### Visages
+- [ ] Les photos d'une même personne sont regroupées.
+- [ ] Je donne un nom à un groupe et je corrige les erreurs.
+
+### Recherche par contenu
+- [ ] Je cherche en français (« arbre », « soirée ») et je vois les photos correspondantes.
+
+### Favoris (envisagés)
+- [ ] Je marque une photo comme favorite et je retrouve mes favoris.
+
 
 ## Réseau et Raspberry Pi
 - [ ] Le serveur tourne sur le Raspberry Pi.
 - [ ] L'accès depuis mon ordinateur demande un mot de passe.
 - [ ] La bibliothèque déplacée de Windows vers le Pi est reconnue.
-
-## Ensuite
-Visages, recherche par contenu, score de ressemblance.

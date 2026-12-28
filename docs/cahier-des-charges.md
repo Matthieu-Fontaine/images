@@ -59,6 +59,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 - Reconnaissance et tri par visage.
 - Recherche en français par contenu (« arbre », « soirée »).
 - Score de ressemblance entre photos.
+- Favoris, éventuellement. Les albums sont les dossiers Windows : pas d'albums propres à l'application.
 - Autre fond de carte possible, plus détaillé (villes, routes), à installer en local.
 - IA locale, exécutable sur un PC plus puissant que le Raspberry Pi, qui ne fait que servir les résultats.
 
