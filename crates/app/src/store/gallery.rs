@@ -23,10 +23,21 @@ pub struct GalleryPhoto {
     pub incomplete: bool,
 }
 
-/// A week or a folder, with the number of photos directly in it.
+/// A folder, with the numbers of photos directly in it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct FolderGroup {
+    /// Path of the folder.
+    pub key: String,
+    /// Photos that can be shown.
+    pub count: u32,
+    /// Photos found on the disk, which the scan has not read yet.
+    pub unread: u32,
+}
+
+/// A week, with the number of photos in it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Group {
-    /// Date of the Monday, or path of the folder.
+    /// Date of the Monday.
     pub key: String,
     pub count: u32,
 }
@@ -65,32 +76,39 @@ impl Store {
 
     /// Weeks that contain photos, most recent first.
     pub fn weeks(&self, root: &str) -> Result<Vec<Group>> {
-        self.groups(
+        let mut statement = self.connection.prepare_cached(
             "SELECT week, count(*) FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND status = 'done' AND missing = 0
              GROUP BY week ORDER BY week DESC",
-            root,
-        )
-    }
-
-    /// Folders that directly contain photos, in alphabetical order.
-    pub fn folders(&self, root: &str) -> Result<Vec<Group>> {
-        self.groups(
-            "SELECT folder, count(*) FROM photo
-             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND status = 'done' AND missing = 0
-             GROUP BY folder ORDER BY folder",
-            root,
-        )
-    }
-
-    fn groups(&self, sql: &str, root: &str) -> Result<Vec<Group>> {
-        let mut statement = self.connection.prepare_cached(sql)?;
+        )?;
         let rows = statement.query_map([root], |row| {
             Ok(Group {
                 key: row.get(0)?,
                 count: row.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Folders that directly contain photos, read or not, in alphabetical order.
+    /// Those not read yet count too: a first scan lasts long, and a folder that
+    /// is absent until its turn comes looks forgotten.
+    pub fn folders(&self, root: &str) -> Result<Vec<FolderGroup>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT folder,
+                    count(*) FILTER (WHERE status = 'done'),
+                    count(*) FILTER (WHERE status = 'pending')
+             FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND status IN ('done', 'pending') AND missing = 0
+             GROUP BY folder ORDER BY folder",
+        )?;
+        let rows = statement.query_map([root], |row| {
+            Ok(FolderGroup {
+                key: row.get(0)?,
+                count: row.get(1)?,
+                unread: row.get(2)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -194,6 +212,14 @@ mod tests {
         }
     }
 
+    fn folder(key: &str, count: u32, unread: u32) -> FolderGroup {
+        FolderGroup {
+            key: key.to_owned(),
+            count,
+            unread,
+        }
+    }
+
     /// Photos taken at these dates, each at the given path.
     fn scanned(photos: &[(&str, &str)]) -> (Fixture, String) {
         let mut fixture = Fixture::new(&[]);
@@ -239,14 +265,46 @@ mod tests {
         assert_eq!(
             fixture.store.folders(&root).unwrap(),
             [
-                group("", 1),
-                group("Été 2019", 2),
-                group("Été 2019/plage", 1)
+                folder("", 1, 0),
+                folder("Été 2019", 2, 0),
+                folder("Été 2019/plage", 1, 0)
             ]
         );
         let photos = fixture.store.photos_of_folder(&root, "Été 2019").unwrap();
         assert_eq!(photos.len(), 2);
         assert_eq!(fixture.store.gallery_count(&root).unwrap(), 4);
+    }
+
+    #[test]
+    fn folders_appear_before_their_photos_are_read() {
+        let date = "2019:07:14 12:00:00";
+        let (mut fixture, root) = scanned(&[("Famille/a.jpg", date)]);
+        let folders = |fixture: &Fixture| fixture.store.folders(&root).unwrap();
+        for (index, path) in ["Famille/b.jpg", "Papa/c.jpg", "Papa/d.jpg"]
+            .iter()
+            .enumerate()
+        {
+            let photo = TestPhoto::new(40 + index as u32, 20).jpeg();
+            fixture.library.write(path, &photo);
+        }
+        fixture.library.write("Abîmé/e.jpg", b"not a photo");
+        // Without the reading that follows, as at the start of a scan.
+        fixture.inventory().unwrap();
+        let found = [
+            folder("Abîmé", 0, 1),
+            folder("Famille", 1, 1),
+            folder("Papa", 0, 2),
+        ];
+        assert_eq!(folders(&fixture), found);
+
+        // Once read, a photo that cannot be shown is a problem, not a wait.
+        fixture.scan();
+        let read = [folder("Famille", 2, 0), folder("Papa", 2, 0)];
+        assert_eq!(folders(&fixture), read);
+
+        fixture.library.rename("Papa/c.jpg", "Papa/c.away");
+        fixture.inventory().unwrap();
+        assert_eq!(folders(&fixture)[1], folder("Papa", 1, 0));
     }
 
     #[test]

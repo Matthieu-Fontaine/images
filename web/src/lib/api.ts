@@ -33,10 +33,16 @@ export type ScanEnd =
   | { outcome: 'interrupted' }
   | { outcome: 'failed'; message: string }
 
-/** A week, named by its Monday, or a folder, named by its path. */
+/** A week, named by its Monday. */
 export interface Group {
   key: string
   count: number
+}
+
+/** A folder that directly contains photos, named by its path. */
+export interface FolderGroup extends Group {
+  /** Photos found on the disk, but not read yet by the scan. */
+  unread: number
 }
 
 export interface Photo {
@@ -198,7 +204,7 @@ export const getStatus = () => get<Status>('/status')
 export const getWeeks = () => get<Group[]>('/weeks')
 export const getPhotosOfWeek = (monday: string) =>
   get<Photo[]>(`/photos?week=${encodeURIComponent(monday)}`)
-export const getFolders = () => get<Group[]>('/folders')
+export const getFolders = () => get<FolderGroup[]>('/folders')
 export const getPhotosOfFolder = (path: string) =>
   get<Photo[]>(`/photos?folder=${encodeURIComponent(path)}`)
 export const getMapPhotos = () => get<MapPhoto[]>('/map')

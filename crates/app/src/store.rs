@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::media::PhotoDetails;
 
 pub use duplicates::{Duplicates, PhotoCopy};
-pub use gallery::{GalleryPhoto, Group};
+pub use gallery::{FolderGroup, GalleryPhoto, Group};
 pub use moves::PhotoPlace;
 pub use positions::{MapPhoto, PositionCounts};
 
