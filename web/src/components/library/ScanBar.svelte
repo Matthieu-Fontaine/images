@@ -30,15 +30,20 @@
     <span role="status">
       {#if progress.phase === 'inventory'}
         Inventaire : {count(progress.found, 'photo trouvée', 'photos trouvées')}
+      {:else if progress.phase === 'positions'}
+        Positions : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'photo')}
       {:else}
         Lecture : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'photo')}
       {/if}
     </span>
-    {#if progress.phase === 'reading'}
-      <progress max={progress.total} value={progress.finished} aria-label="Lecture des photos"
-      ></progress>
-    {:else}
+    {#if progress.phase === 'inventory'}
       <progress aria-label="Inventaire"></progress>
+    {:else}
+      <progress
+        max={progress.total}
+        value={progress.finished}
+        aria-label={progress.phase === 'positions' ? 'Recherche des positions' : 'Lecture des photos'}
+      ></progress>
     {/if}
     <button onclick={onstop}>Arrêter</button>
   {:else}

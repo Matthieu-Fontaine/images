@@ -2,6 +2,14 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Carte hors ligne - en cours
+
+### À savoir
+- Au premier scan après la mise à jour, l'application lit l'en-tête de chaque photo pour y chercher sa position. Les miniatures ne sont pas refaites.
+
+### Ajouté
+- Nombre de photos qui ont une position GPS, en haut de la page et dans le terminal. Celles que l'application ne sait pas afficher (HEIC, ou abîmées) sont comptées à part.
+
 ## Rangement - 2026-12-28
 
 ### À savoir

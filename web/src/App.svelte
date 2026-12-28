@@ -9,6 +9,7 @@
   import ScanBar from './components/library/ScanBar.svelte'
   import Timeline from './components/gallery/Timeline.svelte'
   import { getStatus, startScan, stopScan, type Status } from './lib/api'
+  import { positionSummary } from './lib/positions'
   import { count } from './lib/text'
 
   const POLL_DURING_SCAN_MS = 1_000
@@ -151,6 +152,7 @@
               'introuvable',
             )}{/if}
         </span>
+        <span class="positions" title="Les photos HEIC ou abîmées ne peuvent pas être affichées">{positionSummary(library.positions)}</span>
         <button
           disabled={status.scan.progress !== null}
           title="Choisir un autre dossier"
@@ -242,6 +244,11 @@
     color: var(--muted);
     font-size: 0.9rem;
     white-space: nowrap;
+  }
+
+  /* The longest text of the header: goes to the next line on a narrow window. */
+  .positions {
+    white-space: normal;
   }
 
   .library strong {

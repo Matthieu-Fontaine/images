@@ -11,10 +11,21 @@ export interface Library {
   photos: number
   missing: number
   problems: number
+  positions: Positions
+}
+
+/** Numbers of photos. */
+export interface Positions {
+  located: number
+  /** With a position too, but the application cannot display them. */
+  located_hidden: number
+  /** Not looked at yet, or unreadable: those are listed as problems. */
+  unchecked: number
 }
 
 export type Progress =
   | { phase: 'inventory'; found: number }
+  | { phase: 'positions'; finished: number; total: number }
   | { phase: 'reading'; finished: number; total: number }
 
 export type ScanEnd =
