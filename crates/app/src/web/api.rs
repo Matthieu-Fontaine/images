@@ -17,8 +17,8 @@ use super::AppState;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{
-    Duplicates, GalleryPhoto, Group, MapPhoto, PhotoCopy, PositionCounts, Problem, Store,
-    StoreError,
+    Duplicates, FolderGroup, GalleryPhoto, Group, MapPhoto, PhotoCopy, PositionCounts, Problem,
+    Store, StoreError,
 };
 
 pub fn router(state: AppState) -> Router {
@@ -238,7 +238,7 @@ async fn weeks(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
     query(state, |store, root| store.weeks(root)).await
 }
 
-async fn folders(State(state): State<AppState>) -> ApiResult<Vec<Group>> {
+async fn folders(State(state): State<AppState>) -> ApiResult<Vec<FolderGroup>> {
     query(state, |store, root| store.folders(root)).await
 }
 
@@ -577,7 +577,7 @@ mod tests {
 
         let week = json!([{ "key": "2019-07-08", "count": 1 }]);
         assert_eq!(app.json("/api/weeks").await, week);
-        let folder = json!([{ "key": "Été", "count": 1 }]);
+        let folder = json!([{ "key": "Été", "count": 1, "unread": 0 }]);
         assert_eq!(app.json("/api/folders").await, folder);
         assert_eq!(app.json("/api/problems").await[0]["path"], "broken.jpg");
 

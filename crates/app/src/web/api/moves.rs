@@ -548,7 +548,10 @@ mod tests {
             json!({ "folder": "Noël/2020", "operation": 1, "moved": [a, b], "refused": [] });
         assert_eq!(result, expected);
 
-        let folders = json!([{ "key": "", "count": 1 }, { "key": "Noël/2020", "count": 2 }]);
+        let folders = json!([
+            { "key": "", "count": 1, "unread": 0 },
+            { "key": "Noël/2020", "count": 2, "unread": 0 }
+        ]);
         assert_eq!(app.json("/api/folders").await, folders);
         assert_eq!(id(&app, "Noël/2020/a.jpg"), a);
         let moved = std::fs::read(app.fixture.root.join("Noël/2020/a.jpg")).unwrap();
