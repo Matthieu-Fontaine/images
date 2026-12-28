@@ -15,6 +15,7 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 ## Cible
 - Windows 11 pour le développement et les premiers usages.
 - À terme : serveur sur un Raspberry Pi 4 (8 Go, ARM64), consulté depuis le navigateur de mon ordinateur.
+- Le Raspberry Pi héberge l'application et les données (photos, vidéos, index). Toutes les actions passent par l'interface web.
 
 ## Fonctionnalités
 
@@ -38,6 +39,12 @@ Les performances d'Immich ne me semblent pas satisfaisantes et je veux un outil 
 - Déplacer des photos d'un dossier à un autre depuis l'application : elles sont réellement déplacées sur le disque.
 - Uniquement sur action de l'utilisateur, avec confirmation, sans jamais écraser un fichier existant.
 - Chaque déplacement est journalisé. Un historique montre les derniers changements et permet de revenir en arrière, même après un redémarrage.
+
+### Importation
+- Choisir un ou plusieurs dossiers sources et copier seulement ce qui n'est pas déjà dans la bibliothèque, d'après le contenu des fichiers.
+- Les nouveaux fichiers vont dans un dossier « Import date heure », pour pouvoir importer plusieurs téléphones le même jour.
+- Les sources ne sont jamais modifiées.
+- D'abord depuis des disques et des dossiers, puis, juste après, depuis un téléphone Android (Samsung) branché au PC, même quand l'application est sur le Raspberry Pi.
 
 ### Carte
 - Onglet « Carte » avec les photos qui ont des coordonnées GPS.
