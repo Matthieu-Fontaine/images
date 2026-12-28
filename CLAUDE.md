@@ -41,4 +41,5 @@ Avant de travailler, lire `docs/cahier-des-charges.md` (le besoin) et `docs/feui
 ## Git
 - Messages de commit en français et parlants (« ajout du système de reconnaissance faciale »).
 - Une branche par fonctionnalité, fusionnée dans `main` après ma validation, avec une étiquette `fini-<nom>`.
+- Problème sans rapport avec la fonctionnalité en cours : suivre la procédure `/correctif` (`.claude/skills/correctif/SKILL.md`).
 - Un commit par changement cohérent, `CHANGELOG.md` en français, par fonctionnalité.
