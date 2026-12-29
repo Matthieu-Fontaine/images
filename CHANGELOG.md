@@ -2,7 +2,7 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Refonte de l'interface - en cours d'essai
+## Refonte de l'interface - 2026-12-29
 
 ### À savoir
 - Rien ne change dans les fichiers, l'index ni l'historique : on peut revenir à la version précédente.
