@@ -2,7 +2,7 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Importation depuis le téléphone - en cours d'essai
+## Importation depuis le téléphone - 2026-12-29
 
 ### À savoir
 - Le téléphone doit rester déverrouillé, en mode « Transfert de fichiers », jusqu'à la fin de la copie. S'il est débranché, relancer l'analyse : ce qui est déjà copié est reconnu.

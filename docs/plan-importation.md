@@ -62,7 +62,7 @@ Programme jetable, en lecture seule, sur un Galaxy S23 branché en USB 2 sous Wi
 - [x] 5. **Interface** : téléphones branchés, résumé par dossier.
 - [x] 6. **Barres de progression** : total, fichier en cours, débit et temps restant.
 - [x] 7. **Téléphone affiché avant la recherche**, avec son modèle et sa place utilisée.
-- [ ] 8. **Essai par moi** avec le vrai téléphone : le téléphone virtuel des tests ne passe pas par la partie propre à Windows.
+- [x] 8. **Essai par moi** avec le vrai téléphone : 573 photos et 89 vidéos copiées (9,4 Go), aucune refusée, toutes dans la galerie.
 
 ### Risques
 - **Bibliothèque jeune** (première version en février 2026) : l'essai a réussi, mais sur un seul téléphone.
