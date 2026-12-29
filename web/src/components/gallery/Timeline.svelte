@@ -1,23 +1,23 @@
-<!-- Photos week by week, most recent first. -->
+<!-- Photos and videos week by week, most recent first. -->
 <script lang="ts">
   import { getPhotosOfWeek, getWeeks, type Group } from '../../lib/api'
   import { weekTitle } from '../../lib/text'
   import Gallery from './Gallery.svelte'
 
   interface Props {
-    /** Changes while a scan adds photos. */
-    photoCount: number
+    /** Changes while a scan adds photos or videos. */
+    fileCount: number
     /** Changes when loaded photos may be out of date. */
     revision: number
   }
-  let { photoCount, revision }: Props = $props()
+  let { fileCount, revision }: Props = $props()
 
   let weeks = $state.raw<Group[] | null>(null)
   let error = $state('')
 
   $effect(() => {
     // Read only so that this runs again when they change.
-    void photoCount
+    void fileCount
     void revision
     // A slow answer must not replace a more recent one.
     let outdated = false
@@ -39,7 +39,7 @@
   {#if error}
     <p class="message" role="alert">{error}</p>
   {:else if weeks?.length === 0}
-    <p class="message">Aucune photo à afficher pour le moment.</p>
+    <p class="message">Aucune photo ni vidéo à afficher pour le moment.</p>
   {/if}
 {/snippet}
 

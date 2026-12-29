@@ -222,7 +222,7 @@
         {#key place}
           <Gallery
             label="Photos prises au même endroit"
-            groups={[{ key: 'place', count: place.length }]}
+            groups={[{ key: 'place', count: place.length, videos: 0 }]}
             {revision}
             titleOf={() => 'Les plus récentes en premier'}
             load={() => getPhotosOfMap(place ?? [])}

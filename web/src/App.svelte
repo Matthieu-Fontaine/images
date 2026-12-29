@@ -29,6 +29,8 @@
   let revision = $state(0)
 
   const library = $derived(status?.library)
+  /** Photos and videos that can be shown. */
+  const fileCount = $derived(library ? library.photos.ready + library.videos.ready : 0)
   const scanFailure = $derived(
     status?.scan.progress === null && status.scan.last?.outcome === 'failed'
       ? status.scan.last.message
@@ -188,12 +190,12 @@
     <main>
       {#key library.root}
         {#if view === 'timeline'}
-          <Timeline photoCount={library.photos.ready} {revision} />
+          <Timeline {fileCount} {revision} />
         {:else if view === 'folders'}
           <FolderView
             rootName={folderName(library.root)}
             bind:open={openFolder}
-            photoCount={library.photos.ready}
+            {fileCount}
             {revision}
             phase={status.scan.progress?.phase}
             onchanged={photosChanged}

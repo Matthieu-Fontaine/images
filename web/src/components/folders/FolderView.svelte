@@ -1,4 +1,4 @@
-<!-- Photos arranged by folder, as on the disk. -->
+<!-- Photos and videos arranged by folder, as on the disk. -->
 <script lang="ts">
   import {
     getFolders,
@@ -8,7 +8,7 @@
     type Photo,
     type UndoResult,
   } from '../../lib/api'
-  import { buildTree, pathTo, photosOf } from '../../lib/folders'
+  import { buildTree, pathTo, contentsOf } from '../../lib/folders'
   import { extended, toggled } from '../../lib/selection'
   import { count, quoted } from '../../lib/text'
   import Gallery from '../gallery/Gallery.svelte'
@@ -22,8 +22,8 @@
     rootName: string
     /** Path of the open folder, kept by the page when it shows another tab. */
     open: string
-    /** Changes while a scan adds photos. */
-    photoCount: number
+    /** Changes while a scan adds photos or videos. */
+    fileCount: number
     /** Changes when loaded photos may be out of date. */
     revision: number
     /** Step of the running scan. Folders are known as soon as the first ends. */
@@ -34,7 +34,7 @@
   let {
     rootName,
     open = $bindable(),
-    photoCount,
+    fileCount,
     revision,
     phase,
     onchanged,
@@ -48,7 +48,7 @@
 
   $effect(() => {
     // Read only so that this runs again when they change.
-    void photoCount
+    void fileCount
     void revision
     void phase
     // A slow answer must not replace a more recent one.
@@ -69,7 +69,7 @@
   const root = $derived(buildTree(groups ?? [], rootName))
   const current = $derived(pathTo(root, open))
   const folder = $derived(current.at(-1)!)
-  const shown = $derived(folder.own > 0 ? [{ key: folder.path, count: folder.own }] : [])
+  const shown = $derived(folder.own > 0 ? [{ key: folder.path, count: folder.own, videos: folder.ownVideos }] : [])
   const folderPath = $derived(folder.path)
 
   /** Photos of the open folder, in the order they are shown. */
@@ -174,12 +174,12 @@
               <path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" />
             </svg>
             <span class="name">{child.name}</span>
-            <small>{photosOf(child)}</small>
+            <small>{contentsOf(child)}</small>
             {#if child.unread > 0}
               <progress
                 max={child.total + child.unread}
                 value={child.total}
-                aria-label="Photos lues"
+                aria-label="Fichiers lus"
               ></progress>
             {/if}
           </button>
@@ -189,11 +189,11 @@
   {/if}
   {#if folder.ownUnread > 0}
     <p class={{ brief: folder.own > 0 }} role="status">
-      {count(folder.ownUnread, 'photo')} de ce dossier à lire.
+      {count(folder.ownUnread, 'fichier')} de ce dossier à lire.
       {scanning ? 'Affichage au fur et à mesure du scan.' : 'Reprenez le scan pour tout afficher.'}
     </p>
   {:else if groups && folder.children.length === 0 && folder.own === 0}
-    <p>Aucune photo à afficher pour le moment.</p>
+    <p>Aucune photo ni vidéo à afficher pour le moment.</p>
   {/if}
 {/snippet}
 
@@ -212,7 +212,7 @@
         <!-- Starts again at the top of each folder. -->
         {#key folder.path}
           <Gallery
-            label="Photos du dossier {folder.name}"
+            label="Photos et vidéos du dossier {folder.name}"
             groups={shown}
             {revision}
             titleOf={() => folder.name}

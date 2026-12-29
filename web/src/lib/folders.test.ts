@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { buildTree, pathTo, photosOf, treeRows } from './folders.ts'
+import { buildTree, pathTo, contentsOf, treeRows } from './folders.ts'
 
 const tree = () =>
   buildTree(
     [
-      { key: '', count: 1, unread: 0 },
-      { key: '2020/plage 10', count: 4, unread: 0 },
-      { key: '2020/plage 2', count: 3, unread: 5 },
-      { key: '2020/Été/soir/feu', count: 0, unread: 2 },
+      { key: '', count: 1, unread: 0, videos: 1 },
+      { key: '2020/plage 10', count: 4, unread: 0, videos: 0 },
+      { key: '2020/plage 2', count: 3, unread: 5, videos: 2 },
+      { key: '2020/Été/soir/feu', count: 0, unread: 2, videos: 0 },
     ],
     'Photos',
   )
@@ -24,12 +24,16 @@ test('folders without photos of their own link the others to the root', () => {
 test('photos not read yet are counted up to the root', () => {
   const root = tree()
   assert.deepEqual([root.ownUnread, root.unread], [0, 7])
+  assert.deepEqual([root.ownVideos, root.videos], [1, 3])
   // toLocaleString separates thousands with a narrow space that cannot break.
-  const text = (count: number, unread: number) =>
-    photosOf(buildTree([{ key: '', count, unread }], 'Photos')).replace(/\s/g, ' ')
+  const text = (count: number, unread: number, videos = 0) =>
+    contentsOf(buildTree([{ key: '', count, unread, videos }], 'Photos')).replace(/\s/g, ' ')
   assert.equal(text(1200, 0), '1 200 photos')
   assert.equal(text(0, 1), '1 photo à lire')
   assert.equal(text(10_749, 9_251), '10 749 sur 20 000 photos')
+  assert.equal(text(10, 0, 4), '6 photos et 4 vidéos')
+  assert.equal(text(6, 4, 4), '6 sur 10 fichiers')
+  assert.equal(text(0, 2, 2), '2 vidéos à lire')
 })
 
 test('folders are sorted as in the file explorer', () => {

@@ -1,9 +1,10 @@
-<!-- One photo, as large as the window allows. -->
+<!-- One photo or video, as large as the window allows. -->
 <script lang="ts">
   import { onMount } from 'svelte'
 
   import { originalUrl, thumbnailUrl, type Photo } from '../../lib/api'
   import { dateAndTime, fileName, folderOf } from '../../lib/text'
+  import VideoPlayer from './VideoPlayer.svelte'
 
   interface Props {
     photo: Photo
@@ -24,7 +25,9 @@
   const folder = $derived(folderOf(photo.path))
   /** Limited by the window, and never enlarged beyond its real size. */
   const width = $derived(
-    `min(100cqw, 100cqh * ${photo.width / photo.height}, ${photo.width}px)`,
+    photo.width && photo.height
+      ? `min(100cqw, 100cqh * ${photo.width / photo.height}, ${photo.width}px)`
+      : 'auto',
   )
 
   // As a modal dialog, the browser handles Escape and the keyboard focus, and
@@ -34,20 +37,23 @@
   $effect(() => {
     if (ready !== photo.hash) return
     for (const other of nearby) {
-      if (other) new Image().src = originalUrl(other)
+      // A video would keep the disk busy for nothing.
+      if (other && !other.is_video) new Image().src = originalUrl(other)
     }
   })
 
   function onkeydown(event: KeyboardEvent) {
+    // Once the user has clicked the player, the arrows move inside the video.
+    if (event.target instanceof HTMLVideoElement) return
     if (event.key === 'ArrowLeft') onprevious?.()
     else if (event.key === 'ArrowRight') onnext?.()
     else return
     event.preventDefault()
   }
 
-  /** A click anywhere but on the photo or a button closes the viewer. */
+  /** A click anywhere but on the photo, the video or a button closes the viewer. */
   function onclick(event: MouseEvent) {
-    if (!(event.target as Element).closest('img, button, figcaption')) dialog.close()
+    if (!(event.target as Element).closest('img, video, p, button, figcaption')) dialog.close()
   }
 </script>
 
@@ -57,22 +63,26 @@
   <figure>
     <div class="stage">
       {#key photo.hash}
-        <img
-          class="preview"
-          src={thumbnailUrl(photo)}
-          alt=""
-          style:width
-          style:aspect-ratio="{photo.width} / {photo.height}"
-        />
-        <img
-          class={{ waiting: ready !== photo.hash }}
-          src={originalUrl(photo)}
-          alt={fileName(photo.path)}
-          style:width
-          style:aspect-ratio="{photo.width} / {photo.height}"
-          onload={() => (ready = photo.hash)}
-          onerror={() => (failed = photo.hash)}
-        />
+        {#if photo.is_video}
+          <VideoPlayer video={photo} />
+        {:else}
+          <img
+            class="preview"
+            src={thumbnailUrl(photo)}
+            alt=""
+            style:width
+            style:aspect-ratio="{photo.width} / {photo.height}"
+          />
+          <img
+            class={{ waiting: ready !== photo.hash }}
+            src={originalUrl(photo)}
+            alt={fileName(photo.path)}
+            style:width
+            style:aspect-ratio="{photo.width} / {photo.height}"
+            onload={() => (ready = photo.hash)}
+            onerror={() => (failed = photo.hash)}
+          />
+        {/if}
       {/key}
     </div>
     <figcaption>
@@ -93,10 +103,10 @@
     </figcaption>
   </figure>
 
-  <button class="previous" aria-label="Photo précédente" disabled={!onprevious} onclick={onprevious}>
+  <button class="previous" aria-label="Précédente" disabled={!onprevious} onclick={onprevious}>
     ‹
   </button>
-  <button class="next" aria-label="Photo suivante" disabled={!onnext} onclick={onnext}>›</button>
+  <button class="next" aria-label="Suivante" disabled={!onnext} onclick={onnext}>›</button>
   <!-- svelte-ignore a11y_autofocus -->
   <button class="close" aria-label="Fermer" autofocus onclick={() => dialog.close()}>×</button>
 </dialog>

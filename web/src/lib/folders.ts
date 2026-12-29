@@ -1,19 +1,22 @@
 // The tree of folders, rebuilt from the flat list sent by the server.
 
 import type { FolderGroup } from './api.ts'
-import { count, countOf } from './text.ts'
+import { contents, count, countOf } from './text.ts'
 
 export interface Folder {
   /** Relative to the library, separated by `/`; empty for the library itself. */
   path: string
   name: string
-  /** Photos directly in the folder that can be shown. */
+  /** Photos and videos directly in the folder that can be shown. */
   own: number
-  /** Photos directly in the folder that the scan has not read yet. */
+  /** Those directly in the folder that the scan has not read yet. */
   ownUnread: number
-  /** The same two numbers, with everything under the folder. */
+  /** Videos among all of them, read or not. */
+  ownVideos: number
+  /** The same three numbers, with everything under the folder. */
   total: number
   unread: number
+  videos: number
   children: Folder[]
 }
 
@@ -25,7 +28,7 @@ const order = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' })
  * are added, so that every folder can be reached from the root.
  */
 export function buildTree(groups: FolderGroup[], rootName: string): Folder {
-  const empty = { own: 0, ownUnread: 0, total: 0, unread: 0 }
+  const empty = { own: 0, ownUnread: 0, ownVideos: 0, total: 0, unread: 0, videos: 0 }
   const root: Folder = { path: '', name: rootName, ...empty, children: [] }
   const known = new Map([['', root]])
 
@@ -38,30 +41,36 @@ export function buildTree(groups: FolderGroup[], rootName: string): Folder {
     folderAt(path.slice(0, Math.max(0, slash))).children.push(folder)
     return folder
   }
-  for (const { key, count, unread } of groups) {
+  for (const { key, count, unread, videos } of groups) {
     const folder = folderAt(key)
     folder.own = count
     folder.ownUnread = unread
+    folder.ownVideos = videos
   }
 
   const finish = (folder: Folder) => {
     folder.children.sort((left, right) => order.compare(left.name, right.name))
     folder.total = folder.own
     folder.unread = folder.ownUnread
+    folder.videos = folder.ownVideos
     for (const child of folder.children) {
       finish(child)
       folder.total += child.total
       folder.unread += child.unread
+      folder.videos += child.videos
     }
   }
   finish(root)
   return root
 }
 
-/** How many photos a folder has, and how many of them have been read. */
-export function photosOf({ total, unread }: Folder): string {
-  if (total === 0 && unread > 0) return `${count(unread, 'photo')} à lire`
-  return countOf(total, total + unread, 'photo')
+/** How many photos and videos a folder has, and how many have been read. */
+export function contentsOf({ total, unread, videos }: Folder): string {
+  if (unread === 0) return contents(total, videos)
+  // Which of them have been read is not known apart for photos and videos.
+  const noun = videos === 0 ? 'photo' : videos === total + unread ? 'vidéo' : 'fichier'
+  if (total === 0) return `${count(unread, noun)} à lire`
+  return countOf(total, total + unread, noun)
 }
 
 /** Folders from the root to this one. Stops at the last that still exists. */

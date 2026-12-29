@@ -53,6 +53,13 @@ export function count(value: number, noun: string, plural = `${noun}s`): string 
   return `${numbers.format(value)} ${value < 2 ? noun : plural}`
 }
 
+/** `contents(15, 3)`, of which 3 videos, gives "12 photos et 3 vidéos". */
+export function contents(total: number, videos: number): string {
+  if (videos === 0) return count(total, 'photo')
+  if (videos === total) return count(videos, 'vidéo')
+  return `${count(total - videos, 'photo')} et ${count(videos, 'vidéo')}`
+}
+
 /** `countOf(4, 18, 'photo')` gives "4 sur 18 photos", or "18 photos" for all. */
 export function countOf(part: number, total: number, noun: string): string {
   const all = count(total, noun)
