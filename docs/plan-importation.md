@@ -58,8 +58,9 @@ Programme jetable, en lecture seule, sur un Galaxy S23 branché en USB 2 sous Wi
 - [x] 1. **Essai** sur le vrai téléphone.
 - [x] 2. **Source commune** : l'importation accepte autre chose qu'un dossier.
 - [x] 3. **Lecture du téléphone**, testée avec un téléphone virtuel.
-- [ ] 4. **Analyse et copie** : débranchement, blocage, fichiers déjà lus, fichiers à écarter.
-- [ ] 5. **Interface** : téléphones branchés, résumé par dossier.
+- [x] 4. **Analyse et copie** : débranchement, blocage, fichiers déjà lus, fichiers à écarter.
+- [x] 5. **Interface** : téléphones branchés, résumé par dossier.
+- [ ] 6. **Essai par moi** avec le vrai téléphone : le téléphone virtuel des tests ne passe pas par la partie propre à Windows.
 
 ### Risques
 - **Bibliothèque jeune** (première version en février 2026) : l'essai a réussi, mais sur un seul téléphone.

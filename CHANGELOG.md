@@ -2,6 +2,21 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Importation depuis le téléphone - en cours d'essai
+
+### À savoir
+- Le téléphone doit rester déverrouillé, en mode « Transfert de fichiers », jusqu'à la fin de la copie. S'il est débranché, relancer l'analyse : ce qui est déjà copié est reconnu.
+- L'analyse porte sur tout le téléphone et peut durer plusieurs minutes. Les fichiers déjà lus ne sont pas relus la fois suivante.
+- Les GIF, WebP et DNG ne sont pas copiés, comme pour un dossier.
+
+### Ajouté
+- L'onglet Importer montre les téléphones Android branchés en USB. Seules les photos et les vidéos absentes de la bibliothèque sont copiées, dans un dossier « Import date heure » puis un sous-dossier au nom du téléphone.
+- Rien ne peut être écrit ni supprimé sur le téléphone.
+- Le résumé donne le nombre de nouveaux fichiers par dossier, pour les dossiers ordinaires aussi.
+
+### Modifié
+- Les miniatures et la corbeille d'Android ne sont plus importées, même depuis une copie du téléphone faite sur le PC.
+
 ## Correctif : dossier déjà lu - 2026-12-29
 
 ### Corrigé
