@@ -3,15 +3,14 @@
   import { onMount } from 'svelte'
 
   import { checkMove, movePhotos, type MoveCheck, type MoveResult } from '../../lib/api'
-  import { photosToMove, summarize } from '../../lib/moves'
+  import { origins, photosToMove, summarize } from '../../lib/moves'
   import { count, fileName, folderOf } from '../../lib/text'
   import FolderChoice from './FolderChoice.svelte'
 
   interface Props {
-    /** Photos of a single folder. */
     photos: number[]
-    /** Where they are now. */
-    source: string
+    /** The only folder where they can be; undefined if there may be several. */
+    source: string | undefined
     /** Name of the library's own folder. */
     rootName: string
     /** Called once photos have moved, even if some were refused. */
@@ -32,6 +31,7 @@
 
   const summary = $derived(check && summarize(check))
   const chosen = $derived(summary ? photosToMove(summary, accepted) : [])
+  const leaving = $derived(check ? origins(check, chosen) : [])
   const folderName = (path: string) => path || rootName
 
   // As a modal dialog, the browser handles Escape and the keyboard focus.
@@ -115,8 +115,20 @@
     </footer>
   {:else if check && summary}
     <dl>
-      <dt>De</dt>
-      <dd>{folderName(source)}</dd>
+      {#if source !== undefined}
+        <dt>De</dt>
+        <dd>{folderName(source)}</dd>
+      {:else if leaving.length > 0}
+        <!-- The selection may be out of sight: this is where to check it. -->
+        <dt>De</dt>
+        <dd>
+          <ul class="origins">
+            {#each leaving as { folder, count: files } (folder)}
+              <li>{folderName(folder)} : {count(files, 'fichier')}</li>
+            {/each}
+          </ul>
+        </dd>
+      {/if}
       <dt>Vers</dt>
       <dd>
         <strong>{folderName(check.folder)}</strong>{check.is_new ? ' (nouveau dossier)' : ''}
@@ -188,7 +200,7 @@
   {:else}
     <FolderChoice
       {source}
-      start={folderOf(source)}
+      start={source === undefined ? '' : folderOf(source)}
       {rootName}
       {busy}
       onchosen={choose}
@@ -238,9 +250,20 @@
     list-style: none;
   }
 
+  .origins {
+    max-height: 9rem;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
   li {
     padding: 0.15rem 0;
     overflow-wrap: anywhere;
+  }
+
+  .origins li {
+    padding: 0;
   }
 
   label {

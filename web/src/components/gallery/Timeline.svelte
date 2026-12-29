@@ -1,10 +1,13 @@
 <!-- Photos and videos week by week, most recent first. -->
 <script lang="ts">
-  import { getPhotosOfWeek, getWeeks, type Week } from '../../lib/api'
+  import { getPhotosOfWeek, getWeeks, type Photo, type Week } from '../../lib/api'
   import { isOfKind, weeksOf, type Kind } from '../../lib/kinds'
+  import { getNavigation } from '../../lib/navigation'
   import { monthOf } from '../../lib/rail'
+  import { extended, toggled, toggledGroup } from '../../lib/selection'
   import { monthTitle, weekTitle } from '../../lib/text'
   import ViewHeader from '../layout/ViewHeader.svelte'
+  import MoveControls from '../moves/MoveControls.svelte'
   import DateRail from './DateRail.svelte'
   import Gallery from './Gallery.svelte'
   import SizeSlider from './SizeSlider.svelte'
@@ -16,8 +19,27 @@
     revision: number
     /** At the top of the screen; kept by the page when it shows another tab. */
     week: string | undefined
+    /** Selected photos, of any week; undefined when the user is not selecting.
+        Kept by the page too: a long selection must survive a look elsewhere. */
+    selected: ReadonlySet<number> | undefined
+    /** Name of the library's own folder. */
+    rootName: string
+    /** Nothing can move during a scan. */
+    scanning: boolean
+    /** Called when photos have changed place. */
+    onchanged: () => void
   }
-  let { fileCount, revision, week = $bindable() }: Props = $props()
+  let {
+    fileCount,
+    revision,
+    week = $bindable(),
+    selected = $bindable(),
+    rootName,
+    scanning,
+    onchanged,
+  }: Props = $props()
+
+  const navigation = getNavigation()
 
   const KINDS: [Kind, string][] = [
     ['all', 'Tout'],
@@ -42,6 +64,27 @@
     if (kind === 'all') weekBefore = week
     else if (value === 'all') week = weekBefore
     kind = value
+  }
+
+  /** Last photo clicked, from which Shift+click extends, within its week: the
+      photos between two weeks would be selected without having been seen. */
+  let anchor: number | undefined
+
+  function select({ id }: Photo, extend: boolean, group: Photo[]) {
+    if (!selected) return
+    const ids = group.map((photo) => photo.id)
+    selected = extend ? extended(selected, ids, anchor, id) : toggled(selected, id)
+    anchor = id
+  }
+
+  function selectGroup(group: Photo[]) {
+    if (!selected) return
+    selected = toggledGroup(selected, group.map(({ id }) => id))
+  }
+
+  function stopSelecting() {
+    selected = undefined
+    anchor = undefined
   }
 
   $effect(() => {
@@ -84,6 +127,9 @@
         <button aria-pressed={kind === value} onclick={() => choose(value)}>{name}</button>
       {/each}
     </div>
+    {#if shown.length > 0 && !selected}
+      <button onclick={() => (selected = new Set())}>Sélectionner</button>
+    {/if}
   </ViewHeader>
   <div class="content">
     <div class="gallery">
@@ -98,10 +144,21 @@
           load={async (monday) =>
             (await getPhotosOfWeek(monday)).filter((photo) => isOfKind(photo, kind))}
           {header}
+          {selected}
+          onselect={select}
+          onselectgroup={selectGroup}
           start={current?.key}
           onposition={(key) => (week = key)}
         />
       {/key}
+      <MoveControls
+        selected={selected && [...selected]}
+        {rootName}
+        {scanning}
+        onstop={stopSelecting}
+        onopenfolder={navigation.openFolder}
+        {onchanged}
+      />
     </div>
     {#if month}
       <DateRail weeks={shown} current={month} onshow={(key) => gallery?.show(key)} />
@@ -123,6 +180,8 @@
   }
 
   .gallery {
+    /* Holds the floating bar. */
+    position: relative;
     flex: 1;
     min-width: 0;
   }

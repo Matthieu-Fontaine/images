@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import type { MoveCheck, PhotoCheck } from './api.ts'
-import { inside, photosToMove, summarize } from './moves.ts'
+import { inside, origins, photosToMove, summarize } from './moves.ts'
 
 const photo = (id: number, changes: Partial<PhotoCheck> = {}): PhotoCheck => ({
   id,
@@ -43,4 +43,22 @@ test('folder paths are joined without an empty part', () => {
   assert.equal(inside('Été', 'plage'), 'Été/plage')
   assert.equal(inside('', 'plage'), 'plage')
   assert.equal(inside('Été', ''), 'Été')
+})
+
+test('every folder that photos would leave is listed, but not those of the photos that stay', () => {
+  const several: MoveCheck = {
+    ...check,
+    photos: [
+      photo(1, { path: 'a.jpg' }),
+      photo(2, { path: '2020/x/b.jpg' }),
+      photo(3, { path: '2020/x/c.jpg' }),
+      photo(4, { path: 'to/d.jpg', problem: 'déjà là' }),
+      photo(5, { path: 'y/a.jpg', problem: 'nom pris', free_name: 'a (2).jpg' }),
+    ],
+  }
+  const list = (accepted: number[]) =>
+    origins(several, photosToMove(summarize(several), new Set(accepted)))
+  const sure = [{ folder: '2020/x', count: 2 }, { folder: '', count: 1 }]
+  assert.deepEqual(list([]), sure)
+  assert.deepEqual(list([5]), [...sure, { folder: 'y', count: 1 }])
 })
