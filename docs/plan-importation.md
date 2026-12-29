@@ -40,7 +40,7 @@ Un téléphone Android n'apparaît pas comme un disque : il faut passer par le p
 |---|---|---|
 | Ce qui est lu | Tout le téléphone, WhatsApp et téléchargements compris ; le résumé donne le nombre par dossier | Choisir des dossiers |
 | Accès | `mtp-rs`, dans un seul module, dont `clippy` interdit les fonctions d'écriture | Appeler Windows nous-mêmes : code `unsafe`, et rien pour Linux |
-| Dossier d'arrivée | `Import 2026-12-29 14h05/<nom du téléphone>/DCIM/…` | Sans le nom : on ne sait plus quel téléphone est lequel |
+| Dossier d'arrivée | `Import 2026-12-29 14h05/Samsung SM-S911B/DCIM/…` : marque et modèle, car `mtp-rs` ne donne pas le nom choisi dans le téléphone | Sans le nom : on ne sait plus quel téléphone est lequel |
 | Miniatures et corbeille d'Android | Écartées et comptées, pour les dossiers ordinaires aussi | Les copier |
 | Deuxième import | Retenir l'empreinte des fichiers déjà lus, et toujours vérifier l'exemplaire de la bibliothèque | Tout relire |
 | Téléphone débranché ou bloqué | Arrêt avec un message ; relancer copie ce qui manque | Attendre sans fin |
@@ -57,7 +57,7 @@ Programme jetable, en lecture seule, sur un Galaxy S23 branché en USB 2 sous Wi
 ### Étapes
 - [x] 1. **Essai** sur le vrai téléphone.
 - [x] 2. **Source commune** : l'importation accepte autre chose qu'un dossier.
-- [ ] 3. **Lecture du téléphone**, testée avec un téléphone virtuel.
+- [x] 3. **Lecture du téléphone**, testée avec un téléphone virtuel.
 - [ ] 4. **Analyse et copie** : débranchement, blocage, fichiers déjà lus, fichiers à écarter.
 - [ ] 5. **Interface** : téléphones branchés, résumé par dossier.
 

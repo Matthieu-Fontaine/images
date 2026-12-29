@@ -12,4 +12,5 @@ mod sources;
 
 pub use background::{ImportStatus, Importer, NotStarted};
 pub use copy::recover;
+pub use source::Source;
 pub use sources::{SourceError, Sources};

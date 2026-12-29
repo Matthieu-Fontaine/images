@@ -11,6 +11,7 @@ crates/app/    photo-app: everything that touches the outside world
   ffmpeg       asks FFmpeg about videos, if it is installed
   arrange      moves the user's files when asked, with a journal
   import       copies what is new in other folders, with the same journal
+  phone        lists and reads Android phones; not used by the import yet
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
@@ -192,7 +193,7 @@ app/web/api/import       requests
 
 ### Analysis
 
-- **Any place**: the analysis and the copy only know the `Source` trait, which lists and reads. A folder of the computer is the only kind for now; the phone is the next one *(planned)*. The trait has no function that writes, so nothing in the import can change a source.
+- **Any place**: the analysis and the copy only know the `Source` trait, which lists and reads. A folder of the computer is the only kind offered for now. `phone::Phone` is the other one, not connected to the import yet *(planned)*. The trait has no function that writes, so nothing in the import can change a source.
 - **Sources**: refused if one contains the library or is inside it, or if one is inside another, links included. Otherwise a file could be met twice, or be its own twin.
 - **Inventory first**: the analysis starts with that of a scan, which opens no file. It then knows what was added, moved or removed since the last scan. New files stay pending until the next one.
 - **Sizes, then contents**: a file whose size is met nowhere else is new, and is not read. The others are hashed whole. A file of the library that no scan has read yet is hashed too, so an unfinished scan does not give a wrong answer.
@@ -226,6 +227,19 @@ For each file, in this order:
 
 Tried with the real application: killed in the middle of a 700 MB video on Windows, and with a full disk on Linux. A real power cut was not tried.
 
+## Phone
+
+`app/phone` implements `Source` for an Android phone, which is not a disk: it answers requests of the MTP protocol, through `mtp-rs`. On Windows that library goes through the system, like the explorer, so there is no driver to install. On Linux it talks to the USB port itself.
+
+- **Never writes**: `mtp-rs` can also delete, rename and send files, and has no read-only mode. `clippy.toml` refuses each of these functions, and the lower level of the library (`mtp_rs::ptp`). Unlike for the moves, no exception is allowed. Its version is exact: read the list of its public functions again at each update.
+- **Files have numbers, not paths**: the listing remembers the number of each path. Before and after reading a file, its name, size and date must still be those of the listing.
+- **Names** are kept as the phone gives them (`RelativePath::foreign_child`), even if Windows would refuse them. They are adapted when the place of the copy is chosen.
+- **Dates** come without a time zone. They are taken for the time of the computer, summer time included, which only SQLite can tell us without one more library. Without any date, a file gets 1970: visibly wrong, unlike today's date.
+- **A phone that stops answering**: 2 minutes for each request, then it is considered gone, and nothing more is asked until it is opened again. The limit is long because one folder took 40 seconds on a real phone.
+- **Asynchronous library**: the import works in a thread of its own, so each phone has a small runtime that runs one request after the other.
+- **Name**: brand and model. `mtp-rs` does not give the name chosen by the user.
+- **Tests**: the virtual phone of `mtp-rs`, a temporary folder behind the real protocol. It uses the path of Linux, even on Windows: the Windows part can only be tried with a real phone. It is not in the application itself, only in its tests.
+
 ## Decisions
 
 | Topic | Choice | Rejected alternative |
@@ -251,6 +265,7 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 | Drawing of the map | MapLibre 6 | Our own drawing: zoom, touch and groups to write; Leaflet: slow with 550,000 points |
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
+| Reading a phone | `mtp-rs` | Calling Windows ourselves: `unsafe` code, and nothing for Linux; copying the phone to the disk first: twice the space |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 

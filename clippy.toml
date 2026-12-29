@@ -24,4 +24,22 @@ disallowed-methods = [
     # Lints on std do not see what a dependency does: list its functions too.
     { path = "renamore::rename_exclusive", reason = "file safety: moves" },
     { path = "renamore::rename_exclusive_fallback", reason = "file safety: may overwrite, never use it" },
+    # Phones are only read. Nothing may ever be allowed one of these.
+    { path = "mtp_rs::Storage::delete", reason = "phone safety: deletes" },
+    { path = "mtp_rs::Storage::delete_with_cancel", reason = "phone safety: deletes" },
+    { path = "mtp_rs::Storage::rename", reason = "phone safety: renames" },
+    { path = "mtp_rs::Storage::move_object", reason = "phone safety: moves" },
+    { path = "mtp_rs::Storage::copy_object", reason = "phone safety: writes" },
+    { path = "mtp_rs::Storage::create_folder", reason = "phone safety: writes" },
+    { path = "mtp_rs::Storage::upload", reason = "phone safety: writes" },
+    { path = "mtp_rs::Storage::upload_with_progress", reason = "phone safety: writes" },
+    { path = "mtp_rs::Storage::upload_with_pacing", reason = "phone safety: writes" },
+    { path = "mtp_rs::Storage::start_upload", reason = "phone safety: writes" },
+]
+
+# The lower level of the same library, which has its own functions that write.
+disallowed-types = [
+    { path = "mtp_rs::ptp::PtpDevice", reason = "phone safety: can write" },
+    { path = "mtp_rs::ptp::PtpDeviceBuilder", reason = "phone safety: can write" },
+    { path = "mtp_rs::ptp::PtpSession", reason = "phone safety: can write" },
 ]

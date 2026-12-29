@@ -5,6 +5,8 @@ mod ffmpeg;
 mod import;
 mod media;
 mod originals;
+#[expect(dead_code, reason = "the import does not offer phones yet")]
+mod phone;
 mod scan;
 mod store;
 #[cfg(test)]
