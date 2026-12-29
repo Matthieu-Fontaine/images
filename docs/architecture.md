@@ -11,6 +11,7 @@ crates/app/    photo-app: everything that touches the outside world
   ffmpeg       asks FFmpeg about videos, if it is installed
   arrange      moves the user's files when asked, with a journal
   import       copies what is new in other folders, with the same journal
+  phone        lists and reads Android phones, as a source of an import
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
@@ -179,7 +180,8 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 
 ```
 core/import              which files must be compared by content, where each one goes, what is a copy
-app/import/sources       folders the user may choose
+app/import/source        what an import needs from the place it reads: the `Source` trait, and folders
+app/import/sources       places the user may choose
 app/import/analysis      compares them with the library
 app/import/copy          the whole operation, and recovery
 app/import/files         the only code that adds files to the library
@@ -191,12 +193,14 @@ app/web/api/import       requests
 
 ### Analysis
 
+- **Any place**: the analysis and the copy only know the `Source` trait, which lists and reads. There are two kinds: a folder of the computer, and a phone (see [Phone](#phone)). The trait has no function that writes, so nothing in the import can change a source.
 - **Sources**: refused if one contains the library or is inside it, or if one is inside another, links included. Otherwise a file could be met twice, or be its own twin.
 - **Inventory first**: the analysis starts with that of a scan, which opens no file. It then knows what was added, moved or removed since the last scan. New files stay pending until the next one.
 - **Sizes, then contents**: a file whose size is met nowhere else is new, and is not read. The others are hashed whole. A file of the library that no scan has read yet is hashed too, so an unfinished scan does not give a wrong answer.
 - **"Already there" is checked on the disk**: the user may erase the source because of it. The file of the library must still have the size and date of the index. One edited without changing either would not be noticed, as in a scan.
 - **When in doubt, the file is new**: at worst it is copied twice, and the "Doublons" tab shows it.
 - **Identical files in the sources**: the first one counts as new, in the order of the sources, then of the paths.
+- **Left by Android**: folders named `.thumbnails`, and files whose name starts with `.trashed-` or `.pending-`, are set aside and counted (`core/android`), in ordinary folders too. A scan still takes them if they are in the library. Other hidden folders are imported: some applications keep real photos there.
 - **Left out**: files that are neither photos nor videos are counted by extension. Empty and unreadable ones are listed as problems.
 - **An unplugged disk** stops the analysis without a result, rather than announce wrong numbers.
 
@@ -224,6 +228,24 @@ For each file, in this order:
 
 Tried with the real application: killed in the middle of a 700 MB video on Windows, and with a full disk on Linux. A real power cut was not tried.
 
+## Phone
+
+`app/phone` implements `Source` for an Android phone, which is not a disk: it answers requests of the MTP protocol, through `mtp-rs`. On Windows that library goes through the system, like the explorer, so there is no driver to install. On Linux it talks to the USB port itself.
+
+- **Never writes**: `mtp-rs` can also delete, rename and send files, and has no read-only mode. `clippy.toml` refuses each of these functions, and the lower level of the library (`mtp_rs::ptp`). Unlike for the moves, no exception is allowed. Its version is exact: read the list of its public functions again at each update.
+- **Files have numbers, not paths**: the listing remembers the number of each path. Before and after reading a file, its name, size and date must still be those of the listing.
+- **Names** are kept as the phone gives them (`RelativePath::foreign_child`), even if Windows would refuse them. They are adapted when the place of the copy is chosen.
+- **Dates** come without a time zone. They are taken for the time of the computer, summer time included, which only SQLite can tell us without one more library. Without any date, a file gets 1970: visibly wrong, unlike today's date.
+- **A phone that stops answering**: 2 minutes for each request, then it is considered gone, and nothing more is asked until it is opened again. The limit is long because one folder took 40 seconds on a real phone. When the user stops, the request being answered gets 5 more seconds.
+- **Open from the analysis to the end of the copy**, since the numbers of the files are only sure while it is. Unplugging it in between means analysing again.
+- **Thumbnails** are not even listed: on a real phone, they were half of the images.
+- **What was read is remembered** in `.local/data/phones.sqlite`, by phone, path, size and date, whether the analysis or the copy read it. The next import does not read it again, but still checks that the library has it, and does not count it in the progress. The number of folders of the latest whole listing is kept too: without it, the first search has no percentage. This file is apart from the index, so an older version of the application can still open the index. Losing it only costs time.
+- **Finding phones**: the page asks for the list every 2 seconds while the choice of the source is shown. It comes from the USB ports, which only know the brand. Each new phone is then opened for a moment, to show its model and the space used; a locked one is asked again until it answers. Nothing is listed before the user asks for it.
+- **One phone at a time**, always in a folder of its own name.
+- **Asynchronous library**: the import works in a thread of its own, so each phone has a small runtime that runs one request after the other.
+- **Name**: brand and model. `mtp-rs` does not give the name chosen by the user.
+- **Tests**: the virtual phone of `mtp-rs`, a temporary folder behind the real protocol. It uses the path of Linux, even on Windows: the Windows part can only be tried with a real phone. It is not in the application itself, only in its tests.
+
 ## Decisions
 
 | Topic | Choice | Rejected alternative |
@@ -249,6 +271,7 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 | Drawing of the map | MapLibre 6 | Our own drawing: zoom, touch and groups to write; Leaflet: slow with 550,000 points |
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
+| Reading a phone | `mtp-rs` | Calling Windows ourselves: `unsafe` code, and nothing for Linux; copying the phone to the disk first: twice the space |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
@@ -279,9 +302,12 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `GET /api/library-folders?path=` | Folders inside this one, even without photos |
 | `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
 | `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
-| `GET /api/import` | State of the import: `idle`, `analysing` with its progress, `ready` with the sources and the summary, `copying` with its progress, `done` with the report and what the analysis had left out, or `failed` |
+| `GET /api/import` | State of the import: `idle`, `analysing` with its progress, `ready` with the sources and the summary, `copying` with its progress and the folder where the files arrive, `done` with the report and what the analysis had left out, or `failed` |
 | `DELETE /api/import` | Closes the latest result. Nothing happens during an analysis or a copy |
 | `POST /api/import/analysis` `{"sources":[path]}` | Looks for what is new in these folders. Changes nothing |
+| `GET /api/import/phones` | Phones plugged into this computer: `id` and `name` |
+| `GET /api/import/phones/{id}` | `ready` with the model and the space used, or `waiting` with the reason, usually a locked phone |
+| `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
@@ -321,7 +347,7 @@ Photos are selected in a folder or in the timeline, or moved one by one from the
 
 The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move or an import.
 
-The "Importer" tab shows the state kept by the server, so an import goes on when another tab is open or the page is loaded again; the name of the tab then gives the progress. `App.svelte` asks for that state before the one of the scan: a copy that has just ended has already started its scan, and the gallery is loaded again when both are over. The chosen folders are kept by the page only. The user may erase the source because of the result, so it repeats what was left out. `DiskBrowser.svelte` is shared with the choice of the library. `lib/import.ts` holds what can be tested without a browser.
+The "Importer" tab shows the state kept by the server, so an import goes on when another tab is open or the page is loaded again; the name of the tab then gives the progress. `App.svelte` asks for that state before the one of the scan: a copy that has just ended has already started its scan, and the gallery is loaded again when both are over. `ImportProgress.svelte` draws one bar for the whole and one for the file being read, since a video can take minutes. The server only gives bytes; `lib/pace.ts` works out the pace over the last 10 seconds and the time left. The chosen folders are kept by the page only. The user may erase the source because of the result, so it repeats what was left out. `DiskBrowser.svelte` is shared with the choice of the library. `lib/import.ts` holds what can be tested without a browser.
 
 ## Steps for the library
 

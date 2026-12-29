@@ -1,14 +1,18 @@
 //! These tests try to lose, truncate or overwrite a file, in temporary folders
 //! only.
 
+use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use photo_core::inventory::JOURNAL_FOLDER;
+use photo_core::inventory::{FileStamp, JOURNAL_FOLDER};
 
 use super::super::analysis::analyse;
 use super::*;
 use crate::arrange::files::MoveError;
+use crate::originals::{Found, IssueReason};
 use crate::scan::tests::Fixture;
 use crate::test_support::TestFolder;
 
@@ -159,7 +163,7 @@ fn an_existing_file_is_never_overwritten() {
     let destination = RelativePath::default().portable_child("taken.jpg");
     let result = files::copy(
         &import.root,
-        &import.sources.folders()[0],
+        import.sources.get(0),
         &import.new[0],
         &destination,
         &never(),
@@ -178,6 +182,42 @@ fn a_file_changed_since_the_analysis_is_refused_alone() {
     assert_eq!((report.photos, report.refused.len()), (2, 1));
     assert!(report.refused[0].path.ends_with("b.jpg"));
     assert_eq!(import.states(), ["copied", "refused", "copied"]);
+}
+
+#[test]
+fn the_progress_says_where_the_files_arrive() {
+    let import = Import::new(&[], &["usb/a.jpg"]);
+    let mut folders = Vec::new();
+    let report = import.copy_with(&never(), &mut |progress| folders.extend(progress.folder));
+    let arrival = report.unwrap().folder;
+    assert!(import.root.join(&arrival).is_dir());
+    assert!(!folders.is_empty() && folders.iter().all(|folder| *folder == arrival));
+}
+
+#[test]
+fn the_progress_tells_the_copy_from_its_check() {
+    let usb = TestFolder::new();
+    usb.write("usb/a.mp4", &vec![1; originals::BLOCK_BYTES * 2]);
+    let import = Import::from(Fixture::new(&[]), usb);
+    let mut seen = Vec::new();
+    let report = import.copy_with(&never(), &mut |progress| {
+        let block = originals::BLOCK_BYTES as u64;
+        let file = progress.file.unwrap();
+        assert_eq!(file.path, "a.mp4");
+        seen.push((progress.checking, file.bytes_done / block));
+    });
+    assert_eq!(report.unwrap().videos, 1);
+    let (copying, checking) = (false, true);
+    assert_eq!(
+        seen,
+        [
+            (copying, 1),
+            (copying, 2),
+            (checking, 1),
+            (checking, 2),
+            (checking, 2)
+        ]
+    );
 }
 
 /// The copy is altered while it is read again, as a faulty disk would.
@@ -248,7 +288,7 @@ fn a_crash_is_understood_from_what_the_disk_shows() {
     let copies = plan(&folder, &import.sources, &import.new);
     let mut journal = Journal::open(&import.root).unwrap();
     journal.plan_import(&folder, &copies).unwrap();
-    let source = &import.sources.folders()[0];
+    let source = import.sources.get(0);
     let place = &copies[0].destination;
     files::copy(
         &import.root,
@@ -298,6 +338,128 @@ fn an_unplugged_source_stops_the_import() {
     assert_eq!((report.photos, report.remaining), (1, 2));
     assert!(report.stopped.unwrap().contains("inaccessible"));
     assert_eq!(import.states(), ["copied", "refused", "refused"]);
+}
+
+/// A place that is not on a disk, like a phone. It can be unplugged.
+struct Memory {
+    files: Vec<(&'static str, &'static [u8])>,
+    unplugged: Arc<AtomicBool>,
+    /// Files already read, which must not be read again.
+    read: Arc<Mutex<HashMap<String, blake3::Hash>>>,
+}
+
+impl Memory {
+    const STAMP_NS: i64 = 1_000_000_000_000_000_000;
+
+    fn content(&self, path: &RelativePath) -> Result<&'static [u8], IssueReason> {
+        self.check().map_err(IssueReason::Unreadable)?;
+        let found = self.files.iter().find(|(name, _)| *name == path.as_str());
+        Ok(found.unwrap().1)
+    }
+
+    fn stamp(content: &[u8]) -> FileStamp {
+        FileStamp {
+            size: content.len() as u64,
+            modified_ns: Self::STAMP_NS,
+        }
+    }
+}
+
+impl Source for Memory {
+    fn name(&self) -> String {
+        "Galaxy".to_owned()
+    }
+
+    fn shown(&self) -> String {
+        self.name()
+    }
+
+    fn shown_file(&self, path: &str) -> String {
+        format!("Galaxy : {path}")
+    }
+
+    fn described(&self) -> String {
+        "le téléphone « Galaxy »".to_owned()
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.unplugged.load(Ordering::Relaxed) {
+            return Err(io::Error::other("débranché"));
+        }
+        Ok(())
+    }
+
+    fn files(&self) -> Box<dyn Iterator<Item = Found> + '_> {
+        Box::new(self.files.iter().map(|(path, content)| Found::Media {
+            kind: MediaKind::Photo,
+            path: RelativePath::new(Path::new(path)).unwrap(),
+            stamp: Self::stamp(content),
+        }))
+    }
+
+    fn check_unchanged(&self, path: &RelativePath, known: FileStamp) -> Result<(), IssueReason> {
+        assert_eq!(Self::stamp(self.content(path)?), known);
+        Ok(())
+    }
+
+    fn read_blocks(
+        &self,
+        path: &RelativePath,
+        each: &mut dyn FnMut(&[u8]) -> ControlFlow<()>,
+    ) -> Result<ControlFlow<()>, IssueReason> {
+        let known = self.read.lock().unwrap().contains_key(path.as_str());
+        assert!(!known, "{path} is read twice");
+        Ok(each(self.content(path)?))
+    }
+
+    fn known_hash(&self, path: &RelativePath, _stamp: FileStamp) -> Option<blake3::Hash> {
+        self.read.lock().unwrap().get(path.as_str()).copied()
+    }
+
+    fn remember(&self, path: &RelativePath, _stamp: FileStamp, hash: &blake3::Hash) {
+        self.read.lock().unwrap().insert(path.to_string(), *hash);
+    }
+}
+
+/// Nothing in the import may suppose that a source is a folder.
+#[test]
+fn a_source_does_not_have_to_be_a_folder() {
+    let mut import = Import::new(&["content.jpg"], &["replaced below.jpg"]);
+    let unplugged = Arc::new(AtomicBool::new(false));
+    import.sources = Sources::device(Memory {
+        files: vec![
+            // What the library already holds, under another name.
+            ("DCIM/known.jpg", b"content"),
+            ("DCIM/a.jpg", b"first"),
+            // Of a size met nowhere else: not read before the copy.
+            ("DCIM/b.jpg", b"the other"),
+        ],
+        unplugged: Arc::clone(&unplugged),
+        read: Arc::default(),
+    });
+    import.analyse();
+    assert_eq!(import.new_paths(), ["DCIM/a.jpg", "DCIM/b.jpg"]);
+
+    let report = import.copy_with(&never(), &mut |progress| {
+        if progress.finished == 1 {
+            unplugged.store(true, Ordering::Relaxed);
+        }
+    });
+    let report = report.unwrap();
+    assert_eq!((report.photos, report.remaining), (1, 1));
+    let reason = report.stopped.unwrap();
+    assert!(reason.starts_with("le téléphone « Galaxy » est devenu inaccessible"));
+    let place = format!("{}/DCIM/a.jpg", report.folder);
+    let library = import.library();
+    let (_, content, date) = library.iter().find(|(path, ..)| *path == place).unwrap();
+    assert_eq!(content, b"first");
+    assert_eq!(*date, Memory::stamp(b"first").modified());
+
+    // Plugged in again: only what is missing is left. What the analysis or the
+    // copy has read is not read again: the source would refuse.
+    unplugged.store(false, Ordering::Relaxed);
+    import.analyse();
+    assert_eq!(import.new_paths(), ["DCIM/b.jpg"]);
 }
 
 /// Windows does not let the test rename a folder whose journal is open.

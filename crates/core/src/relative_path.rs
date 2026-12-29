@@ -65,6 +65,20 @@ impl RelativePath {
         })
     }
 
+    /// Same, for a name that comes from another device and is kept as it is, to
+    /// find the file there again. This system may not accept it, so such a path
+    /// must not be used on its disks. `None` if `name` is not a single name.
+    pub fn foreign_child(&self, name: &str) -> Option<Self> {
+        if matches!(name, "" | "." | "..") || name.contains('/') {
+            return None;
+        }
+        Some(Self(if self.0.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{}/{name}", self.0)
+        }))
+    }
+
     /// Full path of the file on this system.
     pub fn under(&self, root: &Path) -> PathBuf {
         let mut native = root.to_owned();
@@ -129,5 +143,17 @@ mod tests {
     fn rejects_paths_that_could_leave_the_library() {
         assert_eq!(RelativePath::new(Path::new("../a.jpg")), None);
         assert_eq!(RelativePath::new(Path::new("/a.jpg")), None);
+    }
+
+    #[test]
+    fn names_of_another_device_are_kept_as_they_are() {
+        let folder = RelativePath::default().foreign_child("DCIM").unwrap();
+        for name in ["10:30.jpg", "a?.jpg", "fin.", r"a\b.jpg"] {
+            let path = folder.foreign_child(name).unwrap();
+            assert_eq!(path.as_str(), format!("DCIM/{name}"));
+        }
+        for name in ["", ".", "..", "a/b.jpg", "/"] {
+            assert_eq!(folder.foreign_child(name), None, "{name}");
+        }
     }
 }

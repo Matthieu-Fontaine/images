@@ -15,9 +15,10 @@ use photo_core::portable_name::numbered_name;
 use photo_core::relative_path::RelativePath;
 use serde::Serialize;
 
-use super::analysis::{SourceFile, SourceProblem};
+use super::analysis::{CurrentFile, SourceFile, SourceProblem};
 use super::files::{self, CopyError};
-use super::sources::{Sources, shown};
+use super::source::Source;
+use super::sources::Sources;
 use crate::arrange::files::stamp_of;
 use crate::arrange::journal::{Journal, JournalError, PlannedCopy};
 use crate::originals;
@@ -33,13 +34,19 @@ pub enum ImportError {
 }
 
 /// How far the copy has got.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CopyProgress {
+    /// Where the files arrive, from the root. Absent until the first file.
+    pub folder: Option<String>,
     pub finished: usize,
     pub total: usize,
     /// A block counts for half once copied, and entirely once read again.
     pub bytes_done: u64,
     pub bytes_total: u64,
+    /// Absent until the first file.
+    pub file: Option<CurrentFile>,
+    /// This file is being read again, to compare it with its original.
+    pub checking: bool,
 }
 
 /// What an import did.
@@ -82,18 +89,32 @@ pub fn copy_all(
     let bytes_total: u64 = new.iter().map(|file| file.stamp.size).sum();
     let mut bytes_before = 0;
     for (index, ((file, copy), id)) in new.iter().zip(&copies).zip(plan.ids).enumerate() {
-        let source = &sources.folders()[file.source];
+        let source = sources.get(file.source);
+        let size = file.stamp.size;
+        let current = |bytes_done| CurrentFile {
+            path: file.path.to_string(),
+            bytes_done,
+            bytes_total: size,
+        };
         let mut bytes_read = 0;
         let result = if stop.load(Ordering::Relaxed) {
             Err(CopyError::Stopped)
         } else {
             files::copy(root, source, file, &copy.destination, stop, &mut |length| {
                 bytes_read += length;
+                let checking = bytes_read > size;
                 progress(CopyProgress {
+                    folder: Some(folder.to_string()),
                     finished: index,
                     total: new.len(),
                     bytes_done: bytes_before + bytes_read / 2,
                     bytes_total,
+                    file: Some(current(if checking {
+                        bytes_read - size
+                    } else {
+                        bytes_read
+                    })),
+                    checking,
                 });
             })
         };
@@ -106,6 +127,13 @@ pub fn copy_all(
                 }
             }
             Err(error) => {
+                // A phone gives up what it was doing when asked to stop, which
+                // must not look like a failure.
+                let error = if stop.load(Ordering::Relaxed) {
+                    CopyError::Stopped
+                } else {
+                    error
+                };
                 // Without the library, nothing can be written, even in the journal.
                 originals::check_root(root).map_err(ImportError::Unreachable)?;
                 if let Some(reason) = reason_to_stop(&error, source) {
@@ -125,10 +153,13 @@ pub fn copy_all(
         // Exact again, even if the file could not be copied to its end.
         bytes_before += file.stamp.size;
         progress(CopyProgress {
+            folder: Some(folder.to_string()),
             finished: index + 1,
             total: new.len(),
             bytes_done: bytes_before,
             bytes_total,
+            file: Some(current(size)),
+            checking: true,
         });
     }
     // Only space is at stake, and the next import or scan tries again.
@@ -137,27 +168,32 @@ pub fn copy_all(
 }
 
 /// `None` if only this file is concerned.
-fn reason_to_stop(error: &CopyError, source: &Path) -> Option<String> {
+fn reason_to_stop(error: &CopyError, source: &dyn Source) -> Option<String> {
     if matches!(error, CopyError::Stopped) {
         Some(error.to_string())
     } else if error.is_disk_full() {
         Some("le disque de la bibliothèque est plein".to_owned())
     } else {
-        let lost = originals::check_root(source).err()?;
+        let lost = source.check().err()?;
         Some(format!(
-            "le dossier « {} » est devenu inaccessible ({lost})",
-            shown(source)
+            "{} est devenu inaccessible ({lost})",
+            source.described()
         ))
     }
 }
 
 fn plan(folder: &RelativePath, sources: &Sources, new: &[SourceFile]) -> Vec<PlannedCopy> {
     let files: Vec<_> = new.iter().map(|file| (file.source, &file.path)).collect();
-    destinations(folder, &sources.names(), &files)
+    let names = sources.names();
+    let folder = match names.as_slice() {
+        [name] if sources.get(0).always_named() => folder.portable_child(name),
+        _ => folder.clone(),
+    };
+    destinations(&folder, &names, &files)
         .into_iter()
         .zip(new)
         .map(|(destination, file)| PlannedCopy {
-            source: shown(&file.path.under(&sources.folders()[file.source])),
+            source: sources.get(file.source).shown_file(file.path.as_str()),
             destination,
             stamp: file.stamp,
         })

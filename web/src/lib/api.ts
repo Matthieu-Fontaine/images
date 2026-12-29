@@ -275,12 +275,34 @@ export interface ImportTally {
   repeated: number
 }
 
+export interface NewInFolder {
+  folder: string
+  photos: number
+  videos: number
+}
+
+/** A phone plugged into the computer that runs the application. */
+export interface PluggedPhone {
+  id: string
+  name: string
+}
+
+/** What it says of itself. While it is locked, it says nothing. */
+export type PhoneCard =
+  | { state: 'ready'; name: string; bytes_used: number; bytes_total: number }
+  | { state: 'waiting'; reason: string }
+
 export interface ImportSummary {
   photos: ImportTally
   videos: ImportTally
   bytes_to_copy: number
   /** Neither photos nor videos, most numerous first. */
   ignored: IgnoredFiles[]
+  /** Left on the phone on purpose: folders of thumbnails, and files of its trash. */
+  thumbnail_folders: number
+  trashed: number
+  /** Where the new files are, the fullest folder first. */
+  folders: NewInFolder[]
   /** Whole paths, here and below. */
   problems: Problem[]
 }
@@ -303,22 +325,42 @@ export interface ImportReport {
   stopped: string | null
 }
 
+/** The file being read, by its path in its source. */
+export interface CurrentFile {
+  path: string
+  bytes_done: number
+  bytes_total: number
+}
+
 export type ImportProgress =
+  | { step: 'connecting' }
   | { step: 'library'; found: number }
-  | { step: 'listing'; found: number }
+  | {
+      step: 'listing'
+      found: number
+      /** Counted on a phone only, and how many there were the last time. */
+      folders: number
+      folders_expected: number | null
+    }
   | {
       step: 'comparing'
       finished: number
       total: number
       bytes_read: number
       bytes_total: number
+      file: CurrentFile
     }
 
 export interface CopyProgress {
+  /** Where the files arrive, from the root of the library; null at the start. */
+  folder: string | null
   finished: number
   total: number
   bytes_done: number
   bytes_total: number
+  file: CurrentFile | null
+  /** The copy of this file is being compared with its original. */
+  checking: boolean
 }
 
 export type ImportStatus =
@@ -416,6 +458,11 @@ export const getImport = () => get<ImportStatus>('/import')
 /** Changes nothing: says what is new in these folders. */
 export const analyseSources = (sources: string[]) => send('POST', '/import/analysis', { sources })
 /** Copies what the latest analysis found new. */
+export const getPhones = () => get<PluggedPhone[]>('/import/phones')
+export const getPhoneCard = (phone: string) =>
+  get<PhoneCard>(`/import/phones/${encodeURIComponent(phone)}`)
+/** Looks for what is new on this phone. Copies nothing. */
+export const analysePhone = (phone: string) => send('POST', '/import/phones/analysis', { phone })
 export const startCopy = () => send('POST', '/import/copy')
 export const stopImport = () => send('POST', '/import/stop')
 /** Closes the latest result. */

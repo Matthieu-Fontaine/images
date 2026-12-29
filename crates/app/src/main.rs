@@ -5,6 +5,7 @@ mod ffmpeg;
 mod import;
 mod media;
 mod originals;
+mod phone;
 mod scan;
 mod store;
 #[cfg(test)]

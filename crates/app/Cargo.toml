@@ -28,12 +28,17 @@ blake3 = "1.8.9"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 # Reads the capture date inside the EXIF block.
 kamadak-exif = "0.6.2"
+# Reads the phones plugged into the computer. Exact version, because it is young
+# and can also write: its functions are reviewed at each update (see clippy.toml).
+mtp-rs = "=0.43.1"
 # Moves a file without ever replacing another one, which std cannot guarantee.
 renamore = "0.3.2"
 # Generates the boilerplate of error types.
 thiserror = "2"
 
 [dev-dependencies]
+# A phone made of a temporary folder.
+mtp-rs = { version = "=0.43.1", features = ["virtual-device"] }
 # Test folders that delete themselves.
 tempfile = "3"
 # Sends requests to the router without opening a network port.

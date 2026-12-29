@@ -3,18 +3,28 @@
 use std::path::PathBuf;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{ApiError, blocking, location};
-use crate::import::{ImportStatus, NotStarted, SourceError, Sources};
+use crate::import::{Chosen, ImportStatus, NotStarted, SourceError, Sources};
+use crate::phone::{self, PhoneError, Plugged};
 use crate::web::AppState;
 
 impl From<SourceError> for ApiError {
     fn from(error: SourceError) -> Self {
         Self::new(
             StatusCode::BAD_REQUEST,
+            format!("Importation refusée : {error}."),
+        )
+    }
+}
+
+impl From<PhoneError> for ApiError {
+    fn from(error: PhoneError) -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
             format!("Importation refusée : {error}."),
         )
     }
@@ -38,7 +48,91 @@ pub async fn analyse(
     blocking(move || {
         let location = location(&state)?;
         let sources = Sources::new(&location, &chosen.sources)?;
-        if state.importer.start_analysis(location, sources) {
+        if state
+            .importer
+            .start_analysis(location, Chosen::Folders(sources))
+        {
+            Ok(StatusCode::ACCEPTED)
+        } else {
+            Err(ApiError::busy())
+        }
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct PluggedPhone {
+    id: String,
+    name: String,
+}
+
+/// Phones plugged into the computer that runs the application. Asks them
+/// nothing.
+pub async fn phones() -> Result<Json<Vec<PluggedPhone>>, ApiError> {
+    blocking(|| {
+        let phones = phone::plugged()?.into_iter().map(|phone| PluggedPhone {
+            id: phone.id(),
+            name: phone.name(),
+        });
+        Ok(Json(phones.collect()))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PhoneCard {
+    Ready {
+        name: String,
+        bytes_used: u64,
+        bytes_total: u64,
+    },
+    /// Usually locked. Not an error: the page asks again until it is ready.
+    Waiting { reason: String },
+}
+
+/// Introduces a phone before it is read: model and space used.
+pub async fn introduce_phone(Path(id): Path<String>) -> Result<Json<PhoneCard>, ApiError> {
+    blocking(move || {
+        let card = find_phone(&id).and_then(|phone| phone::introduce(&phone));
+        Ok(Json(match card {
+            Ok(card) => PhoneCard::Ready {
+                name: card.name,
+                bytes_used: card.bytes_used,
+                bytes_total: card.bytes_total,
+            },
+            Err(error) => PhoneCard::Waiting {
+                reason: error.to_string(),
+            },
+        }))
+    })
+    .await
+}
+
+fn find_phone(id: &str) -> Result<Plugged, PhoneError> {
+    let mut phones = phone::plugged()?.into_iter();
+    phones
+        .find(|phone| phone.id() == id)
+        .ok_or(PhoneError::NotFound)
+}
+
+#[derive(Deserialize)]
+pub struct ChosenPhone {
+    phone: String,
+}
+
+/// Same as [`analyse`], for everything a phone contains.
+pub async fn analyse_phone(
+    State(state): State<AppState>,
+    Json(chosen): Json<ChosenPhone>,
+) -> Result<StatusCode, ApiError> {
+    blocking(move || {
+        let location = location(&state)?;
+        let phone = find_phone(&chosen.phone)?;
+        if state
+            .importer
+            .start_analysis(location, Chosen::Phone(phone))
+        {
             Ok(StatusCode::ACCEPTED)
         } else {
             Err(ApiError::busy())
@@ -153,6 +247,117 @@ mod tests {
         assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);
         app.wait_for_scan().await;
         assert_eq!(app.json("/api/import").await, json!({ "state": "idle" }));
+    }
+
+    /// The whole import of a phone, twice. The phone is virtual: a real one that
+    /// happens to be plugged in is only listed, and only on Windows: the Linux
+    /// that runs the tests may have no USB port.
+    #[tokio::test]
+    async fn a_phone_is_imported_and_the_second_time_nothing_is_new() {
+        use mtp_rs::virtual_device::{
+            VirtualDeviceConfig, VirtualStorageConfig, register_virtual_device,
+            unregister_virtual_device,
+        };
+
+        let app = TestApp::new();
+        let known = TestPhoto::new(60, 40).jpeg();
+        app.fixture.library.write("a.jpg", &known);
+        app.choose(&app.fixture.root).await;
+        app.wait_for_scan().await;
+
+        let folder = TestFolder::new();
+        folder.write("DCIM/Camera/known.jpg", &known);
+        folder.write("DCIM/Camera/new.jpg", &TestPhoto::new(90, 40).jpeg());
+        folder.write("Pictures/other.jpg", &TestPhoto::new(40, 90).jpeg());
+        folder.write("Pictures/.thumbnails/1.jpg", b"small");
+        folder.set_modified("DCIM/Camera/new.jpg", 1_700_000_000);
+        let before = folder.snapshot();
+        let virtual_phone = register_virtual_device(&VirtualDeviceConfig {
+            manufacturer: "samsung".to_owned(),
+            model: "SM-API".to_owned(),
+            serial: "api-test".to_owned(),
+            storages: vec![VirtualStorageConfig {
+                description: "Internal storage".to_owned(),
+                capacity: 1 << 40,
+                backing_dir: folder.path().to_owned(),
+                read_only: true,
+            }],
+            watch_backing_dirs: false,
+            dates_include_offset: true,
+            ..Default::default()
+        });
+
+        let analyse = || {
+            let phone = Chosen::Phone(virtual_phone.clone().into());
+            let location = app.fixture.location();
+            assert!(app.importer.start_analysis(location, phone));
+        };
+        let request = |phone: &str| {
+            let request = json!({ "phone": phone });
+            app.send("POST", "/api/import/phones/analysis", Some(request))
+        };
+        let card = app.json("/api/import/phones/unknown").await;
+        assert_eq!(card["state"], "waiting");
+        let refused = request("never plugged").await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+
+        // Closed without copying: the phone is let go, and can be opened again.
+        if cfg!(windows) {
+            let phones = app.json("/api/import/phones").await;
+            let mut phones = phones.as_array().unwrap().iter();
+            assert!(phones.any(|phone| phone["id"] == "api-test"));
+            let card = app.json("/api/import/phones/api-test").await;
+            assert_eq!(
+                (&card["state"], &card["name"]),
+                (&json!("ready"), &json!("Samsung SM-API"))
+            );
+            assert_eq!(request("api-test").await.status(), StatusCode::ACCEPTED);
+        } else {
+            analyse();
+        }
+        assert_eq!(wait(&app).await["state"], "ready");
+        let closed = app.send("DELETE", "/api/import", None).await;
+        assert_eq!(closed.status(), StatusCode::NO_CONTENT);
+
+        analyse();
+        let status = wait(&app).await;
+        assert_eq!(status["sources"], json!(["Samsung SM-API"]), "{status}");
+        let summary = &status["summary"];
+        let photos = json!({ "new": 2, "present": 1, "repeated": 0 });
+        assert_eq!(summary["photos"], photos);
+        assert_eq!(summary["thumbnail_folders"], 1);
+        assert_eq!(
+            summary["folders"][0]["folder"],
+            "Samsung SM-API : DCIM/Camera"
+        );
+
+        let copied = app.send("POST", "/api/import/copy", None).await;
+        assert_eq!(copied.status(), StatusCode::ACCEPTED);
+        let status = wait(&app).await;
+        assert_eq!(status["state"], "done", "{status}");
+        assert_eq!(status["report"]["photos"], 2);
+        app.wait_for_scan().await;
+        let place = status["report"]["folder"].as_str().unwrap();
+        let place = app.fixture.root.join(place).join("Samsung SM-API");
+        let copy = place.join("DCIM/Camera/new.jpg");
+        let original = folder.path().join("DCIM/Camera/new.jpg");
+        assert_eq!(
+            std::fs::read(&copy).unwrap(),
+            std::fs::read(&original).unwrap()
+        );
+        let date = |path: &std::path::Path| path.metadata().unwrap().modified().unwrap();
+        assert_eq!(date(&copy), date(&original));
+        assert!(place.join("Pictures/other.jpg").exists());
+        assert!(!place.join("Pictures/.thumbnails").exists());
+
+        analyse();
+        let status = wait(&app).await;
+        let photos = json!({ "new": 0, "present": 3, "repeated": 0 });
+        assert_eq!(status["summary"]["photos"], photos, "{status}");
+        assert_eq!(folder.snapshot(), before);
+
+        unregister_virtual_device(virtual_phone.location_id);
+        assert_eq!(request("api-test").await.status(), StatusCode::CONFLICT);
     }
 
     #[tokio::test]

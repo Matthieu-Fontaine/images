@@ -1,10 +1,9 @@
-//! The folders an import reads.
+//! The places an import reads.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use photo_core::display_path::display_path;
-
+use super::source::{Folder, Source, shown};
 use crate::originals;
 use crate::scan::Location;
 
@@ -25,10 +24,9 @@ pub enum SourceError {
     Repeated { inner: PathBuf, outer: PathBuf },
 }
 
-/// Folders outside the library, none of them inside another: each file is met
+/// Places outside the library, none of them inside another: each file is met
 /// only once.
-#[derive(Debug)]
-pub struct Sources(Vec<PathBuf>);
+pub struct Sources(Vec<Box<dyn Source>>);
 
 impl Sources {
     pub fn new(location: &Location, chosen: &[PathBuf]) -> Result<Self, SourceError> {
@@ -64,29 +62,31 @@ impl Sources {
             }
             folders.push(folder);
         }
-        Ok(Self(folders))
+        let sources = folders.into_iter().map(|folder| {
+            let source: Box<dyn Source> = Box::new(Folder::new(folder, location.data_dir()));
+            source
+        });
+        Ok(Self(sources.collect()))
     }
 
-    pub fn folders(&self) -> &[PathBuf] {
-        &self.0
+    /// A single place that is not a folder of this computer, so it cannot contain
+    /// the library.
+    pub fn device(source: impl Source + 'static) -> Self {
+        Self(vec![Box::new(source)])
+    }
+
+    /// `index` is that of [`SourceFile`](super::analysis::SourceFile).
+    pub fn get(&self, index: usize) -> &dyn Source {
+        self.0[index].as_ref()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &dyn Source> {
+        self.0.iter().map(Box::as_ref)
     }
 
     /// What to call each of them in the library.
     pub fn names(&self) -> Vec<String> {
-        self.0
-            .iter()
-            .map(|folder| match folder.file_name() {
-                Some(name) => name.to_string_lossy().into_owned(),
-                // A whole disk, whose letter Windows does not give as a name.
-                None => {
-                    let letter: String = shown(folder)
-                        .chars()
-                        .filter(|character| character.is_alphanumeric())
-                        .collect();
-                    format!("Disque {letter}").trim_end().to_owned()
-                }
-            })
-            .collect()
+        self.iter().map(Source::name).collect()
     }
 }
 
@@ -98,11 +98,6 @@ fn nested<'a>(one: &'a Path, other: &'a Path) -> Option<(&'a Path, &'a Path)> {
     } else {
         None
     }
-}
-
-/// A path as the user knows it.
-pub fn shown(path: &Path) -> String {
-    display_path(&path.to_string_lossy())
 }
 
 #[cfg(test)]
@@ -126,7 +121,7 @@ mod tests {
         };
 
         let (all, camera) = (usb.path().to_owned(), usb.path().join("DCIM/Camera"));
-        assert_eq!(choose(&[&camera]).unwrap().folders().len(), 1);
+        assert_eq!(choose(&[&camera]).unwrap().iter().count(), 1);
 
         assert!(matches!(choose(&[]), Err(SourceError::None)));
         for library in [&parent, &fixture.root, &fixture.root.join("Été")] {

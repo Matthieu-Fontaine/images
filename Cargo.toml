@@ -20,3 +20,4 @@ unsafe_code = "forbid"
 unwrap_used = "deny"
 # The methods listed in clippy.toml can alter files on disk.
 disallowed_methods = "deny"
+disallowed_types = "deny"

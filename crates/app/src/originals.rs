@@ -30,6 +30,9 @@ pub enum Found {
         extension: Option<String>,
     },
     Issue(Issue),
+    /// Only given by phones, which take long to go through: it shows that the
+    /// listing goes on, and lets it be stopped.
+    Folder(RelativePath),
 }
 
 /// A file or folder that could not be inventoried.

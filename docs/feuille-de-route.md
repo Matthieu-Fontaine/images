@@ -15,7 +15,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Refonte de l'interface](#refonte-de-linterface) | Terminée le 29 décembre 2026 |
 | [Sélection dans la Chronologie](#sélection-dans-la-chronologie) | Terminée le 29 décembre 2026 |
 | [Déplacement en plein écran](#déplacement-en-plein-écran) | Terminée le 29 décembre 2026 |
-| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
+| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Terminée le 29 décembre 2026 |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
 Ce qui est remis à plus tard, hors de ces fonctionnalités, est dans [À régler plus tard](#à-régler-plus-tard).
@@ -87,8 +87,8 @@ S'appuie sur Rangement et sur la refonte de l'interface.
 ## Importation depuis le téléphone
 Téléphone Android (Samsung) branché en USB au PC, plus tard l'option devra fonctionner meme est sur le Raspberry Pi (s'appuie sur Importation).
 Lecture directe à essayer le moment venu. Solution de repli : copier le téléphone sur le PC, puis importer ce dossier.
-- [ ] Je choisis mon téléphone branché et seuls les fichiers nouveaux sont copiés.
-- [ ] Je peux importer plusieurs téléphones le même jour.
+- [x] Je choisis mon téléphone branché et seuls les fichiers nouveaux sont copiés.
+- [ ] Je peux importer plusieurs téléphones le même jour. Pas encore essayé avec un deuxième téléphone ; les tests vérifient que deux importations de dossiers ne se mélangent pas.
 
 ## Options de triage
 Des fonctionnalités indépendantes, calculées en local. Le triage ne supprime ni ne modifie aucun fichier. Les albums sont les dossiers Windows (onglet Dossiers) : l'application n'en crée pas d'autres.

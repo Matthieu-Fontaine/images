@@ -12,7 +12,9 @@ use super::analysis::{
     Analysis, AnalysisError, Ignored, Progress, SourceProblem, Summary, analyse,
 };
 use super::copy::{CopyProgress, Report, copy_all};
-use super::sources::{Sources, shown};
+use super::source::Source;
+use super::sources::Sources;
+use crate::phone::{Phone, Plugged};
 use crate::scan::{Location, Scanner};
 use crate::store::Store;
 
@@ -45,6 +47,13 @@ pub enum ImportStatus {
     Failed {
         message: String,
     },
+}
+
+/// Where the user wants to import from.
+pub enum Chosen {
+    Folders(Sources),
+    /// Opened by the analysis, since a phone can be long to answer.
+    Phone(Plugged),
 }
 
 /// What the user is about to confirm.
@@ -95,14 +104,17 @@ impl Importer {
 
     /// Starts comparing in another thread. Returns `false`, and does nothing, if
     /// the library is already in use.
-    pub fn start_analysis(&self, location: Location, sources: Sources) -> bool {
+    pub fn start_analysis(&self, location: Location, chosen: Chosen) -> bool {
         let Some(reservation) = self.scanner.reserve() else {
             return false;
         };
         self.stop.store(false, Ordering::Relaxed);
         *lock(&self.state) = State {
             status: ImportStatus::Analysing {
-                progress: Progress::Library { found: 0 },
+                progress: match chosen {
+                    Chosen::Folders(_) => Progress::Library { found: 0 },
+                    Chosen::Phone(_) => Progress::Connecting,
+                },
             },
             prepared: None,
         };
@@ -115,16 +127,19 @@ impl Importer {
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
                 // Its own connection: the interface keeps reading through another.
                 let mut store = Store::open(&data_dir)?;
-                analyse(&mut store, &location, &sources, &stop, &mut show)
+                let sources = match chosen {
+                    Chosen::Folders(sources) => sources,
+                    Chosen::Phone(phone) => {
+                        Sources::device(Phone::open(&phone, &data_dir, Arc::clone(&stop))?)
+                    }
+                };
+                let analysis = analyse(&mut store, &location, &sources, &stop, &mut show)?;
+                Ok((sources, analysis))
             }));
             let end = match result {
-                Ok(Ok(analysis)) => State {
+                Ok(Ok((sources, analysis))) => State {
                     status: ImportStatus::Ready {
-                        sources: sources
-                            .folders()
-                            .iter()
-                            .map(|folder| shown(folder))
-                            .collect(),
+                        sources: sources.iter().map(Source::shown).collect(),
                         summary: analysis.summary(),
                     },
                     prepared: Some(Prepared {
@@ -134,6 +149,10 @@ impl Importer {
                     }),
                 },
                 Ok(Err(AnalysisError::Stopped)) => State::default(),
+                // While the phone was being opened.
+                Ok(Err(AnalysisError::Phone(_))) if stop.load(Ordering::Relaxed) => {
+                    State::default()
+                }
                 Ok(Err(error)) => failed(error.to_string()),
                 Err(_) => failed("erreur interne pendant l'analyse".to_owned()),
             };
@@ -159,10 +178,13 @@ impl Importer {
                 .ok_or(NotStarted::NothingToCopy)?;
             state.status = ImportStatus::Copying {
                 progress: CopyProgress {
+                    folder: None,
                     finished: 0,
                     total: prepared.analysis.new.len(),
                     bytes_done: 0,
                     bytes_total: prepared.analysis.summary().bytes_to_copy,
+                    file: None,
+                    checking: false,
                 },
             };
             prepared
