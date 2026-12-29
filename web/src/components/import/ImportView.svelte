@@ -123,8 +123,7 @@
   }
 
   h1 {
-    margin: 0 0 1rem;
-    font-size: 1.4rem;
+    margin: 0 0 0.75rem;
   }
 
   p {

@@ -1,6 +1,7 @@
 <!-- Files that could not be read, or that are damaged. -->
 <script lang="ts">
   import { getProblems, type Problem } from '../../lib/api'
+  import ViewHeader from '../layout/ViewHeader.svelte'
 
   let { revision }: { revision: number } = $props()
 
@@ -19,8 +20,11 @@
   })
 </script>
 
+<ViewHeader
+  title="Problèmes"
+  text="Ces fichiers sont restés à leur place et n'ont pas été modifiés."
+/>
 <div class="page">
-  <p>Ces fichiers sont restés à leur place et n'ont pas été modifiés.</p>
   {#if error}
     <p class="error" role="alert">{error}</p>
   {/if}
@@ -42,8 +46,9 @@
 <style>
   .page {
     box-sizing: border-box;
-    height: 100%;
-    padding: 1rem 16px;
+    flex: 1;
+    min-height: 0;
+    padding: 0.75rem 24px 1.5rem;
     overflow-y: auto;
   }
 

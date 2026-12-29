@@ -1,18 +1,26 @@
-<!-- One group of identical photos or videos. Its copies are requested when it is opened. -->
+<!-- One group of identical photos or videos, with the place of each copy. -->
 <script lang="ts">
   import { getCopies, thumbnailUrl, type DuplicateGroup, type PhotoCopy } from '../../lib/api'
+  import { getNavigation } from '../../lib/navigation'
   import { count, dateAndTime, fileName, fileSize, folderOf } from '../../lib/text'
+  import Icon from '../layout/Icon.svelte'
 
   let { group, revision }: { group: DuplicateGroup; revision: number } = $props()
 
-  let open = $state(false)
+  const navigation = getNavigation()
+
+  /** Beyond, the card would push the others off the screen. */
+  const SHOWN = 4
+
+  let all = $state(false)
   let broken = $state(false)
   let copies = $state.raw<PhotoCopy[]>([])
   let error = $state('')
 
+  const shown = $derived(all ? copies : copies.slice(0, SHOWN))
+
   $effect(() => {
     void revision
-    if (!open) return
     let outdated = false
     getCopies(group.hash).then(
       (answer) => {
@@ -30,143 +38,151 @@
   })
 </script>
 
-<details bind:open>
-  <summary>
-    {#if broken}
-      <!-- Usual for a video: FFmpeg may be absent, or unable to read it. -->
-      <span class={['preview', { video: group.is_video }]}>
-        {group.is_video ? 'Vidéo' : 'Miniature absente'}
-      </span>
-    {:else}
-      <!-- One preview for all the copies: their content is the same. -->
-      <img
-        class="preview"
-        src={thumbnailUrl(group)}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        onerror={() => (broken = true)}
-      />
-    {/if}
-    <span>
-      <strong>{count(group.copies, 'exemplaire')}</strong>
-      <small>{fileSize(group.size)} chacun, {fileSize(group.reclaimable)} en trop</small>
-    </span>
-  </summary>
-  {#if error}
-    <p role="alert">{error}</p>
-  {:else if copies.length > 0}
-    <table>
-      <thead>
-        <tr><th>Exemplaire</th><th>Fichier modifié le</th><th>Taille</th></tr>
-      </thead>
-      <tbody>
-        {#each copies as copy (copy.path)}
-          <tr>
-            <td>
-              <strong>{fileName(copy.path)}</strong>
-              <small>{folderOf(copy.path) || 'À la racine de la bibliothèque'}</small>
-            </td>
-            <td>{dateAndTime(copy.modified_at)}</td>
-            <td>{fileSize(copy.size)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+<article>
+  {#if broken}
+    <!-- Usual for a video: FFmpeg may be absent, or unable to read it. -->
+    <span class="preview">{group.is_video ? 'Vidéo' : 'Miniature absente'}</span>
+  {:else}
+    <!-- One preview for all the copies: their content is the same. -->
+    <img
+      class="preview"
+      src={thumbnailUrl(group)}
+      alt=""
+      decoding="async"
+      onerror={() => (broken = true)}
+    />
   {/if}
-</details>
+  <div class="about">
+    <h2>{count(group.copies, 'exemplaire')}</h2>
+    <small>{fileSize(group.size)} chacun, {fileSize(group.reclaimable)} en trop</small>
+    {#if error}
+      <p role="alert">{error}</p>
+    {/if}
+    <!-- Its height is known before the copies: the cards below do not move. -->
+    <ul style:min-height="{Math.min(group.copies, SHOWN) * 3}rem">
+      {#each shown as copy (copy.path)}
+        <li title="Fichier modifié le {dateAndTime(copy.modified_at)}">
+          <button
+            title="Ouvrir ce dossier"
+            aria-label="Ouvrir le dossier de {copy.path}"
+            onclick={() => navigation.openFolder(folderOf(copy.path))}
+          >
+            <Icon name="folder" size={18} />
+            <span>
+              {folderOf(copy.path).replaceAll('/', ' › ') || 'À la racine de la bibliothèque'}
+            </span>
+          </button>
+          <small>{fileName(copy.path)}</small>
+        </li>
+      {/each}
+    </ul>
+    {#if copies.length > shown.length}
+      <button class="more" onclick={() => (all = true)}>
+        Afficher {count(copies.length - shown.length, 'autre')}
+      </button>
+    {/if}
+  </div>
+</article>
 
 <style>
-  details {
-    border-bottom: 1px solid var(--border);
-  }
-
-  summary {
+  article {
     display: flex;
-    align-items: center;
-    gap: 1rem;
-    padding: 0.5rem 0;
-    cursor: pointer;
-  }
-
-  /* "display: flex" removes the browser's own arrow. */
-  summary::before {
-    content: '›';
-    width: 0.8rem;
-    color: var(--muted);
-    font-size: 1.4rem;
-    text-align: center;
-  }
-
-  details[open] > summary::before {
-    rotate: 90deg;
-  }
-
-  summary:hover strong {
-    color: var(--accent);
+    gap: 1.1rem;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0.9rem;
+    border-radius: 14px;
+    background: var(--surface);
   }
 
   .preview {
+    display: grid;
     flex: none;
     box-sizing: border-box;
-    width: 6rem;
-    height: 6rem;
-    border-radius: 4px;
-    background: var(--surface);
-    object-fit: cover;
-  }
-
-  span.preview {
-    padding: 0.5rem;
+    width: 10.5rem;
+    height: 10.5rem;
+    border-radius: 9px;
+    background: var(--border);
     color: var(--muted);
-    font-size: 0.8rem;
-  }
-
-  .video {
-    display: grid;
+    font-size: 0.88rem;
+    object-fit: cover;
     place-items: center;
   }
 
-  strong {
-    display: block;
+  .about {
+    flex: 1;
+    min-width: 0;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.1rem;
     font-weight: 600;
   }
 
   small {
     color: var(--muted);
-  }
-
-  p {
-    margin: 0 0 1rem 1.8rem;
-    color: var(--danger);
-  }
-
-  table {
-    width: calc(100% - 1.8rem);
-    margin: 0 0 1rem 1.8rem;
-    border-collapse: collapse;
-  }
-
-  th,
-  td {
-    padding: 0.5rem 1rem 0.5rem 0;
-    border-top: 1px solid var(--border);
-    text-align: left;
-    vertical-align: top;
-  }
-
-  th {
-    color: var(--muted);
-    font-weight: 500;
-  }
-
-  td:first-child {
+    font-size: 0.88rem;
     overflow-wrap: anywhere;
   }
 
-  th:not(:first-child),
-  td:not(:first-child) {
-    width: 1%;
-    white-space: nowrap;
+  ul {
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: flow-root;
+    min-height: 3rem;
+  }
+
+  li button {
+    display: flex;
+    justify-content: flex-start;
+    align-items: flex-start;
+    gap: 0.6rem;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  li button > :global(svg) {
+    margin-top: 0.15rem;
+    color: var(--accent);
+  }
+
+  li button:hover span {
+    text-decoration: underline;
+  }
+
+  li button span {
+    min-width: 0;
+  }
+
+  li small {
+    display: block;
+    margin-left: calc(18px + 0.6rem);
+  }
+
+  p {
+    margin: 0.5rem 0 0;
+    color: var(--danger);
+  }
+
+  .more {
+    min-height: 2.25rem;
+    margin-top: 0.4rem;
+    background: var(--border);
+    font-size: 0.88rem;
+  }
+
+  @media (max-width: 600px) {
+    .preview {
+      width: 6rem;
+      height: 6rem;
+    }
   }
 </style>

@@ -2,6 +2,7 @@
 <script lang="ts">
   import { getHistory, type HistoryEvent, type Operation } from '../../lib/api'
   import { lastOf, remaining } from '../../lib/history'
+  import ViewHeader from '../layout/ViewHeader.svelte'
   import HistoryImport from './HistoryImport.svelte'
   import HistoryOperation from './HistoryOperation.svelte'
   import UndoDialog from './UndoDialog.svelte'
@@ -61,6 +62,10 @@
   }
 </script>
 
+<ViewHeader
+  title="Historique"
+  text="Les déplacements et les importations faits avec l'application. Un déplacement peut être annulé, même après un redémarrage. Une importation ne le peut pas : l'application ne supprime aucun fichier."
+/>
 <div class="page">
   {#if copying}
     <p role="status">
@@ -73,11 +78,6 @@
     {#if events.length === 0}
       <p>Aucun déplacement ni importation pour l'instant.</p>
     {:else}
-      <p>
-        Tous les déplacements et les importations faits avec l'application, du plus récent au plus
-        ancien. Un déplacement peut être annulé, même après un redémarrage. Une importation ne le
-        peut pas : l'application ne supprime aucun fichier.
-      </p>
       <ul>
         {#each events as event (`${event.kind} ${event.id}`)}
           <li>
@@ -113,8 +113,9 @@
 <style>
   .page {
     box-sizing: border-box;
-    height: 100%;
-    padding: 1rem 16px;
+    flex: 1;
+    min-height: 0;
+    padding: 0.75rem 24px 1.5rem;
     overflow-y: auto;
   }
 
@@ -129,13 +130,16 @@
   }
 
   ul {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   .more {
-    display: block;
-    margin: 1rem auto;
+    display: flex;
+    margin: 1.25rem auto 0;
   }
 </style>

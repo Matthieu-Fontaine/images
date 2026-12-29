@@ -6,10 +6,10 @@ import { buildTree, pathTo, contentsOf, treeRows } from './folders.ts'
 const tree = () =>
   buildTree(
     [
-      { key: '', count: 1, unread: 0, videos: 1 },
-      { key: '2020/plage 10', count: 4, unread: 0, videos: 0 },
-      { key: '2020/plage 2', count: 3, unread: 5, videos: 2 },
-      { key: '2020/Été/soir/feu', count: 0, unread: 2, videos: 0 },
+      { key: '', count: 1, unread: 0, videos: 1, cover: null },
+      { key: '2020/plage 10', count: 4, unread: 0, videos: 0, cover: 'ten' },
+      { key: '2020/plage 2', count: 3, unread: 5, videos: 2, cover: 'two' },
+      { key: '2020/Été/soir/feu', count: 0, unread: 2, videos: 0, cover: null },
     ],
     'Photos',
   )
@@ -21,13 +21,21 @@ test('folders without photos of their own link the others to the root', () => {
   assert.deepEqual([year?.path, year?.own, year?.total], ['2020', 0, 7])
 })
 
+test('a folder is illustrated by its subfolders if it has nothing itself', () => {
+  const root = tree()
+  const year = root.children[0]!
+  assert.deepEqual(year.children.map(({ cover }) => cover), [null, 'two', 'ten'])
+  // The first one in the order of the page.
+  assert.deepEqual([root.cover, year.cover], ['two', 'two'])
+})
+
 test('photos not read yet are counted up to the root', () => {
   const root = tree()
   assert.deepEqual([root.ownUnread, root.unread], [0, 7])
   assert.deepEqual([root.ownVideos, root.videos], [1, 3])
   // toLocaleString separates thousands with a narrow space that cannot break.
   const text = (count: number, unread: number, videos = 0) =>
-    contentsOf(buildTree([{ key: '', count, unread, videos }], 'Photos')).replace(/\s/g, ' ')
+    contentsOf(buildTree([{ key: '', count, unread, videos, cover: null }], 'Photos')).replace(/\s/g, ' ')
   assert.equal(text(1200, 0), '1 200 photos')
   assert.equal(text(0, 1), '1 photo à lire')
   assert.equal(text(10_749, 9_251), '10 749 sur 20 000 photos')

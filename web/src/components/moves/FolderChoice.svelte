@@ -122,11 +122,12 @@
     padding: 0.25rem;
     overflow-y: auto;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 10px;
     list-style: none;
   }
 
   .folder {
+    justify-content: flex-start;
     width: 100%;
     border-color: transparent;
     background: none;
@@ -152,7 +153,7 @@
   input {
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 10px;
     background: var(--surface);
     color: var(--text);
     font: inherit;

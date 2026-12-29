@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
 
   import { contentsOf, treeRows, type Folder } from '../../lib/folders'
+  import Icon from '../layout/Icon.svelte'
 
   interface Props {
     root: Folder
@@ -40,7 +41,7 @@
             aria-label="Sous-dossiers de {folder.name}"
             onclick={() => toggle(folder.path)}
           >
-            {unfolded.has(folder.path) ? '▾' : '▸'}
+            <Icon name={unfolded.has(folder.path) ? 'down' : 'right'} size={15} />
           </button>
         {:else}
           <span class="fold"></span>
@@ -67,7 +68,7 @@
   nav {
     box-sizing: border-box;
     height: 100%;
-    padding: 0.5rem;
+    padding: 1rem 0.75rem;
     overflow-y: auto;
     border-right: 1px solid var(--border);
   }
@@ -80,7 +81,7 @@
 
   li {
     display: flex;
-    border-radius: 6px;
+    border-radius: 8px;
   }
 
   li:hover,
@@ -89,8 +90,10 @@
   }
 
   button {
+    min-height: 2.25rem;
     border: none;
     background: none;
+    font-size: 0.95rem;
   }
 
   button:focus-visible {

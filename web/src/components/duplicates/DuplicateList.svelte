@@ -3,6 +3,7 @@
   import { getDuplicates, type Duplicates, type Status } from '../../lib/api'
   import { incompleteReason } from '../../lib/duplicates'
   import { count, fileSize } from '../../lib/text'
+  import ViewHeader from '../layout/ViewHeader.svelte'
   import DuplicateGroup from './DuplicateGroup.svelte'
 
   interface Props {
@@ -40,8 +41,17 @@
   const hidden = $derived(groups.length - limit)
   const reclaimable = $derived(groups.reduce((total, group) => total + group.reclaimable, 0))
   const warning = $derived(duplicates ? incompleteReason(scan, duplicates.unread) : '')
+  const title = $derived(
+    groups.length > 0
+      ? `${count(groups.length, 'groupe')}, ${fileSize(reclaimable)} en trop`
+      : 'Doublons',
+  )
 </script>
 
+<ViewHeader
+  {title}
+  text="Photos et vidéos strictement identiques, quel que soit leur nom. Cet onglet les affiche seulement : aucun fichier n'est déplacé ni supprimé."
+/>
 <div class="page">
   {#if error}
     <p class="error" role="alert">{error}</p>
@@ -53,11 +63,6 @@
     {#if groups.length === 0}
       <p>Aucune photo ni vidéo en double{warning ? " trouvée pour l'instant" : ''}.</p>
     {:else}
-      <p>
-        <strong>{count(groups.length, 'groupe')} de fichiers identiques</strong>, photos ou
-        vidéos, quel que soit leur nom. Garder un seul exemplaire de chacun libérerait {fileSize(reclaimable)}. Cet
-        onglet les affiche seulement : aucun fichier n'est déplacé ni supprimé.
-      </p>
       <ul>
         {#each groups.slice(0, limit) as group (group.hash)}
           <li><DuplicateGroup {group} {revision} /></li>
@@ -78,8 +83,9 @@
 <style>
   .page {
     box-sizing: border-box;
-    height: 100%;
-    padding: 1rem 16px;
+    flex: 1;
+    min-height: 0;
+    padding: 0.75rem 24px 1.5rem;
     overflow-y: auto;
   }
 
@@ -87,11 +93,6 @@
     max-width: 60rem;
     margin: 0 0 1rem;
     color: var(--muted);
-  }
-
-  strong {
-    color: var(--text);
-    font-weight: 600;
   }
 
   .error {
@@ -103,13 +104,16 @@
   }
 
   ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr));
+    gap: 1rem;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
   .more {
-    display: block;
-    margin: 1rem auto;
+    display: flex;
+    margin: 1.25rem auto 0;
   }
 </style>

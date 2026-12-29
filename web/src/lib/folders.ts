@@ -17,6 +17,8 @@ export interface Folder {
   total: number
   unread: number
   videos: number
+  /** Hash of a photo that illustrates the folder, or its subfolders. */
+  cover: string | null
   children: Folder[]
 }
 
@@ -28,7 +30,7 @@ const order = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' })
  * are added, so that every folder can be reached from the root.
  */
 export function buildTree(groups: FolderGroup[], rootName: string): Folder {
-  const empty = { own: 0, ownUnread: 0, ownVideos: 0, total: 0, unread: 0, videos: 0 }
+  const empty = { own: 0, ownUnread: 0, ownVideos: 0, total: 0, unread: 0, videos: 0, cover: null }
   const root: Folder = { path: '', name: rootName, ...empty, children: [] }
   const known = new Map([['', root]])
 
@@ -36,16 +38,17 @@ export function buildTree(groups: FolderGroup[], rootName: string): Folder {
     const existing = known.get(path)
     if (existing) return existing
     const slash = path.lastIndexOf('/')
-    const folder = { path, name: path.slice(slash + 1), ...empty, children: [] }
+    const folder = { path, name: path.slice(slash + 1), ...empty, children: [] as Folder[] }
     known.set(path, folder)
     folderAt(path.slice(0, Math.max(0, slash))).children.push(folder)
     return folder
   }
-  for (const { key, count, unread, videos } of groups) {
+  for (const { key, count, unread, videos, cover } of groups) {
     const folder = folderAt(key)
     folder.own = count
     folder.ownUnread = unread
     folder.ownVideos = videos
+    folder.cover = cover
   }
 
   const finish = (folder: Folder) => {
@@ -58,6 +61,7 @@ export function buildTree(groups: FolderGroup[], rootName: string): Folder {
       folder.total += child.total
       folder.unread += child.unread
       folder.videos += child.videos
+      folder.cover ??= child.cover
     }
   }
   finish(root)
