@@ -31,6 +31,8 @@
   let view = $state<View>('timeline')
   /** Week shown in the "Chronologie" tab, found again after another tab. */
   let week = $state<string>()
+  /** Photos selected there. */
+  let selected = $state.raw<ReadonlySet<number>>()
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
   /** The map is loaded on first use, then only hidden: it is slow to build, and
@@ -128,6 +130,7 @@
     choosing = false
     view = 'timeline'
     week = undefined
+    selected = undefined
     openFolder = ''
     importSources = []
     mapOpened = false
@@ -173,7 +176,15 @@
         <main>
           {#key library.root}
             {#if view === 'timeline'}
-              <Timeline {fileCount} {revision} bind:week />
+              <Timeline
+                {fileCount}
+                {revision}
+                bind:week
+                bind:selected
+                rootName={folderName(library.root)}
+                {scanning}
+                onchanged={photosChanged}
+              />
             {:else if view === 'folders'}
               <FolderView
                 rootName={folderName(library.root)}

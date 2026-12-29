@@ -11,6 +11,7 @@
     shapeOf,
     visibleSections,
     type Layout,
+    type Section,
     type ShapedGroup,
   } from '../../lib/layout'
   import { preferences } from '../../lib/preferences.svelte'
@@ -30,8 +31,10 @@
     header?: Snippet
     /** When given, a click selects a photo instead of opening it. */
     selected?: ReadonlySet<number> | undefined
-    /** `extend`: with Shift, up to this photo. */
-    onselect?: (photo: Photo, extend: boolean) => void
+    /** `extend`: with Shift, up to this photo. `group`: photos of its group. */
+    onselect?: (photo: Photo, extend: boolean, group: Photo[]) => void
+    /** When given, the title of a group selects all its photos. */
+    onselectgroup?: (group: Photo[]) => void
     /** Group shown first, instead of the top. */
     start?: string | undefined
     /** Called with the group at the top of the screen. */
@@ -46,6 +49,7 @@
     header,
     selected,
     onselect,
+    onselectgroup,
     start,
     onposition,
   }: Props = $props()
@@ -175,6 +179,8 @@
     }
   })
 
+  const photosOf = ({ group }: Section) => loaded.get(group.key)?.photos
+
   let opened = $state.raw<{ key: string; photo: Photo } | null>(null)
 
   /** Position of the opened photo among those currently known. */
@@ -257,12 +263,13 @@
         {section}
         {top}
         {bottom}
-        photos={loaded.get(section.group.key)?.photos}
+        photos={photosOf(section)}
         {selected}
         onpick={(photo, event) => {
-          if (selected) onselect?.(photo, event.shiftKey)
+          if (selected) onselect?.(photo, event.shiftKey, photosOf(section) ?? [])
           else opened = { key: section.group.key, photo }
         }}
+        onall={onselectgroup && (() => onselectgroup(photosOf(section) ?? []))}
       />
     {/each}
   </div>

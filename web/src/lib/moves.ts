@@ -1,4 +1,5 @@
 import type { MoveCheck, PhotoCheck, PhotoToMove } from './api.ts'
+import { folderOf } from './text.ts'
 
 /** A photo whose name is taken, and the name it could have instead. */
 export interface Renaming {
@@ -38,6 +39,20 @@ export function photosToMove(summary: MoveSummary, accepted: ReadonlySet<number>
       .filter(({ id }) => accepted.has(id))
       .map(({ id, freeName }) => ({ id, name: freeName })),
   ]
+}
+
+/** Folders the photos would leave, with the number of photos, largest first. */
+export function origins(check: MoveCheck, moving: PhotoToMove[]): { folder: string; count: number }[] {
+  const ids = new Set(moving.map(({ id }) => id))
+  const counts = new Map<string, number>()
+  for (const { id, path } of check.photos) {
+    if (path === null || !ids.has(id)) continue
+    const folder = folderOf(path)
+    counts.set(folder, (counts.get(folder) ?? 0) + 1)
+  }
+  return [...counts]
+    .map(([folder, count]) => ({ folder, count }))
+    .sort((a, b) => b.count - a.count || a.folder.localeCompare(b.folder, 'fr'))
 }
 
 /** Path of a folder inside another; both relative to the library. */

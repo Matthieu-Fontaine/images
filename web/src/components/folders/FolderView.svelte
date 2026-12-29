@@ -5,20 +5,16 @@
     getPhotosOfFolder,
     thumbnailUrl,
     type FolderGroup,
-    type MoveResult,
     type Photo,
-    type UndoResult,
   } from '../../lib/api'
   import { buildTree, pathTo, contentsOf } from '../../lib/folders'
   import { extended, toggled } from '../../lib/selection'
-  import { count, quoted } from '../../lib/text'
+  import { count } from '../../lib/text'
   import Icon from '../layout/Icon.svelte'
   import ViewHeader from '../layout/ViewHeader.svelte'
   import Gallery from '../gallery/Gallery.svelte'
   import SizeSlider from '../gallery/SizeSlider.svelte'
-  import MoveDialog from '../moves/MoveDialog.svelte'
-  import SelectionBar from '../moves/SelectionBar.svelte'
-  import UndoDialog from '../moves/UndoDialog.svelte'
+  import MoveControls from '../moves/MoveControls.svelte'
   import FolderTree from './FolderTree.svelte'
 
   interface Props {
@@ -82,13 +78,7 @@
   let selected = $state.raw<ReadonlySet<number> | undefined>()
   /** Last photo clicked, from which Shift+click extends. */
   let anchor: number | undefined
-  let moving = $state(false)
-  /** Kept apart from the latest move, which is forgotten once undone. */
-  let undoing = $state.raw<{ operation: number; photos: number } | null>(null)
-  /** Latest move, which can be undone at once. */
-  let result = $state.raw<MoveResult | null>(null)
-  /** What was just done, until something else is. */
-  let message = $state('')
+  let controls = $state<MoveControls>()
 
   /** Without the photos that have left the folder since they were selected. */
   const chosen = $derived(photos.filter(({ id }) => selected?.has(id)).map(({ id }) => id))
@@ -105,18 +95,12 @@
     return answer
   }
 
-  function forgetLatest() {
-    result = null
-    message = ''
-  }
-
   function openFolder(path: string) {
-    forgetLatest()
+    controls?.forget()
     open = path
   }
 
   function startSelecting() {
-    forgetLatest()
     selected = new Set()
   }
 
@@ -130,32 +114,6 @@
     const ids = photos.map((photo) => photo.id)
     selected = extend ? extended(selected, ids, anchor, id) : toggled(selected, id)
     anchor = id
-  }
-
-  function moved(answer: MoveResult) {
-    if (answer.moved.length > 0) {
-      const photos = count(answer.moved.length, 'fichier déplacé', 'fichiers déplacés')
-      message = `${photos} vers ${quoted(answer.folder || rootName)}`
-      result = answer
-    }
-    stopSelecting()
-    onchanged()
-  }
-
-  function startUndoing() {
-    if (result?.operation == null) return
-    undoing = { operation: result.operation, photos: result.moved.length }
-  }
-
-  function undone(answer: UndoResult) {
-    result = null
-    message = count(answer.moved.length, 'fichier remis à sa place', 'fichiers remis à leur place')
-    onchanged()
-  }
-
-  function onkeydown(event: KeyboardEvent) {
-    // An open dialog uses Escape for itself.
-    if (event.key === 'Escape' && !moving) stopSelecting()
   }
 </script>
 
@@ -208,8 +166,6 @@
   {/if}
 {/snippet}
 
-<svelte:window {onkeydown} />
-
 {#if error}
   <p role="alert">{error}</p>
 {/if}
@@ -240,37 +196,21 @@
           />
         {/key}
       </div>
-      <SelectionBar
-        selected={selected && chosen.length}
-        total={photos.length}
+      <MoveControls
+        bind:this={controls}
+        selected={selected && chosen}
+        source={folder.path}
+        {rootName}
         {scanning}
-        onall={() => (selected = new Set(photos.map(({ id }) => id)))}
-        onmove={() => (moving = true)}
-        oncancel={stopSelecting}
-        {message}
-        onopen={result ? () => openFolder(result?.folder ?? '') : undefined}
-        onundo={result ? startUndoing : undefined}
+        onall={chosen.length < photos.length
+          ? () => (selected = new Set(photos.map(({ id }) => id)))
+          : undefined}
+        onstop={stopSelecting}
+        onopenfolder={openFolder}
+        {onchanged}
       />
     </div>
   </div>
-{/if}
-{#if moving}
-  <MoveDialog
-    photos={chosen}
-    source={folder.path}
-    {rootName}
-    onmoved={moved}
-    oninterrupted={onchanged}
-    onclose={() => (moving = false)}
-  />
-{/if}
-{#if undoing}
-  <UndoDialog
-    {...undoing}
-    onundone={undone}
-    oninterrupted={onchanged}
-    onclose={() => (undoing = null)}
-  />
 {/if}
 
 <style>

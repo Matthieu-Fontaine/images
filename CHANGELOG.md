@@ -2,6 +2,18 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Sélection dans la Chronologie - 2026-12-29
+
+### À savoir
+- La sélection peut contenir des fichiers qui ne sont plus à l'écran. Avant de déplacer, la fenêtre de confirmation donne chaque dossier d'origine et son nombre de fichiers.
+- Maj+clic reste dans une même semaine.
+
+### Ajouté
+- Bouton « Sélectionner » dans la Chronologie : photos et vidéos de plusieurs semaines et de plusieurs dossiers, à déplacer ensemble.
+- Une semaine entière se sélectionne avec le rond devant son titre.
+- La sélection est gardée quand on change de filtre ou d'écran.
+- Le message affiché après un déplacement peut être masqué, dans Dossiers aussi.
+
 ## Refonte de l'interface - 2026-12-29
 
 ### À savoir

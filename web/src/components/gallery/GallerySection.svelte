@@ -3,6 +3,7 @@
   import type { Photo } from '../../lib/api'
   import { GAP, TITLE_HEIGHT, visibleRows, type Section } from '../../lib/layout'
   import { contents } from '../../lib/text'
+  import Mark from './Mark.svelte'
   import PhotoTile from './PhotoTile.svelte'
 
   interface Props {
@@ -16,8 +17,10 @@
     /** Undefined when the user is not selecting. */
     selected?: ReadonlySet<number> | undefined
     onpick: (photo: Photo, event: MouseEvent) => void
+    /** Selects the whole group, or none of it; undefined if not offered. */
+    onall?: (() => void) | undefined
   }
-  let { title, section, top, bottom, photos, selected, onpick }: Props = $props()
+  let { title, section, top, bottom, photos, selected, onpick, onall }: Props = $props()
 
   const rows = $derived(
     visibleRows(section, top, bottom).map(({ start, top, height, widths }) => ({
@@ -27,6 +30,9 @@
       // Empty until the photos are loaded.
       tiles: widths.map((width, index) => ({ width, photo: photos?.[start + index] })),
     })),
+  )
+  const complete = $derived(
+    photos !== undefined && photos.length > 0 && photos.every(({ id }) => selected?.has(id)),
   )
   const number = $derived(contents(section.group.count, section.group.videos))
 </script>
@@ -38,6 +44,18 @@
   style:height="{section.height}px"
 >
   <h2 style:height="{TITLE_HEIGHT}px" title="{title} : {number}">
+    {#if selected && onall}
+      <!-- Nothing to select until the photos are loaded. -->
+      <button
+        disabled={!photos}
+        aria-pressed={complete}
+        aria-label="Tout sélectionner : {title}"
+        title={complete ? 'Tout désélectionner' : 'Tout sélectionner'}
+        onclick={onall}
+      >
+        <Mark checked={complete} />
+      </button>
+    {/if}
     <span>{title}</span>
     <small>{number}</small>
   </h2>
@@ -79,6 +97,15 @@
     font-size: 1rem;
     font-weight: 600;
     white-space: nowrap;
+  }
+
+  button {
+    flex: none;
+    min-height: 0;
+    padding: 0.25rem;
+    border: none;
+    border-radius: 50%;
+    background: none;
   }
 
   small {

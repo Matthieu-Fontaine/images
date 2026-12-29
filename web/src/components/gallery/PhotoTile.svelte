@@ -2,7 +2,7 @@
 <script lang="ts">
   import { thumbnailUrl, type Photo } from '../../lib/api'
   import { dateAndTime, duration, fileName } from '../../lib/text'
-  import Icon from '../layout/Icon.svelte'
+  import Mark from './Mark.svelte'
 
   interface Props {
     photo: Photo
@@ -57,9 +57,7 @@
     <span class="duration">▶ {photo.duration_ms === null ? '' : duration(photo.duration_ms)}</span>
   {/if}
   {#if selected !== undefined}
-    <span class="mark" aria-hidden="true">
-      {#if selected}<Icon name="check" size={16} />{/if}
-    </span>
+    <span class="mark"><Mark checked={selected} /></span>
   {/if}
 </button>
 
@@ -111,20 +109,6 @@
     left: 8px;
     /* Above the frame of a selected photo. */
     z-index: 1;
-    display: grid;
-    box-sizing: border-box;
-    width: 1.5rem;
-    height: 1.5rem;
-    border: 2px solid white;
-    border-radius: 50%;
-    background: rgb(8 9 11 / 0.45);
-    place-items: center;
-  }
-
-  .selected .mark {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: var(--on-accent);
   }
 
   .broken {

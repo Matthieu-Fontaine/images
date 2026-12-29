@@ -6,9 +6,9 @@
   interface Props {
     /** Undefined when the user is not selecting. */
     selected: number | undefined
-    total: number
     scanning: boolean
-    onall: () => void
+    /** Undefined when everything is selected; absent if not offered. */
+    onall?: (() => void) | undefined
     onmove: () => void
     oncancel: () => void
     /** What was just done, until something else is. */
@@ -17,8 +17,10 @@
     onopen: (() => void) | undefined
     /** Goes back on what was just done. */
     onundo: (() => void) | undefined
+    /** Hides what was just done. */
+    onhide: () => void
   }
-  let { selected, total, scanning, onall, onmove, oncancel, message, onopen, onundo }: Props =
+  let { selected, scanning, onmove, oncancel, message, onopen, onundo, onhide, ...rest }: Props =
     $props()
 
   const waiting = $derived(scanning ? 'Possible une fois le scan terminé' : undefined)
@@ -31,7 +33,9 @@
         ? 'Cliquez sur des photos ou des vidéos ; Maj+clic pour en prendre plusieurs à la suite'
         : count(selected, 'fichier sélectionné', 'fichiers sélectionnés')}
     </span>
-    <button disabled={selected === total} onclick={onall}>Tout sélectionner</button>
+    {#if 'onall' in rest}
+      <button disabled={!rest.onall} onclick={rest.onall}>Tout sélectionner</button>
+    {/if}
     <button
       class="primary"
       disabled={selected === 0 || scanning}
@@ -53,6 +57,9 @@
     {#if onopen}
       <button onclick={onopen}>Ouvrir ce dossier</button>
     {/if}
+    <button class="icon" aria-label="Masquer ce message" title="Masquer" onclick={onhide}>
+      <Icon name="close" />
+    </button>
   </div>
 {/if}
 

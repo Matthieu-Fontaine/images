@@ -8,8 +8,9 @@
   import { fileName } from '../../lib/text'
 
   interface Props {
-    /** Folder of the photos, which cannot be the destination. */
-    source: string
+    /** Folder of the photos, which cannot be the destination; undefined if there
+        may be several. */
+    source: string | undefined
     /** Folder shown first. */
     start: string
     rootName: string
