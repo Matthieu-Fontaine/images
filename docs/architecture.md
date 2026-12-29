@@ -298,6 +298,8 @@ The page names photos by their identifier in the index, never by a path on the d
 
 `web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature, and `components/layout/` what they share: the sidebar, the header of a screen (`ViewHeader.svelte`) and the icons, drawn in `Icon.svelte` rather than taken from a library. `lib/` holds what can be tested without a browser. The colours are variables at the top of `app.css`; a component never names a colour of its own, except over a photo. The fonts are those of the system.
 
+The page asks for the status every five seconds, every second while the library is in use. When nothing answers, `send()` in `lib/api.ts` throws `NoAnswer`, and the light at the bottom of the menu (`RunningLight.svelte`) turns red. An error the application did send is not a stopped application: it stays in the banner. The banner also says that nothing answers when the menu is not on screen, or when a command got no answer.
+
 The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the shapes sent with the weeks, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view.
 
 - **Whole photos**: a row is stretched to the width of the page, so photos keep their proportions and nothing is cropped. A video has no known shape: it is drawn as 16:9, and cropped if it is not.

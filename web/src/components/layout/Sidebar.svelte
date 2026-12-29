@@ -14,17 +14,20 @@
   import type { Snippet } from 'svelte'
 
   import Icon, { type IconName } from './Icon.svelte'
+  import RunningLight from './RunningLight.svelte'
 
   interface Props {
     view: View
     /** Name of the import tab, which gives the progress of a copy. */
     importLabel: string
     problems: number
+    /** Whether the application answers. */
+    answering: boolean
     onopen: (view: View) => void
     /** Under the menu: the library and its scan. */
     children: Snippet
   }
-  let { view, importLabel, problems, onopen, children }: Props = $props()
+  let { view, importLabel, problems, answering, onopen, children }: Props = $props()
 </script>
 
 {#snippet item(target: View, icon: IconName, label: string, number?: number)}
@@ -54,7 +57,10 @@
       {@render item('problems', 'problem', 'Problèmes', problems)}
     {/if}
   </nav>
-  {@render children()}
+  <div class="bottom">
+    <RunningLight {answering} />
+    {@render children()}
+  </div>
 </div>
 
 <style>
@@ -75,6 +81,12 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+
+  .bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
   }
 
   h2 {

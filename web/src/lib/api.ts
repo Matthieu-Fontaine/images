@@ -335,6 +335,13 @@ export type ImportStatus =
     }
   | { state: 'failed'; message: string }
 
+/** Nothing answers: the application is not running. */
+export class NoAnswer extends Error {
+  constructor() {
+    super("L'application ne répond pas. Est-elle toujours lancée ?")
+  }
+}
+
 /** Sends a request; on failure, throws an error whose message can be shown. */
 async function send(
   method: string,
@@ -353,7 +360,7 @@ async function send(
       }),
     })
   } catch {
-    throw new Error("L'application ne répond pas. Est-elle toujours lancée ?")
+    throw new NoAnswer()
   }
   if (!response.ok) {
     const answer: { error?: string } = await response.json().catch(() => ({}))
