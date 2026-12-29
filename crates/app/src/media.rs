@@ -11,8 +11,10 @@ use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, ImageError, ImageFormat, ImageReader, Rgb, RgbImage,
+    imageops,
 };
 use photo_core::capture_date::CaptureDate;
+use photo_core::face::{self, Frame};
 
 pub use position::position;
 
@@ -20,6 +22,9 @@ pub use position::position;
 /// short side, enough for a square tile on a high-density screen.
 const THUMBNAIL_SIDE: u32 = 480;
 const THUMBNAIL_QUALITY: u8 = 80;
+
+/// Side of the picture of a face, twice as sharp as the circle that shows it.
+const PORTRAIT_SIDE: u32 = 240;
 
 /// Refuses images that would need more memory than this once decoded. It allows
 /// about 180 megapixels and protects small machines from corrupt headers.
@@ -78,14 +83,41 @@ pub fn analyse(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
 
 /// The whole photo, upright, at its full size.
 pub fn upright_pixels(content: &[u8]) -> Result<RgbImage, MediaError> {
+    panic::catch_unwind(AssertUnwindSafe(|| Ok(upright(content)?.0)))
+        .unwrap_or(Err(MediaError::DecoderCrashed))
+}
+
+/// The face of this frame, given in shares of the sides of the upright photo, as
+/// the content of a square JPEG file.
+pub fn portrait(content: &[u8], frame: &Frame) -> Result<Vec<u8>, MediaError> {
     panic::catch_unwind(AssertUnwindSafe(|| {
-        let mut decoder = decoder(reader(content)?)?;
-        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-        let mut image = DynamicImage::from_decoder(decoder)?;
-        image.apply_orientation(orientation);
-        Ok(flatten(image))
+        let (photo, icc_profile) = upright(content)?;
+        let square = face::portrait(frame, photo.width(), photo.height())
+            .ok_or(MediaError::UnsupportedFormat)?;
+        let part = imageops::crop_imm(&photo, square.left, square.top, square.side, square.side);
+        let side = square.side.min(PORTRAIT_SIDE);
+        let small = imageops::thumbnail(&*part, side, side);
+        Ok(encode_jpeg(&small, icc_profile)?)
     }))
     .unwrap_or(Err(MediaError::DecoderCrashed))
+}
+
+/// With its colour profile, if it is one to keep.
+fn upright(content: &[u8]) -> Result<(RgbImage, Option<Vec<u8>>), MediaError> {
+    let mut decoder = decoder(reader(content)?)?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let icc_profile = icc_profile(&mut decoder);
+    let mut image = DynamicImage::from_decoder(decoder)?;
+    image.apply_orientation(orientation);
+    Ok((flatten(image), icc_profile))
+}
+
+fn icc_profile(decoder: &mut impl ImageDecoder) -> Option<Vec<u8>> {
+    decoder
+        .icc_profile()
+        .ok()
+        .flatten()
+        .filter(|profile| is_small_rgb_profile(profile))
 }
 
 fn reader(content: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, MediaError> {
@@ -118,11 +150,7 @@ fn decode(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
         .flatten()
         .and_then(capture_date);
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let icc_profile = decoder
-        .icc_profile()
-        .ok()
-        .flatten()
-        .filter(|profile| is_small_rgb_profile(profile));
+    let icc_profile = icc_profile(&mut decoder);
 
     let image = DynamicImage::from_decoder(decoder)?;
     let (stored_width, stored_height) = (image.width(), image.height());
@@ -268,6 +296,34 @@ mod tests {
         assert_eq!(pixels.dimensions(), (400, 800));
         assert!(pixels.get_pixel(200, 100)[0] > 200, "top is not red");
         assert!(upright_pixels(b"this is not a photo").is_err());
+    }
+
+    #[test]
+    fn a_portrait_is_cut_out_of_the_upright_photo() {
+        // Red, then blue under it, once upright: 400 by 800.
+        let content = TestPhoto::new(800, 400).orientation(6).jpeg();
+        let frame = |top| Frame {
+            left: 0.4,
+            top,
+            width: 0.25,
+            height: 0.125,
+        };
+        for (top, colour) in [(0.1, 0), (0.8, 2)] {
+            let portrait = portrait(&content, &frame(top)).unwrap();
+            let portrait = image::load_from_memory(&portrait).unwrap().into_rgb8();
+            assert_eq!(portrait.dimensions(), (160, 160));
+            assert!(portrait.get_pixel(80, 80)[colour] > 200);
+        }
+        let large = TestPhoto::new(1200, 1200).jpeg();
+        let whole = Frame {
+            left: 0.0,
+            top: 0.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        let portrait = portrait(&large, &whole).unwrap();
+        let portrait = image::load_from_memory(&portrait).unwrap();
+        assert_eq!((portrait.width(), portrait.height()), (240, 240));
     }
 
     #[test]

@@ -3,12 +3,13 @@
 //! In the library, unlike the index: the names the user will give cannot be
 //! rebuilt, and must follow the photos to another computer.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use photo_core::face::Frame;
 use photo_core::face_grouping::FaceToGroup;
 use photo_core::inventory::JOURNAL_FOLDER;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
@@ -17,13 +18,15 @@ use super::Face;
 
 /// Applied in order, once each. A migration used in a real library is never
 /// edited: changing the format means adding a file.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     include_str!("store/0001_faces.sql"),
     include_str!("store/0002_groups.sql"),
+    include_str!("store/0003_names.sql"),
 ];
 
 /// To be increased when the models or their settings change: descriptions given
 /// by two methods cannot be compared, so the photos are then analysed again.
+/// Their faces lose their group: the names will then have to be carried over.
 const METHOD: i64 = 1;
 
 /// How long to wait while another connection reads or writes.
@@ -37,11 +40,24 @@ pub enum FaceStoreError {
     TooRecent,
     #[error("les visages contiennent une empreinte de photo non valide : {0}")]
     InvalidHash(String),
+    #[error("un autre groupe s'appelle déjà « {0} »")]
+    NameTaken(String),
+    #[error("ce groupe n'existe plus : il a été réuni à un autre")]
+    UnknownGroup,
     #[error("erreur dans le fichier des visages : {0}")]
     Database(#[from] rusqlite::Error),
 }
 
 pub(super) type Result<T> = std::result::Result<T, FaceStoreError>;
+
+/// A face, without what is only needed to compare it with others.
+#[derive(Debug, PartialEq)]
+pub struct GroupedFace {
+    pub photo: blake3::Hash,
+    pub group: i64,
+    pub frame: Frame,
+    pub score: f32,
+}
 
 pub struct FaceStore {
     connection: Connection,
@@ -55,12 +71,8 @@ impl FaceStore {
             fs::create_dir_all(folder).map_err(FaceStoreError::Folder)?;
         }
         let mut connection = Connection::open(path)?;
-        connection.busy_timeout(PATIENCE)?;
+        prepare(&connection)?;
         connection.pragma_update(None, "journal_mode", "DELETE")?;
-        // Each commit reaches the disk. Slower, but negligible next to the
-        // analysis of a photo.
-        connection.pragma_update(None, "synchronous", "FULL")?;
-        connection.pragma_update(None, "foreign_keys", true)?;
 
         // Two connections opened together must not both create the tables.
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -72,16 +84,16 @@ impl FaceStore {
         Ok(Self { connection })
     }
 
-    /// To read only, even while an analysis writes. `None` for a library never
-    /// analysed, which is left untouched.
+    /// To read, or to name a group, even while an analysis writes. `None` for a
+    /// library never analysed, which is left untouched.
     pub fn open_existing(root: &Path) -> Result<Option<Self>> {
         let path = path(root);
         if !path.try_exists().map_err(FaceStoreError::Folder)? {
             return Ok(None);
         }
-        // Write access is only for SQLite, to repair the file after a crash.
+        // Even to read, SQLite may have to repair the file after a crash.
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        connection.busy_timeout(PATIENCE)?;
+        prepare(&connection)?;
         match missing_migrations(&connection)?.len() {
             0 => Ok(Some(Self { connection })),
             // An analysis has just created the file, and not its tables yet.
@@ -143,9 +155,26 @@ impl FaceStore {
         Ok((ids, faces))
     }
 
-    /// Gives faces the number of their group, all at once.
-    pub fn save_groups(&mut self, groups: impl Iterator<Item = (i64, i64)>) -> Result<()> {
-        let transaction = self.connection.transaction()?;
+    /// Changes when another connection has written something.
+    pub fn version(&self) -> Result<i64> {
+        Ok(data_version(&self.connection)?)
+    }
+
+    /// Gives faces the number of their group, all at once. Returns `false`, and
+    /// does nothing, if another connection has written since `version` was asked
+    /// for: the user may have named or joined groups.
+    pub fn save_groups(
+        &mut self,
+        groups: impl Iterator<Item = (i64, i64)>,
+        version: i64,
+    ) -> Result<bool> {
+        // Nobody else can write from here on.
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if data_version(&transaction)? != version {
+            return Ok(false);
+        }
         {
             let mut update =
                 transaction.prepare("UPDATE face SET group_number = ?2 WHERE id = ?1")?;
@@ -154,7 +183,103 @@ impl FaceStore {
             }
         }
         transaction.commit()?;
-        Ok(())
+        Ok(true)
+    }
+
+    /// Every face that has a group, group by group, then photo by photo.
+    pub fn grouped_faces(&self) -> Result<Vec<GroupedFace>> {
+        self.faces_between(i64::MIN, i64::MAX)
+    }
+
+    /// Those of this group, photo by photo.
+    pub fn faces_of_group(&self, group: i64) -> Result<Vec<GroupedFace>> {
+        self.faces_between(group, group)
+    }
+
+    /// The first and the last number are included.
+    fn faces_between(&self, first: i64, last: i64) -> Result<Vec<GroupedFace>> {
+        let mut statement = self.connection.prepare(
+            "SELECT hash, group_number, left, top, width, height, score
+             FROM face JOIN photo ON photo.hash = face.photo
+             WHERE method = ?1 AND group_number BETWEEN ?2 AND ?3
+             ORDER BY group_number, face.photo, left",
+        )?;
+        let mut rows = statement.query([METHOD, first, last])?;
+        let mut faces = Vec::new();
+        while let Some(row) = rows.next()? {
+            faces.push(GroupedFace {
+                photo: stored_hash(row.get(0)?)?,
+                group: row.get(1)?,
+                frame: Frame {
+                    left: row.get(2)?,
+                    top: row.get(3)?,
+                    width: row.get(4)?,
+                    height: row.get(5)?,
+                },
+                score: row.get(6)?,
+            });
+        }
+        Ok(faces)
+    }
+
+    /// Names given by the user, by number of group.
+    pub fn names(&self) -> Result<HashMap<i64, String>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT group_number, name FROM group_name")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn named_groups(&self) -> Result<HashSet<i64>> {
+        Ok(self.names()?.into_keys().collect())
+    }
+
+    /// Gives a group this name, or takes its name away. Two groups never have
+    /// the same name, whatever the capital letters.
+    pub fn rename(&mut self, group: i64, name: Option<&str>) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_group(&transaction, group)?;
+        if let Some(name) = name {
+            let mut others =
+                transaction.prepare("SELECT name FROM group_name WHERE group_number <> ?1")?;
+            let mut rows = others.query([group])?;
+            while let Some(row) = rows.next()? {
+                let other: String = row.get(0)?;
+                // Not left to SQLite, which ignores the case of A to Z only.
+                if other.to_lowercase() == name.to_lowercase() {
+                    return Err(FaceStoreError::NameTaken(other));
+                }
+            }
+        }
+        transaction.execute("DELETE FROM group_name WHERE group_number = ?1", [group])?;
+        if let Some(name) = name {
+            transaction.execute(
+                "INSERT INTO group_name (group_number, name) VALUES (?1, ?2)",
+                params![group, name],
+            )?;
+        }
+        Ok(transaction.commit()?)
+    }
+
+    /// The faces of `joined` become faces of `kept`, which keeps its name.
+    pub fn join(&mut self, joined: i64, kept: i64) -> Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_group(&transaction, joined)?;
+        check_group(&transaction, kept)?;
+        if joined == kept {
+            return Ok(());
+        }
+        transaction.execute(
+            "UPDATE face SET group_number = ?2 WHERE group_number = ?1",
+            [joined, kept],
+        )?;
+        transaction.execute("DELETE FROM group_name WHERE group_number = ?1", [joined])?;
+        Ok(transaction.commit()?)
     }
 
     /// Keeps the faces of a photo, in place of what an older method found.
@@ -194,6 +319,29 @@ impl FaceStore {
         transaction.commit()?;
         Ok(())
     }
+}
+
+fn prepare(connection: &Connection) -> rusqlite::Result<()> {
+    connection.busy_timeout(PATIENCE)?;
+    // Each commit reaches the disk. Slower, but negligible next to the analysis
+    // of a photo.
+    connection.pragma_update(None, "synchronous", "FULL")?;
+    connection.pragma_update(None, "foreign_keys", true)
+}
+
+fn data_version(connection: &Connection) -> rusqlite::Result<i64> {
+    connection.pragma_query_value(None, "data_version", |row| row.get(0))
+}
+
+/// The page may show a group that has since been joined to another.
+fn check_group(connection: &Connection, group: i64) -> Result<()> {
+    let exists: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM face WHERE group_number = ?1)
+             OR EXISTS (SELECT 1 FROM group_name WHERE group_number = ?1)",
+        [group],
+        |row| row.get(0),
+    )?;
+    exists.then_some(()).ok_or(FaceStoreError::UnknownGroup)
 }
 
 fn stored_hash(hash: String) -> Result<blake3::Hash> {
@@ -259,7 +407,12 @@ mod tests {
         assert!(store.has_new_faces().unwrap());
 
         let (ids, _) = store.faces_to_group().unwrap();
-        store.save_groups(ids.into_iter().zip([5, 8])).unwrap();
+        let version = store.version().unwrap();
+        assert!(
+            store
+                .save_groups(ids.into_iter().zip([5, 8]), version)
+                .unwrap()
+        );
         assert!(!store.has_new_faces().unwrap());
         let mut groups = store.analysed().unwrap().remove(&photo).unwrap();
         groups.sort();
@@ -267,6 +420,78 @@ mod tests {
 
         store.save(&photo, &[face(0.1)]).unwrap();
         assert!(store.has_new_faces().unwrap());
+    }
+
+    /// Two photos of one face each, in groups 1 and 2.
+    fn two_groups(library: &TestFolder) -> FaceStore {
+        let mut store = FaceStore::open(library.path()).unwrap();
+        for photo in [b"a", b"b"] {
+            store.save(&blake3::hash(photo), &[face(0.1)]).unwrap();
+        }
+        let (ids, _) = store.faces_to_group().unwrap();
+        let version = store.version().unwrap();
+        store
+            .save_groups(ids.into_iter().zip([1, 2]), version)
+            .unwrap();
+        store
+    }
+
+    #[test]
+    fn a_group_is_named_and_two_never_have_the_same_name() {
+        let library = TestFolder::new();
+        let mut store = two_groups(&library);
+        store.rename(1, Some("Élise")).unwrap();
+        let taken = store.rename(2, Some("élise"));
+        assert!(matches!(taken, Err(FaceStoreError::NameTaken(name)) if name == "Élise"));
+        // Its own name, with other capital letters.
+        store.rename(1, Some("ÉLISE")).unwrap();
+        assert!(matches!(
+            store.rename(3, Some("Paul")),
+            Err(FaceStoreError::UnknownGroup)
+        ));
+        drop(store);
+
+        let mut store = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        assert_eq!(
+            store.names().unwrap(),
+            HashMap::from([(1, "ÉLISE".to_owned())])
+        );
+        store.rename(1, None).unwrap();
+        assert!(store.names().unwrap().is_empty());
+        store.rename(2, Some("Élise")).unwrap();
+    }
+
+    #[test]
+    fn joined_groups_keep_one_name_and_every_face() {
+        let library = TestFolder::new();
+        let mut store = two_groups(&library);
+        store.rename(1, Some("Loulou")).unwrap();
+        store.rename(2, Some("Louis")).unwrap();
+        store.join(2, 2).unwrap();
+        store.join(1, 2).unwrap();
+        assert_eq!(
+            store.names().unwrap(),
+            HashMap::from([(2, "Louis".to_owned())])
+        );
+        assert_eq!(store.faces_of_group(2).unwrap().len(), 2);
+        assert_eq!(store.grouped_faces().unwrap().len(), 2);
+        assert!(matches!(
+            store.join(1, 2),
+            Err(FaceStoreError::UnknownGroup)
+        ));
+    }
+
+    #[test]
+    fn groups_computed_before_a_change_by_the_user_are_not_saved() {
+        let library = TestFolder::new();
+        let mut store = two_groups(&library);
+        let version = store.version().unwrap();
+        let mut page = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        page.join(2, 1).unwrap();
+        assert!(!store.save_groups([(1, 2)].into_iter(), version).unwrap());
+        assert_eq!(store.faces_of_group(1).unwrap().len(), 2);
+        let version = store.version().unwrap();
+        assert!(store.save_groups([(1, 2)].into_iter(), version).unwrap());
     }
 
     #[test]

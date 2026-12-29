@@ -24,6 +24,8 @@ pub struct FaceCounts {
     pub groups: usize,
     /// Faces that look like no other.
     pub alone: usize,
+    /// Faces not compared with the others yet.
+    pub waiting: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -50,6 +52,7 @@ pub fn counts(photos: &[blake3::Hash], faces: Option<&FaceStore>) -> FaceResult<
             Some(faces) => {
                 counts.analysed += 1;
                 counts.faces += faces.len();
+                counts.waiting += faces.iter().filter(|group| group.is_none()).count();
                 for group in faces.iter().flatten() {
                     *groups.entry(*group).or_default() += 1;
                 }
@@ -109,18 +112,25 @@ pub fn analyse(
 /// Finds the group of the faces that have none. Returns `false` if it was
 /// stopped before the end: nothing is saved, and the next call starts again.
 pub fn group(faces: &mut FaceStore, stop: &AtomicBool) -> FaceResult<bool> {
-    let (ids, to_group) = faces.faces_to_group()?;
-    let Some(groups) = group_faces(&to_group, &|| stop.load(Ordering::Relaxed)) else {
-        return Ok(false);
-    };
-    let changed = ids
-        .into_iter()
-        .zip(&to_group)
-        .zip(groups)
-        .filter(|((_, face), group)| face.group != Some(*group))
-        .map(|((id, _), group)| (id, group));
-    faces.save_groups(changed)?;
-    Ok(true)
+    // Done again if the user has named or joined groups meanwhile: what they said
+    // must be taken into account, and never undone.
+    loop {
+        let version = faces.version()?;
+        let named = faces.named_groups()?;
+        let (ids, to_group) = faces.faces_to_group()?;
+        let Some(groups) = group_faces(&to_group, &named, &|| stop.load(Ordering::Relaxed)) else {
+            return Ok(false);
+        };
+        let changed = ids
+            .into_iter()
+            .zip(&to_group)
+            .zip(groups)
+            .filter(|((_, face), group)| face.group != Some(*group))
+            .map(|((id, _), group)| (id, group));
+        if faces.save_groups(changed, version)? {
+            return Ok(true);
+        }
+    }
 }
 
 #[cfg(test)]

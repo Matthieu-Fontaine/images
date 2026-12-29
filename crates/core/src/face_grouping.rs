@@ -4,6 +4,8 @@
 //! joined, again and again, until none are close enough: a single misleading
 //! resemblance is then not enough to mix two people.
 
+use std::collections::{HashMap, HashSet};
+
 /// How close two groups must be, from -1 to 1. Chosen by the owner on real
 /// photos: 0.25 joined more photos of one person, but mixed people too.
 pub const MIN_SIMILARITY: f32 = 0.32;
@@ -25,11 +27,19 @@ pub struct FaceToGroup {
 ///
 /// - Two faces of the same photo are never joined: they are two people.
 /// - Faces already grouped stay together and keep their number. A new face can
-///   join their group, or show that two of them are one; the older number stays.
+///   join their group, or show that two of them are one. The number that stays
+///   is the one with a name, or else the older.
+/// - Two groups of `named` are never joined: only the user can say that two
+///   names are one person. These numbers are never given to another group, even
+///   when none of their faces is there.
 ///
 /// Returns `None` as soon as `interrupted` says so.
-pub fn group_faces(faces: &[FaceToGroup], interrupted: &dyn Fn() -> bool) -> Option<Vec<i64>> {
-    let mut groups = Groups::new(faces);
+pub fn group_faces(
+    faces: &[FaceToGroup],
+    named: &HashSet<i64>,
+    interrupted: &dyn Fn() -> bool,
+) -> Option<Vec<i64>> {
+    let mut groups = Groups::new(faces, named);
     // Earlier groups are already apart from one another, so only those with a
     // new face can be joined to something.
     let mut waiting = groups.with_new_faces.clone();
@@ -61,12 +71,13 @@ pub fn group_faces(faces: &[FaceToGroup], interrupted: &dyn Fn() -> bool) -> Opt
             }
         }
     }
-    Some(groups.numbers(faces.len()))
+    Some(groups.numbers(faces.len(), named))
 }
 
 struct Group {
     /// `None` for a group that has only new faces.
     number: Option<i64>,
+    has_name: bool,
     /// Places in the list of faces.
     faces: Vec<usize>,
     /// Sorted.
@@ -80,6 +91,12 @@ struct Group {
 impl Group {
     fn similarity(&self, other: &Self) -> f32 {
         product(&self.sum, &other.sum) / (self.faces.len() * other.faces.len()) as f32
+    }
+
+    /// Whatever it answers, joining two groups never makes the result closer to a
+    /// third than both were, which the search relies on.
+    fn may_join(&self, other: &Self) -> bool {
+        !(self.has_name && other.has_name) && !self.shares_a_photo_with(other)
     }
 
     fn shares_a_photo_with(&self, other: &Self) -> bool {
@@ -110,9 +127,9 @@ struct Groups {
 }
 
 impl Groups {
-    fn new(faces: &[FaceToGroup]) -> Self {
+    fn new(faces: &[FaceToGroup], named: &HashSet<i64>) -> Self {
         let mut all: Vec<Option<Group>> = Vec::new();
-        let mut places = std::collections::HashMap::new();
+        let mut places = HashMap::new();
         let mut with_new_faces = Vec::new();
         for (index, face) in faces.iter().enumerate() {
             let place = match face.group {
@@ -125,6 +142,7 @@ impl Groups {
             if place == all.len() {
                 all.push(Some(Group {
                     number: face.group,
+                    has_name: face.group.is_some_and(|number| named.contains(&number)),
                     faces: Vec::new(),
                     photos: Vec::new(),
                     sum: vec![0.0; face.description.len()],
@@ -160,7 +178,7 @@ impl Groups {
             let is_better =
                 similarity > best_similarity || (best.is_none() && similarity == best_similarity);
             // Tested last, because it takes longer.
-            if is_better && !group.shares_a_photo_with(candidate) {
+            if is_better && group.may_join(candidate) {
                 best = Some(other);
                 best_similarity = similarity;
             }
@@ -170,12 +188,14 @@ impl Groups {
 
     /// Joins two groups and returns the place of the result.
     fn join(&mut self, one: usize, other: usize) -> usize {
-        // The oldest number stays; new groups have none.
-        let age = |place: usize| {
-            let number = self.all[place].as_ref().and_then(|group| group.number);
-            (number.is_none(), number, place)
+        // A name stays, or else the oldest number; new groups have none.
+        let rank = |place: usize| {
+            let group = self.all[place].as_ref();
+            let number = group.and_then(|group| group.number);
+            let has_name = group.is_some_and(|group| group.has_name);
+            (!has_name, number.is_none(), number, place)
         };
-        let (kept, joined) = if age(one) < age(other) {
+        let (kept, joined) = if rank(one) < rank(other) {
             (one, other)
         } else {
             (other, one)
@@ -199,10 +219,11 @@ impl Groups {
 
     /// Number of the group of each face. New groups come after the others, in
     /// the order of their first face.
-    fn numbers(self, faces: usize) -> Vec<i64> {
+    fn numbers(self, faces: usize, named: &HashSet<i64>) -> Vec<i64> {
         let mut groups: Vec<Group> = self.all.into_iter().flatten().collect();
         groups.sort_by_key(|group| group.faces.iter().min().copied());
-        let mut next = groups.iter().filter_map(|group| group.number).max();
+        let known = groups.iter().filter_map(|group| group.number);
+        let mut next = known.chain(named.iter().copied()).max();
         let mut numbers = vec![0; faces];
         for group in groups {
             let number = group.number.unwrap_or_else(|| {
@@ -257,7 +278,11 @@ mod tests {
     }
 
     fn group(faces: &[FaceToGroup]) -> Vec<i64> {
-        group_faces(faces, &|| false).unwrap()
+        group_with_names(faces, &[])
+    }
+
+    fn group_with_names(faces: &[FaceToGroup], named: &[i64]) -> Vec<i64> {
+        group_faces(faces, &named.iter().copied().collect(), &|| false).unwrap()
     }
 
     #[test]
@@ -308,15 +333,30 @@ mod tests {
     }
 
     #[test]
+    fn two_names_are_never_joined() {
+        let faces = [known(1, 0.0, 3), known(2, 10.0, 9), face(3, 6.0)];
+        assert_eq!(group(&faces), [3, 3, 3]);
+        // The new face goes to the closest of the two.
+        assert_eq!(group_with_names(&faces, &[3, 9]), [3, 9, 9]);
+        // One name wins over an older number.
+        assert_eq!(group_with_names(&faces, &[9]), [9, 9, 9]);
+    }
+
+    #[test]
+    fn a_name_without_any_face_keeps_its_number() {
+        assert_eq!(group_with_names(&[face(1, 0.0)], &[4]), [5]);
+    }
+
+    #[test]
     fn stops_when_asked() {
         let faces = [face(1, 0.0), face(2, 10.0)];
-        assert_eq!(group_faces(&faces, &|| true), None);
+        assert_eq!(group_faces(&faces, &HashSet::new(), &|| true), None);
     }
 
     /// The plain method, too slow for a real library: looks at every pair of
     /// groups before each union.
-    fn plain_grouping(faces: &[FaceToGroup]) -> Vec<i64> {
-        let mut groups = Groups::new(faces);
+    fn plain_grouping(faces: &[FaceToGroup], named: &HashSet<i64>) -> Vec<i64> {
+        let mut groups = Groups::new(faces, named);
         loop {
             let mut best: Option<(f32, usize, usize)> = None;
             for one in 0..faces.len() {
@@ -326,7 +366,7 @@ mod tests {
                     };
                     let similarity = left.similarity(right);
                     if similarity >= best.map_or(MIN_SIMILARITY, |(best, ..)| best)
-                        && !left.shares_a_photo_with(right)
+                        && left.may_join(right)
                     {
                         best = Some((similarity, one, other));
                     }
@@ -334,7 +374,7 @@ mod tests {
             }
             match best {
                 Some((_, one, other)) => groups.join(one, other),
-                None => return groups.numbers(faces.len()),
+                None => return groups.numbers(faces.len(), named),
             };
         }
     }
@@ -350,7 +390,7 @@ mod tests {
             state ^= state << 17;
             (state >> 40) as f32 / (1u64 << 24) as f32 - 0.5
         };
-        let mut joined = 0;
+        let (mut joined, mut kept_apart) = (0, 0);
         for _ in 0..40 {
             // Eight people, seen with more or less noise, two or so per photo.
             let people: Vec<Vec<f32>> = (0..8)
@@ -371,10 +411,21 @@ mod tests {
                 })
                 .collect();
             let numbers = group(&faces);
-            assert_eq!(numbers, plain_grouping(&faces));
+            assert_eq!(numbers, plain_grouping(&faces, &HashSet::new()));
             joined += faces.len() - *numbers.iter().max().unwrap() as usize;
+
+            // Six faces are already known, one per group, and four have a name.
+            let mut faces = faces;
+            for (index, number) in (1..=6).enumerate() {
+                faces[index * 7].group = Some(number);
+            }
+            let named = HashSet::from([1, 2, 3, 4]);
+            let numbers = group_faces(&faces, &named, &|| false).unwrap();
+            assert_eq!(numbers, plain_grouping(&faces, &named));
+            kept_apart += usize::from(numbers != plain_grouping(&faces, &HashSet::new()));
         }
         // Otherwise the comparison would prove nothing.
         assert!(joined > 500, "{joined}");
+        assert!(kept_apart > 10, "{kept_apart}");
     }
 }

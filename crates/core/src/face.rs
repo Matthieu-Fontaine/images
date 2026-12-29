@@ -65,6 +65,38 @@ impl Frame {
     }
 }
 
+/// Room left around a face to recognise someone: hair, chin, a bit of neck.
+const PORTRAIT_MARGIN: f32 = 1.6;
+
+/// A square part of a photo, in whole pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Square {
+    pub left: u32,
+    pub top: u32,
+    pub side: u32,
+}
+
+/// Where to cut a photo of this size to show the face of this frame, given in
+/// shares of its sides. At an edge, the square moves rather than leave the photo.
+/// `None` if the photo is empty.
+pub fn portrait(frame: &Frame, width: u32, height: u32) -> Option<Square> {
+    let shortest = width.min(height);
+    if shortest == 0 {
+        return None;
+    }
+    let (across, down) = (width as f32, height as f32);
+    let face = (frame.width * across).max(frame.height * down);
+    // Conversions from decimals stop at 0 and at the largest whole number.
+    let side = ((face * PORTRAIT_MARGIN).round() as u32).clamp(1, shortest);
+    let start =
+        |middle: f32, length: u32| ((middle - side as f32 / 2.0).round() as u32).min(length - side);
+    Some(Square {
+        left: start((frame.left + frame.width / 2.0) * across, width),
+        top: start((frame.top + frame.height / 2.0) * down, height),
+        side,
+    })
+}
+
 /// A place where the detection model sees a face.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetectedFace {
@@ -200,6 +232,33 @@ mod tests {
             height: 0.5,
         };
         assert_eq!(frame.relative_to(200, 100), expected);
+    }
+
+    #[test]
+    fn a_portrait_is_a_square_around_the_face() {
+        let frame = |left, top, width, height| Frame {
+            left,
+            top,
+            width,
+            height,
+        };
+        let square = |left, top, side| Some(Square { left, top, side });
+        // 100 by 80 pixels, centred on (500, 300).
+        let middle = frame(0.45, 0.52, 0.1, 0.16);
+        assert_eq!(portrait(&middle, 1000, 500), square(420, 220, 160));
+        // Against the edges, it is as large but no longer centred.
+        let corner = frame(0.0, 0.0, 0.1, 0.16);
+        assert_eq!(portrait(&corner, 1000, 500), square(0, 0, 160));
+        let other_corner = frame(0.9, 0.84, 0.1, 0.16);
+        assert_eq!(portrait(&other_corner, 1000, 500), square(840, 340, 160));
+        // A face that fills the photo.
+        let whole = frame(0.0, 0.0, 1.0, 1.0);
+        assert_eq!(portrait(&whole, 1000, 500), square(250, 0, 500));
+        assert_eq!(portrait(&whole, 0, 500), None);
+        // The page could send anything.
+        let absurd = frame(f32::NAN, -5.0, f32::INFINITY, 2.0);
+        assert_eq!(portrait(&absurd, 1000, 500), square(0, 0, 500));
+        assert_eq!(portrait(&frame(0.5, 0.5, 0.0, 0.0), 9, 9).unwrap().side, 1);
     }
 
     #[test]

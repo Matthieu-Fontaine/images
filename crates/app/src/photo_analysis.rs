@@ -92,10 +92,8 @@ fn pixels(
     path: &photo_core::relative_path::RelativePath,
     hash: &blake3::Hash,
 ) -> Result<RgbImage, String> {
-    let content = originals::read(location.root(), path).map_err(|reason| reason.to_string())?;
     // Otherwise the answer would be kept under the name of another content.
-    if blake3::hash(&content) != *hash {
-        return Err(originals::IssueReason::ChangedSinceScan.to_string());
-    }
+    let content = originals::read_expected(location.root(), path, hash)
+        .map_err(|reason| reason.to_string())?;
     media::upright_pixels(&content).map_err(|error| error.to_string())
 }

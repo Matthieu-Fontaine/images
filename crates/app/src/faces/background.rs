@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
+use photo_core::display_path::display_path;
 use serde::Serialize;
 
 use super::analysis::{self, Report};
 use super::{FaceStore, LoadFinder};
+use crate::models::ModelError;
 use crate::scan::Location;
 use crate::store::Store;
 
@@ -31,9 +33,21 @@ pub enum AnalysisStatus {
     Done {
         report: Report,
     },
+    /// The user has to install a file.
+    MissingModel {
+        file: &'static str,
+        folder: String,
+    },
     Failed {
         message: String,
     },
+}
+
+/// For an error whose message is for the user.
+fn failed(error: impl std::fmt::Display) -> AnalysisStatus {
+    AnalysisStatus::Failed {
+        message: error.to_string(),
+    }
 }
 
 /// Does not reserve the library: an analysis can take hours, during which the
@@ -91,10 +105,8 @@ impl FaceAnalyser {
             }));
             *lock(&status) = match result {
                 Ok(Ok(report)) => AnalysisStatus::Done { report },
-                Ok(Err(message)) => AnalysisStatus::Failed { message },
-                Err(_) => AnalysisStatus::Failed {
-                    message: "erreur interne pendant l'analyse".to_owned(),
-                },
+                Ok(Err(failure)) => failure,
+                Err(_) => failed("erreur interne pendant l'analyse"),
             };
         }));
         true
@@ -118,23 +130,27 @@ impl FaceAnalyser {
     }
 }
 
-/// The error is a message for the user.
+/// The error is what to display.
 fn analyse_library(
     location: &Location,
     data_dir: &Path,
     load_finder: LoadFinder,
     stop: &AtomicBool,
     status: &Mutex<AnalysisStatus>,
-) -> Result<Report, String> {
+) -> Result<Report, AnalysisStatus> {
     // First: without the models, nothing must be written in the library.
-    let finder = load_finder().map_err(|error| error.to_string())?;
+    let finder = load_finder().map_err(|error| match error {
+        ModelError::Missing { name, folder } => AnalysisStatus::MissingModel {
+            file: name,
+            folder: display_path(&folder.to_string_lossy()),
+        },
+        error => failed(error),
+    })?;
     // Its own connection: the interface keeps reading through another one.
-    let store = Store::open(data_dir).map_err(|error| error.to_string())?;
-    let mut faces = FaceStore::open(location.root()).map_err(|error| error.to_string())?;
-    let photos = store
-        .photo_contents(location.root_name())
-        .map_err(|error| error.to_string())?;
-    let photos = analysis::remaining(photos, &faces).map_err(|error| error.to_string())?;
+    let store = Store::open(data_dir).map_err(failed)?;
+    let mut faces = FaceStore::open(location.root()).map_err(failed)?;
+    let photos = store.photo_contents(location.root_name()).map_err(failed)?;
+    let photos = analysis::remaining(photos, &faces).map_err(failed)?;
     let total = photos.len();
     let mut show = |finished, faces| {
         *lock(status) = AnalysisStatus::Running {
@@ -153,15 +169,15 @@ fn analyse_library(
         stop,
         &mut show,
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(failed)?;
     // Gives back the memory of the models: the grouping needs some too.
     drop(finder);
 
     // Asked again even if no photo was left: the last time may have stopped
     // between the two.
-    if !report.stopped && faces.has_new_faces().map_err(|error| error.to_string())? {
+    if !report.stopped && faces.has_new_faces().map_err(failed)? {
         *lock(status) = AnalysisStatus::Grouping;
-        let complete = analysis::group(&mut faces, stop).map_err(|error| error.to_string())?;
+        let complete = analysis::group(&mut faces, stop).map_err(failed)?;
         report.stopped = !complete;
     }
     Ok(report)

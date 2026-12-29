@@ -4,6 +4,7 @@
 mod analysis;
 mod background;
 mod detector;
+mod groups;
 mod recogniser;
 mod store;
 
@@ -18,6 +19,7 @@ use recogniser::Recogniser;
 
 pub use analysis::{FaceCounts, counts};
 pub use background::{AnalysisStatus, FaceAnalyser};
+pub use groups::{Area, FaceGroup, clean_name, groups};
 pub use store::{FaceStore, FaceStoreError};
 
 /// A face, and the numbers that describe it: close for two photos of the same
