@@ -106,7 +106,7 @@
   .selected .mark {
     border-color: var(--accent);
     background: var(--accent);
-    color: #0c1626;
+    color: var(--on-accent);
   }
 
   .broken {

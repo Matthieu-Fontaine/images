@@ -45,6 +45,9 @@ export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 /** `Été/plage/a.jpg` gives "Été/plage"; empty at the root of the library. */
 export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')))
 
+/** `D:\Photos` gives "Photos", and a whole disk `D:`. */
+export const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
+
 const numbers = new Intl.NumberFormat('fr-FR')
 
 /** `count(1234, 'photo')` gives "1 234 photos". */

@@ -337,7 +337,7 @@
     border: 2px solid rgb(255 255 255 / 0.85);
     border-radius: 50%;
     background: var(--accent);
-    color: #0c1626;
+    color: var(--on-accent);
     font-size: 0.85rem;
     font-weight: 700;
     place-items: center;
