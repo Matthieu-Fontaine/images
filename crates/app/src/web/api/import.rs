@@ -3,13 +3,13 @@
 use std::path::PathBuf;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::{ApiError, blocking, location};
 use crate::import::{Chosen, ImportStatus, NotStarted, SourceError, Sources};
-use crate::phone::{self, PhoneError};
+use crate::phone::{self, PhoneError, Plugged};
 use crate::web::AppState;
 
 impl From<SourceError> for ApiError {
@@ -79,6 +79,43 @@ pub async fn phones() -> Result<Json<Vec<PluggedPhone>>, ApiError> {
     .await
 }
 
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PhoneCard {
+    Ready {
+        name: String,
+        bytes_used: u64,
+        bytes_total: u64,
+    },
+    /// Usually locked. Not an error: the page asks again until it is ready.
+    Waiting { reason: String },
+}
+
+/// Introduces a phone before it is read: model and space used.
+pub async fn introduce_phone(Path(id): Path<String>) -> Result<Json<PhoneCard>, ApiError> {
+    blocking(move || {
+        let card = find_phone(&id).and_then(|phone| phone::introduce(&phone));
+        Ok(Json(match card {
+            Ok(card) => PhoneCard::Ready {
+                name: card.name,
+                bytes_used: card.bytes_used,
+                bytes_total: card.bytes_total,
+            },
+            Err(error) => PhoneCard::Waiting {
+                reason: error.to_string(),
+            },
+        }))
+    })
+    .await
+}
+
+fn find_phone(id: &str) -> Result<Plugged, PhoneError> {
+    let mut phones = phone::plugged()?.into_iter();
+    phones
+        .find(|phone| phone.id() == id)
+        .ok_or(PhoneError::NotFound)
+}
+
 #[derive(Deserialize)]
 pub struct ChosenPhone {
     phone: String,
@@ -91,9 +128,7 @@ pub async fn analyse_phone(
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
         let location = location(&state)?;
-        let mut phones = phone::plugged()?.into_iter();
-        let phone = phones.find(|phone| phone.id() == chosen.phone);
-        let phone = phone.ok_or(PhoneError::NotFound)?;
+        let phone = find_phone(&chosen.phone)?;
         if state
             .importer
             .start_analysis(location, Chosen::Phone(phone))
@@ -261,6 +296,8 @@ mod tests {
             let request = json!({ "phone": phone });
             app.send("POST", "/api/import/phones/analysis", Some(request))
         };
+        let card = app.json("/api/import/phones/unknown").await;
+        assert_eq!(card["state"], "waiting");
         let refused = request("never plugged").await;
         assert_eq!(refused.status(), StatusCode::CONFLICT);
 
@@ -269,6 +306,11 @@ mod tests {
             let phones = app.json("/api/import/phones").await;
             let mut phones = phones.as_array().unwrap().iter();
             assert!(phones.any(|phone| phone["id"] == "api-test"));
+            let card = app.json("/api/import/phones/api-test").await;
+            assert_eq!(
+                (&card["state"], &card["name"]),
+                (&json!("ready"), &json!("Samsung SM-API"))
+            );
             assert_eq!(request("api-test").await.status(), StatusCode::ACCEPTED);
         } else {
             analyse();

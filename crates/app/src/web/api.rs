@@ -46,6 +46,7 @@ pub fn router(state: AppState) -> Router {
         .route("/import", get(import::status).delete(import::forget))
         .route("/import/analysis", post(import::analyse))
         .route("/import/phones", get(import::phones))
+        .route("/import/phones/{id}", get(import::introduce_phone))
         .route("/import/phones/analysis", post(import::analyse_phone))
         .route("/import/copy", post(import::copy))
         .route("/import/stop", post(import::stop))

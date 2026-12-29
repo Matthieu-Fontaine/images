@@ -40,6 +40,9 @@ const PATIENCE: Duration = Duration::from_secs(120);
 /// Same, only to know whether the phone is still there.
 const SHORT_PATIENCE: Duration = Duration::from_secs(10);
 
+/// Same, to introduce a phone that has just been plugged in. The page asks again.
+const CARD_PATIENCE: Duration = Duration::from_secs(30);
+
 /// How long a request already sent may still take once the user wants to stop.
 /// Leaving a phone in the middle of an answer can block it.
 const LAST_CHANCE: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5_000 });
@@ -106,6 +109,20 @@ impl From<mtp_rs::MtpDeviceInfo> for Plugged {
     }
 }
 
+/// What the user sees of a phone before deciding to read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Card {
+    pub name: String,
+    pub bytes_used: u64,
+    pub bytes_total: u64,
+}
+
+/// Opens a phone just long enough to introduce it. No folder is listed.
+pub fn introduce(plugged: &Plugged) -> Result<Card, PhoneError> {
+    let opening = MtpDevice::open_by_location(plugged.location);
+    Phone::open_with(opening, None, Arc::default(), CARD_PATIENCE).map(|phone| phone.card())
+}
+
 /// An open phone, seen as a source of an import.
 pub struct Phone {
     name: String,
@@ -148,7 +165,8 @@ impl Phone {
     ) -> Result<Self, PhoneError> {
         let memory = plugged.serial.as_deref();
         let memory = memory.and_then(|serial| Memory::open(data_dir, serial).ok());
-        Self::open_with(MtpDevice::open_by_location(plugged.location), memory, stop)
+        let opening = MtpDevice::open_by_location(plugged.location);
+        Self::open_with(opening, memory, stop, PATIENCE)
     }
 
     /// Lets the tests open a phone that does not exist.
@@ -156,16 +174,17 @@ impl Phone {
         opening: impl Future<Output = Result<MtpDevice, mtp_rs::Error>>,
         memory: Option<Memory>,
         stop: Arc<AtomicBool>,
+        patience: Duration,
     ) -> Result<Self, PhoneError> {
         let runtime = Requests::new(stop)?;
         let device = runtime
-            .answer(PATIENCE, opening)
+            .answer(patience, opening)
             .map_err(|error| match error {
                 Failure::Refused(mtp_rs::Error::NoDevice) => PhoneError::NotFound,
                 error => PhoneError::Failed(error.into()),
             })?;
         let storages = runtime
-            .answer(PATIENCE, device.storages())
+            .answer(patience, device.storages())
             .map_err(io::Error::from)?;
         if storages.is_empty() {
             return Err(PhoneError::NotAllowed);
@@ -181,6 +200,18 @@ impl Phone {
             known: RefCell::default(),
             lost: Cell::new(false),
         })
+    }
+
+    /// Memory card included.
+    fn card(&self) -> Card {
+        let storages = || self.storages.iter().map(|storage| storage.storage.info());
+        let bytes_total = storages().map(|info| info.total_capacity).sum();
+        let free: u64 = storages().map(|info| info.free_space).sum();
+        Card {
+            name: self.name.clone(),
+            bytes_used: u64::saturating_sub(bytes_total, free),
+            bytes_total,
+        }
     }
 
     /// Asks one thing to the phone. Once it is gone, answers without asking.

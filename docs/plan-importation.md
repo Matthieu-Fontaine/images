@@ -61,7 +61,7 @@ Programme jetable, en lecture seule, sur un Galaxy S23 branché en USB 2 sous Wi
 - [x] 4. **Analyse et copie** : débranchement, blocage, fichiers déjà lus, fichiers à écarter.
 - [x] 5. **Interface** : téléphones branchés, résumé par dossier.
 - [x] 6. **Barres de progression** : total, fichier en cours, débit et temps restant.
-- [ ] 7. **Téléphone affiché avant la recherche**, avec son modèle et sa place utilisée.
+- [x] 7. **Téléphone affiché avant la recherche**, avec son modèle et sa place utilisée.
 - [ ] 8. **Essai par moi** avec le vrai téléphone : le téléphone virtuel des tests ne passe pas par la partie propre à Windows.
 
 ### Risques

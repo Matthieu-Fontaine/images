@@ -287,6 +287,11 @@ export interface PluggedPhone {
   name: string
 }
 
+/** What it says of itself. While it is locked, it says nothing. */
+export type PhoneCard =
+  | { state: 'ready'; name: string; bytes_used: number; bytes_total: number }
+  | { state: 'waiting'; reason: string }
+
 export interface ImportSummary {
   photos: ImportTally
   videos: ImportTally
@@ -445,6 +450,8 @@ export const getImport = () => get<ImportStatus>('/import')
 export const analyseSources = (sources: string[]) => send('POST', '/import/analysis', { sources })
 /** Copies what the latest analysis found new. */
 export const getPhones = () => get<PluggedPhone[]>('/import/phones')
+export const getPhoneCard = (phone: string) =>
+  get<PhoneCard>(`/import/phones/${encodeURIComponent(phone)}`)
 /** Looks for what is new on this phone. Copies nothing. */
 export const analysePhone = (phone: string) => send('POST', '/import/phones/analysis', { phone })
 export const startCopy = () => send('POST', '/import/copy')

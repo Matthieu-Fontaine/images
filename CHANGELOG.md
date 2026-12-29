@@ -10,7 +10,7 @@ Par fonctionnalité, la plus récente en premier.
 - Les GIF, WebP et DNG ne sont pas copiés, comme pour un dossier.
 
 ### Ajouté
-- L'onglet Importer montre les téléphones Android branchés en USB. Seules les photos et les vidéos absentes de la bibliothèque sont copiées, dans un dossier « Import date heure » puis un sous-dossier au nom du téléphone.
+- L'onglet Importer montre les téléphones Android branchés en USB, avec leur modèle et leur place utilisée. La recherche ne démarre que sur demande. Seules les photos et les vidéos absentes de la bibliothèque sont copiées, dans un dossier « Import date heure » puis un sous-dossier au nom du téléphone.
 - Rien ne peut être écrit ni supprimé sur le téléphone.
 - Le résumé donne le nombre de nouveaux fichiers par dossier, pour les dossiers ordinaires aussi.
 - Barres de progression de la comparaison et de la copie : total, fichier en cours, débit et temps restant.

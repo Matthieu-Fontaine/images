@@ -42,7 +42,7 @@ fn open_remembering(storages: &[(&str, &TestFolder)], memory: Option<Memory>) ->
         ..Default::default()
     };
     let opening = MtpDevice::builder().open_virtual(config);
-    let phone = Phone::open_with(opening, memory, never()).unwrap();
+    let phone = Phone::open_with(opening, memory, never(), PATIENCE).unwrap();
     VirtualPhone { serial, phone }
 }
 
@@ -117,6 +117,12 @@ fn a_phone_is_listed_and_read_without_changing_it() {
     assert_eq!(folder.snapshot(), before);
 
     assert_eq!(phone.name(), "Samsung SM-TEST");
+    let card = phone.card();
+    assert_eq!(
+        (card.name.as_str(), card.bytes_total),
+        ("Samsung SM-TEST", 1 << 40)
+    );
+    assert!(card.bytes_used < card.bytes_total, "{card:?}");
     let shown = phone.shown_file("DCIM/Camera/a.jpg");
     assert_eq!(shown, "Samsung SM-TEST : DCIM/Camera/a.jpg");
 }

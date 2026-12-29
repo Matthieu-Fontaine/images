@@ -240,7 +240,7 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 - **Open from the analysis to the end of the copy**, since the numbers of the files are only sure while it is. Unplugging it in between means analysing again.
 - **Thumbnails** are not even listed: on a real phone, they were half of the images.
 - **What was read is remembered** in `.local/data/phones.sqlite`, by phone, path, size and date, whether the analysis or the copy read it. The next import does not read it again, but still checks that the library has it, and does not count it in the progress. The number of folders of the latest whole listing is kept too: without it, the first search has no percentage. This file is apart from the index, so an older version of the application can still open the index. Losing it only costs time.
-- **Finding phones**: the page asks for the list every 2 seconds while the choice of the source is shown. It comes from the USB ports and asks nothing to the phones, so only their brand is known then.
+- **Finding phones**: the page asks for the list every 2 seconds while the choice of the source is shown. It comes from the USB ports, which only know the brand. Each new phone is then opened for a moment, to show its model and the space used; a locked one is asked again until it answers. Nothing is listed before the user asks for it.
 - **One phone at a time**, always in a folder of its own name.
 - **Asynchronous library**: the import works in a thread of its own, so each phone has a small runtime that runs one request after the other.
 - **Name**: brand and model. `mtp-rs` does not give the name chosen by the user.
@@ -306,6 +306,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `DELETE /api/import` | Closes the latest result. Nothing happens during an analysis or a copy |
 | `POST /api/import/analysis` `{"sources":[path]}` | Looks for what is new in these folders. Changes nothing |
 | `GET /api/import/phones` | Phones plugged into this computer: `id` and `name` |
+| `GET /api/import/phones/{id}` | `ready` with the model and the space used, or `waiting` with the reason, usually a locked phone |
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
