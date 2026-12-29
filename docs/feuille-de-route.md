@@ -82,6 +82,8 @@ Rafales et prises presque identiques, que Doublons ne voit pas.
 ### Favoris (envisagés)
 - [ ] Je marque une photo comme favorite et je retrouve mes favoris.
 
+### Idee
+Pouvoir selectionner un fichier dans chronologie
 
 ## Réseau et Raspberry Pi
 - [ ] Le serveur tourne sur le Raspberry Pi.
