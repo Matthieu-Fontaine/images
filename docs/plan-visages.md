@@ -1,0 +1,65 @@
+# Plan des visages
+
+Écrit le 29 décembre 2026. Choix proposés, à confirmer après l'essai.
+
+> **Raspberry Pi non pris en compte.** Les durées ci-dessous sont celles du PC.
+
+## But
+Regrouper les photos d'une même personne, donner un nom à chaque groupe et corriger les erreurs. Tout est calculé en local. Aucune photo n'est modifiée ni déplacée.
+
+## Fonctionnement
+1. Un bouton de l'onglet Visages lance l'analyse, qui ne fait que lire les photos. Elle peut être arrêtée et reprise.
+2. Un premier modèle trouve les visages. Un second calcule l'empreinte de chacun : une liste de nombres, proche pour deux photos d'une même personne.
+3. Les visages proches forment des groupes, que l'utilisateur nomme et corrige. Un nouveau calcul ne défait jamais ses corrections.
+
+## Choix
+| Sujet | Choix | Écarté |
+|---|---|---|
+| Trouver les visages | YuNet, version de mai 2026 (0,2 Mo, MIT) | Version de 2023 : limitée à 640 pixels, elle manque les petits visages ; SCRFD : non commercial |
+| Reconnaître | AuraFace ou SFace (Apache 2.0) : **à décider après l'essai** | Modèles d'InsightFace : non commerciaux |
+| Moteur de calcul | `rten` 0.28, entièrement en Rust. Demande Rust 1.94 au lieu de 1.90 | `ort` : bibliothèque C++ ; `rten` 0.24 : refuse SFace |
+| Modèles | Dans `.local/models`, avec contrôle de leur empreinte | Dans Git : dépôt alourdi pour toujours |
+| Image analysée | L'original, réduit à 1 280 pixels pour trouver les visages | La miniature : 480 pixels, trop peu pour un groupe |
+| Lancement | À part du scan | Dans le scan : bien plus long |
+| Visages, noms et corrections | `.photo-journal/faces.sqlite` : ils suivent la bibliothèque | `.local/data` : noms perdus si on l'efface |
+| Lien avec la photo | Son contenu, pas son chemin : un déplacement ne perd rien | Son chemin |
+
+Les modèles doivent être utilisables à titre personnel et commercial. Les photos d'entraînement de ces modèles ne sont pas publiques : leurs auteurs disent « jeu de données commercial » pour AuraFace, et ne précisent rien sur la fiche de SFace.
+
+Le moteur, l'installation des modèles et l'analyse en arrière-plan sont écrits à part des visages, pour servir aussi à la recherche par contenu. Celle-ci aura son propre modèle.
+
+## Essai du 29 décembre 2026
+Programme jetable, en lecture seule, sur 85 photos réelles. Les 92 fichiers du dossier sont inchangés (contenu, taille, date).
+
+| Taille de l'image | Visages trouvés | Durée par photo |
+|---|---|---|
+| 640 | 96 | 46 ms |
+| 1 280 | 129 | 107 ms |
+| 1 920 | 133 | 197 ms |
+
+S'y ajoutent 78 ms par photo pour lire et décoder.
+
+Deux visages d'une même photo sont presque toujours deux personnes : les réunir est donc un signe d'erreur. Sur 128 visages d'au moins 40 pixels :
+
+| Modèle | Seuil | Groupes | Visages seuls | Réunis dans une même photo | Durée par visage |
+|---|---|---|---|---|---|
+| AuraFace | 0,32 (prudent) | 23 | 57 | 1 | 75 ms |
+| AuraFace | 0,25 (large) | 32 | 30 | 7 | 75 ms |
+| SFace | 0,45 (prudent) | 26 | 54 | 2 | 10 ms |
+| SFace | 0,363 (large) | 33 | 31 | 4 | 10 ms |
+
+Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils ne disent pas si un groupe est juste. C'est à l'utilisateur d'en juger.
+
+## Étapes
+- [ ] 1. **Essai** : modèles, moteur, durée. Reste à choisir le modèle.
+- [ ] 2. **Analyse** : visages, empreintes, enregistrement, arrêt et reprise.
+- [ ] 3. **Regroupement**.
+- [ ] 4. **Interface** : groupes, noms, photos d'une personne.
+- [ ] 5. **Corrections**, avec annulation.
+- [ ] 6. **Plein écran** : personnes présentes sur la photo.
+
+## Limites
+- **Enfants** : une même personne à des âges éloignés formera sans doute plusieurs groupes, à fusionner. Pas mesuré.
+- **Vidéos et photos HEIC** : non analysées.
+- **Photo modifiée** : son contenu change, elle est analysée comme une nouvelle photo.
+- **Sous-dossier ouvert comme bibliothèque** : il a ses propres noms.
