@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::ops::ControlFlow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use photo_core::import::must_compare;
@@ -13,7 +13,8 @@ use photo_core::media_kind::MediaKind;
 use photo_core::relative_path::RelativePath;
 use serde::Serialize;
 
-use super::sources::{Sources, shown};
+use super::source::{Source, described_folder};
+use super::sources::Sources;
 use crate::originals::{self, Found, IssueReason};
 use crate::scan::{self, Location, ScanError};
 use crate::store::{KnownFile, Store, StoreError};
@@ -22,8 +23,8 @@ use crate::store::{KnownFile, Store, StoreError};
 pub enum AnalysisError {
     #[error("analyse arrêtée")]
     Stopped,
-    #[error("le dossier « {} » est devenu inaccessible ({source})", shown(path))]
-    Unreachable { path: PathBuf, source: io::Error },
+    #[error("{place} est devenu inaccessible ({source})")]
+    Unreachable { place: String, source: io::Error },
     #[error(transparent)]
     Inventory(ScanError),
     #[error(transparent)]
@@ -50,7 +51,7 @@ pub enum Progress {
 /// A file of a source, relative to that source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceFile {
-    /// Position in [`Sources::folders`].
+    /// Its position, for [`Sources::get`].
     pub source: usize,
     pub path: RelativePath,
     pub kind: MediaKind,
@@ -132,9 +133,9 @@ impl Analysis {
         }
     }
 
-    fn report(&mut self, folder: &Path, path: &str, reason: &IssueReason) {
+    fn report(&mut self, source: &dyn Source, path: &str, reason: &IssueReason) {
         self.problems.push(SourceProblem {
-            path: shown(&folder.join(path)),
+            path: source.shown_file(path),
             reason: reason.to_string(),
         });
     }
@@ -164,7 +165,7 @@ pub fn analyse(
     };
 
     let mut analysis = Analysis::default();
-    let files = list(location, sources, stop, &mut analysis, progress)?;
+    let files = list(sources, stop, &mut analysis, progress)?;
 
     let sizes: Vec<_> = files.iter().map(|file| file.stamp.size).collect();
     let library_sizes = library.by_size.keys().copied().collect();
@@ -190,9 +191,9 @@ pub fn analyse(
             analysis.new.push(file.clone());
             continue;
         }
-        let folder = &sources.folders()[file.source];
+        let source = sources.get(file.source);
         let before = bytes_read;
-        let hash = hash_file(folder, &file.path, stop, &mut |length| {
+        let mut each = |length| {
             bytes_read += length;
             progress(Progress::Comparing {
                 finished,
@@ -200,6 +201,9 @@ pub fn analyse(
                 bytes_read,
                 bytes_total,
             });
+        };
+        let hash = hash_blocks(stop, &mut each, |block| {
+            source.read_blocks(&file.path, block)
         });
         match hash {
             Ok(None) => return Err(AnalysisError::Stopped),
@@ -214,8 +218,8 @@ pub fn analyse(
             }
             Err(reason) => {
                 // One bad file is normal; an unplugged disk must stop everything.
-                check(folder)?;
-                analysis.report(folder, file.path.as_str(), &reason);
+                check(source)?;
+                analysis.report(source, file.path.as_str(), &reason);
             }
         }
         // Exact again, even if the file could not be read to its end.
@@ -234,25 +238,24 @@ pub fn analyse(
 /// Photos and videos of all the sources, always in the same order: of several
 /// identical files, the first one is copied.
 fn list(
-    location: &Location,
     sources: &Sources,
     stop: &AtomicBool,
     analysis: &mut Analysis,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Vec<SourceFile>, AnalysisError> {
     let mut files = Vec::new();
-    for (source, folder) in sources.folders().iter().enumerate() {
-        for found in originals::walk(folder, location.data_dir()) {
+    for (index, source) in sources.iter().enumerate() {
+        for found in source.files() {
             if stop.load(Ordering::Relaxed) {
                 return Err(AnalysisError::Stopped);
             }
             match found {
                 Found::Media { path, stamp, .. } if stamp.size == 0 => {
-                    analysis.report(folder, path.as_str(), &IssueReason::Empty);
+                    analysis.report(source, path.as_str(), &IssueReason::Empty);
                 }
                 Found::Media { kind, path, stamp } => {
                     files.push(SourceFile {
-                        source,
+                        source: index,
                         path,
                         kind,
                         stamp,
@@ -266,8 +269,8 @@ fn list(
                         .or_default() += 1;
                 }
                 Found::Issue(issue) => {
-                    check(folder)?;
-                    analysis.report(folder, &issue.path, &issue.reason);
+                    check(source)?;
+                    analysis.report(source, &issue.path, &issue.reason);
                 }
             }
         }
@@ -302,7 +305,7 @@ impl Library<'_> {
             if originals::unchanged_file(self.root, &file.path, file.stamp).is_ok() {
                 return Ok(true);
             }
-            check(self.root)?;
+            check_library(self.root)?;
         }
         Ok(false)
     }
@@ -319,7 +322,7 @@ fn read_missing_hashes(
         match hash_file(root, &file.path, stop, &mut |_| {}) {
             Ok(None) => return Err(AnalysisError::Stopped),
             Ok(hash) => file.hash = hash,
-            Err(_) => check(root)?,
+            Err(_) => check_library(root)?,
         }
     }
     files.retain(|file| file.hash.is_some());
@@ -334,8 +337,19 @@ pub fn hash_file(
     stop: &AtomicBool,
     each: &mut dyn FnMut(u64),
 ) -> Result<Option<blake3::Hash>, IssueReason> {
+    hash_blocks(stop, each, |block| {
+        originals::read_blocks(root, path, block)
+    })
+}
+
+/// Same, for a file that `read` gives block by block.
+fn hash_blocks(
+    stop: &AtomicBool,
+    each: &mut dyn FnMut(u64),
+    read: impl FnOnce(&mut dyn FnMut(&[u8]) -> ControlFlow<()>) -> Result<ControlFlow<()>, IssueReason>,
+) -> Result<Option<blake3::Hash>, IssueReason> {
     let mut hasher = blake3::Hasher::new();
-    let end = originals::read_blocks(root, path, |block| {
+    let end = read(&mut |block| {
         if stop.load(Ordering::Relaxed) {
             return ControlFlow::Break(());
         }
@@ -346,9 +360,16 @@ pub fn hash_file(
     Ok(end.is_continue().then(|| hasher.finalize()))
 }
 
-fn check(folder: &Path) -> Result<(), AnalysisError> {
-    originals::check_root(folder).map_err(|source| AnalysisError::Unreachable {
-        path: folder.to_owned(),
+fn check(source: &dyn Source) -> Result<(), AnalysisError> {
+    source.check().map_err(|error| AnalysisError::Unreachable {
+        place: source.described(),
+        source: error,
+    })
+}
+
+fn check_library(root: &Path) -> Result<(), AnalysisError> {
+    originals::check_root(root).map_err(|source| AnalysisError::Unreachable {
+        place: described_folder(root),
         source,
     })
 }

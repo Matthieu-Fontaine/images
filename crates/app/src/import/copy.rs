@@ -17,7 +17,8 @@ use serde::Serialize;
 
 use super::analysis::{SourceFile, SourceProblem};
 use super::files::{self, CopyError};
-use super::sources::{Sources, shown};
+use super::source::Source;
+use super::sources::Sources;
 use crate::arrange::files::stamp_of;
 use crate::arrange::journal::{Journal, JournalError, PlannedCopy};
 use crate::originals;
@@ -82,7 +83,7 @@ pub fn copy_all(
     let bytes_total: u64 = new.iter().map(|file| file.stamp.size).sum();
     let mut bytes_before = 0;
     for (index, ((file, copy), id)) in new.iter().zip(&copies).zip(plan.ids).enumerate() {
-        let source = &sources.folders()[file.source];
+        let source = sources.get(file.source);
         let mut bytes_read = 0;
         let result = if stop.load(Ordering::Relaxed) {
             Err(CopyError::Stopped)
@@ -137,16 +138,16 @@ pub fn copy_all(
 }
 
 /// `None` if only this file is concerned.
-fn reason_to_stop(error: &CopyError, source: &Path) -> Option<String> {
+fn reason_to_stop(error: &CopyError, source: &dyn Source) -> Option<String> {
     if matches!(error, CopyError::Stopped) {
         Some(error.to_string())
     } else if error.is_disk_full() {
         Some("le disque de la bibliothèque est plein".to_owned())
     } else {
-        let lost = originals::check_root(source).err()?;
+        let lost = source.check().err()?;
         Some(format!(
-            "le dossier « {} » est devenu inaccessible ({lost})",
-            shown(source)
+            "{} est devenu inaccessible ({lost})",
+            source.described()
         ))
     }
 }
@@ -157,7 +158,7 @@ fn plan(folder: &RelativePath, sources: &Sources, new: &[SourceFile]) -> Vec<Pla
         .into_iter()
         .zip(new)
         .map(|(destination, file)| PlannedCopy {
-            source: shown(&file.path.under(&sources.folders()[file.source])),
+            source: sources.get(file.source).shown_file(file.path.as_str()),
             destination,
             stamp: file.stamp,
         })

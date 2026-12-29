@@ -179,7 +179,8 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 
 ```
 core/import              which files must be compared by content, where each one goes, what is a copy
-app/import/sources       folders the user may choose
+app/import/source        what an import needs from the place it reads: the `Source` trait, and folders
+app/import/sources       places the user may choose
 app/import/analysis      compares them with the library
 app/import/copy          the whole operation, and recovery
 app/import/files         the only code that adds files to the library
@@ -191,6 +192,7 @@ app/web/api/import       requests
 
 ### Analysis
 
+- **Any place**: the analysis and the copy only know the `Source` trait, which lists and reads. A folder of the computer is the only kind for now; the phone is the next one *(planned)*. The trait has no function that writes, so nothing in the import can change a source.
 - **Sources**: refused if one contains the library or is inside it, or if one is inside another, links included. Otherwise a file could be met twice, or be its own twin.
 - **Inventory first**: the analysis starts with that of a scan, which opens no file. It then knows what was added, moved or removed since the last scan. New files stay pending until the next one.
 - **Sizes, then contents**: a file whose size is met nowhere else is new, and is not read. The others are hashed whole. A file of the library that no scan has read yet is hashed too, so an unfinished scan does not give a wrong answer.

@@ -15,7 +15,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Refonte de l'interface](#refonte-de-linterface) | Terminée le 29 décembre 2026 |
 | [Sélection dans la Chronologie](#sélection-dans-la-chronologie) | Terminée le 29 décembre 2026 |
 | [Déplacement en plein écran](#déplacement-en-plein-écran) | Terminée le 29 décembre 2026 |
-| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
+| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | En cours : [plan](plan-importation.md#importation-depuis-le-téléphone) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
 Ce qui est remis à plus tard, hors de ces fonctionnalités, est dans [À régler plus tard](#à-régler-plus-tard).

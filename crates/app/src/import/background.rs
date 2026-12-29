@@ -12,7 +12,8 @@ use super::analysis::{
     Analysis, AnalysisError, Ignored, Progress, SourceProblem, Summary, analyse,
 };
 use super::copy::{CopyProgress, Report, copy_all};
-use super::sources::{Sources, shown};
+use super::source::Source;
+use super::sources::Sources;
 use crate::scan::{Location, Scanner};
 use crate::store::Store;
 
@@ -120,11 +121,7 @@ impl Importer {
             let end = match result {
                 Ok(Ok(analysis)) => State {
                     status: ImportStatus::Ready {
-                        sources: sources
-                            .folders()
-                            .iter()
-                            .map(|folder| shown(folder))
-                            .collect(),
+                        sources: sources.iter().map(Source::shown).collect(),
                         summary: analysis.summary(),
                     },
                     prepared: Some(Prepared {

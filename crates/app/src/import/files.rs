@@ -11,8 +11,9 @@ use photo_core::inventory::JOURNAL_FOLDER;
 use photo_core::relative_path::RelativePath;
 
 use super::analysis::{SourceFile, hash_file};
+use super::source::Source;
 use crate::arrange::files::{MissingFolder, MoveError, prepare_folder, rename, sync_folders};
-use crate::originals::{self, IssueReason};
+use crate::originals::IssueReason;
 
 /// Where every copy is written before it gets its name: in the journal's folder,
 /// so on the same disk, and never taken for a photo by a scan.
@@ -64,14 +65,14 @@ impl From<IssueReason> for CopyError {
 /// then from the copy.
 pub fn copy(
     root: &Path,
-    source: &Path,
+    source: &dyn Source,
     file: &SourceFile,
     destination: &RelativePath,
     stop: &AtomicBool,
     each: &mut dyn FnMut(u64),
 ) -> Result<(), CopyError> {
     // What is copied is what the analysis saw.
-    originals::unchanged_file(source, &file.path, file.stamp)?;
+    source.check_unchanged(&file.path, file.stamp)?;
     let hash = write_draft(root, source, file, stop, each)?;
     // The system may answer from its memory rather than from the disk: this
     // finds a faulty copy, not every faulty disk.
@@ -91,7 +92,7 @@ pub fn copy(
 /// Copies the content and the date, and waits until the disk has them.
 fn write_draft(
     root: &Path,
-    source: &Path,
+    source: &dyn Source,
     file: &SourceFile,
     stop: &AtomicBool,
     each: &mut dyn FnMut(u64),
@@ -99,7 +100,7 @@ fn write_draft(
     let mut draft = create_draft(root).map_err(CopyError::Draft)?;
     let mut hasher = blake3::Hasher::new();
     let mut failure = None;
-    let end = originals::read_blocks(source, &file.path, |block| {
+    let end = source.read_blocks(&file.path, &mut |block| {
         if stop.load(Ordering::Relaxed) {
             return ControlFlow::Break(());
         }
