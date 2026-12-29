@@ -1,5 +1,6 @@
 //! JSON API used by the interface.
 
+mod import;
 mod moves;
 mod videos;
 
@@ -41,6 +42,9 @@ pub fn router(state: AppState) -> Router {
         .route("/library-folders", get(moves::library_folders))
         .route("/moves", post(moves::move_photos))
         .route("/moves/check", post(moves::check))
+        .route("/import", get(import::status))
+        .route("/import/analysis", post(import::analyse))
+        .route("/import/stop", post(import::stop))
         .route("/history", get(moves::history))
         .route("/history/{id}", get(moves::operation))
         .route("/history/{id}/undo", post(moves::undo))
@@ -89,7 +93,7 @@ impl ApiError {
     fn busy() -> Self {
         Self::new(
             StatusCode::CONFLICT,
-            "Un scan ou un déplacement est en cours. Réessayez quand il sera terminé.",
+            "Un scan, un déplacement ou une importation est en cours. Réessayez quand il sera terminé.",
         )
     }
 }
@@ -137,6 +141,19 @@ async fn query<T: Send + 'static>(
         Ok(Json(read(&store, &root)?))
     })
     .await
+}
+
+/// The selected library, checked to be reachable.
+fn location(state: &AppState) -> Result<Location, ApiError> {
+    let root = state
+        .store
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .selected_library()?
+        .ok_or_else(ApiError::no_library)?;
+    Location::new(Path::new(&root), &state.data_dir).map_err(|error: ScanError| {
+        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
+    })
 }
 
 #[derive(Serialize)]
@@ -211,6 +228,8 @@ async fn choose_library(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .select_library(location.root_name())?;
+        // What was new for the other library may not be for this one.
+        state.importer.forget();
         drop(reservation);
         start(&state, location.root_name())
     })

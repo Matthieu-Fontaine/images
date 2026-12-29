@@ -273,6 +273,7 @@ pub fn take_inventory(
                 }
                 progress(summary.seen());
             }
+            Found::Other { .. } => {}
             Found::Issue(issue) => {
                 writer.keep_unverified(&issue.path)?;
                 writer.save_issue(&issue.path, &issue.reason.to_string())?;

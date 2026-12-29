@@ -16,13 +16,18 @@ const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 /// How much of a video is in memory at once.
 pub const BLOCK_BYTES: usize = 1024 * 1024;
 
-/// Something met while walking the library. Other files are silently ignored.
+/// Something met while walking a folder.
 #[derive(Debug)]
 pub enum Found {
     Media {
         kind: MediaKind,
         path: RelativePath,
         stamp: FileStamp,
+    },
+    /// Neither a photo nor a video: the application leaves it alone.
+    Other {
+        /// In lower case, without the dot.
+        extension: Option<String>,
     },
     Issue(Issue),
 }
@@ -49,6 +54,8 @@ pub enum IssueReason {
     ChangedWhileReading,
     #[error("modifié depuis le dernier scan")]
     ChangedSinceScan,
+    #[error("fichier vide (0 octet)")]
+    Empty,
 }
 
 /// Checks that the root is a folder whose content can be listed right now.
@@ -262,7 +269,7 @@ fn read_stable(file: &mut File) -> io::Result<Result<Vec<u8>, IssueReason>> {
     })
 }
 
-/// Walks the library without opening any file: names, sizes and dates come from
+/// Walks a folder without opening any file: names, sizes and dates come from
 /// the folders. Symbolic links are not followed. `excluded` is the application's
 /// own data folder, whose thumbnails must not be taken for photos.
 pub fn walk<'a>(root: &'a Path, excluded: &'a Path) -> impl Iterator<Item = Found> + 'a {
@@ -293,7 +300,12 @@ fn inspect(root: &Path, entry: &DirEntry) -> Option<Found> {
         return None;
     }
     let path = entry.path();
-    let kind = MediaKind::from_extension(path.extension()?.to_str()?)?;
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    let Some(kind) = extension.and_then(MediaKind::from_extension) else {
+        return Some(Found::Other {
+            extension: extension.map(str::to_lowercase),
+        });
+    };
 
     let Some(relative) = path.strip_prefix(root).ok().and_then(RelativePath::new) else {
         return Some(issue(root, path, IssueReason::InvalidName));

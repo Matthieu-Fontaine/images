@@ -1,0 +1,518 @@
+//! Finds what is new in the sources. Reads only: neither the sources nor the
+//! files of the library are changed.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use photo_core::import::must_compare;
+use photo_core::inventory::FileStamp;
+use photo_core::media_kind::MediaKind;
+use photo_core::relative_path::RelativePath;
+use serde::Serialize;
+
+use super::sources::{Sources, shown};
+use crate::originals::{self, Found, IssueReason};
+use crate::scan::{self, Location, ScanError};
+use crate::store::{KnownFile, Store, StoreError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum AnalysisError {
+    #[error("analyse arrêtée")]
+    Stopped,
+    #[error("le dossier « {} » est devenu inaccessible ({source})", shown(path))]
+    Unreachable { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    Inventory(ScanError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// How far an analysis has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "step", rename_all = "snake_case")]
+pub enum Progress {
+    /// Making sure the index matches the library.
+    Library { found: usize },
+    /// Listing the sources. The total is not known yet.
+    Listing { found: usize },
+    /// Reading the files that may already be in the library.
+    Comparing {
+        finished: usize,
+        total: usize,
+        bytes_read: u64,
+        bytes_total: u64,
+    },
+}
+
+/// A file of a source, relative to that source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFile {
+    /// Position in [`Sources::folders`].
+    pub source: usize,
+    pub path: RelativePath,
+    pub kind: MediaKind,
+    pub stamp: FileStamp,
+}
+
+/// What was found in the sources.
+#[derive(Debug, Default)]
+pub struct Analysis {
+    /// To copy: absent from the library, and each content only once.
+    pub new: Vec<SourceFile>,
+    /// Kinds of the files whose content is in the library.
+    present: Vec<MediaKind>,
+    /// Kinds of the files identical to a new one, elsewhere in the sources.
+    repeated: Vec<MediaKind>,
+    ignored: BTreeMap<String, usize>,
+    problems: Vec<SourceProblem>,
+}
+
+/// What the user must know before confirming.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Summary {
+    pub photos: Tally,
+    pub videos: Tally,
+    pub bytes_to_copy: u64,
+    /// Files that are neither photos nor videos, most numerous first.
+    pub ignored: Vec<Ignored>,
+    /// Files and folders that could not be read, hence not imported.
+    pub problems: Vec<SourceProblem>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Tally {
+    pub new: usize,
+    pub present: usize,
+    pub repeated: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ignored {
+    /// Empty for files without one.
+    pub extension: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SourceProblem {
+    /// Whole path, since there can be several sources.
+    pub path: String,
+    pub reason: String,
+}
+
+impl Analysis {
+    pub fn summary(&self) -> Summary {
+        let tally = |kind| {
+            let count = |kinds: &[MediaKind]| kinds.iter().filter(|other| **other == kind).count();
+            Tally {
+                new: self.new.iter().filter(|file| file.kind == kind).count(),
+                present: count(&self.present),
+                repeated: count(&self.repeated),
+            }
+        };
+        let mut ignored: Vec<_> = self
+            .ignored
+            .iter()
+            .map(|(extension, count)| Ignored {
+                extension: extension.clone(),
+                count: *count,
+            })
+            .collect();
+        // This sort keeps the alphabetical order between equal numbers.
+        ignored.sort_by_key(|ignored| std::cmp::Reverse(ignored.count));
+        Summary {
+            photos: tally(MediaKind::Photo),
+            videos: tally(MediaKind::Video),
+            bytes_to_copy: self.new.iter().map(|file| file.stamp.size).sum(),
+            ignored,
+            problems: self.problems.clone(),
+        }
+    }
+
+    fn report(&mut self, folder: &Path, path: &str, reason: &IssueReason) {
+        self.problems.push(SourceProblem {
+            path: shown(&folder.join(path)),
+            reason: reason.to_string(),
+        });
+    }
+}
+
+/// Compares the sources with the library. Setting `stop` ends it early, without
+/// a result.
+pub fn analyse(
+    store: &mut Store,
+    location: &Location,
+    sources: &Sources,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Analysis, AnalysisError> {
+    // What changed since the last scan matters: a photo added by hand must not
+    // be imported again, and a photo removed is no longer present.
+    scan::take_inventory(store, location, stop, &mut |found| {
+        progress(Progress::Library { found });
+    })
+    .map_err(|error| match error {
+        ScanError::Interrupted => AnalysisError::Stopped,
+        error => AnalysisError::Inventory(error),
+    })?;
+    let mut library = Library {
+        root: location.root(),
+        by_size: store.files_by_size(location.root_name())?,
+    };
+
+    let mut analysis = Analysis::default();
+    let files = list(location, sources, stop, &mut analysis, progress)?;
+
+    let sizes: Vec<_> = files.iter().map(|file| file.stamp.size).collect();
+    let library_sizes = library.by_size.keys().copied().collect();
+    let to_compare = must_compare(&sizes, &library_sizes);
+
+    let compared = || {
+        files
+            .iter()
+            .zip(&to_compare)
+            .filter(|(_, compare)| **compare)
+    };
+    let total = compared().count();
+    let bytes_total = compared().map(|(file, _)| file.stamp.size).sum();
+    let (mut finished, mut bytes_read) = (0, 0);
+    // Contents already met in the sources.
+    let mut met = HashSet::new();
+
+    for (file, compare) in files.iter().zip(&to_compare) {
+        if stop.load(Ordering::Relaxed) {
+            return Err(AnalysisError::Stopped);
+        }
+        if !compare {
+            analysis.new.push(file.clone());
+            continue;
+        }
+        let folder = &sources.folders()[file.source];
+        let before = bytes_read;
+        let hash = hash_file(folder, &file.path, stop, &mut |length| {
+            bytes_read += length;
+            progress(Progress::Comparing {
+                finished,
+                total,
+                bytes_read,
+                bytes_total,
+            });
+        });
+        match hash {
+            Ok(None) => return Err(AnalysisError::Stopped),
+            Ok(Some(hash)) => {
+                if library.contains(file.stamp.size, &hash, stop)? {
+                    analysis.present.push(file.kind);
+                } else if met.insert(hash) {
+                    analysis.new.push(file.clone());
+                } else {
+                    analysis.repeated.push(file.kind);
+                }
+            }
+            Err(reason) => {
+                // One bad file is normal; an unplugged disk must stop everything.
+                check(folder)?;
+                analysis.report(folder, file.path.as_str(), &reason);
+            }
+        }
+        // Exact again, even if the file could not be read to its end.
+        bytes_read = before + file.stamp.size;
+        finished += 1;
+        progress(Progress::Comparing {
+            finished,
+            total,
+            bytes_read,
+            bytes_total,
+        });
+    }
+    Ok(analysis)
+}
+
+/// Photos and videos of all the sources, always in the same order: of several
+/// identical files, the first one is copied.
+fn list(
+    location: &Location,
+    sources: &Sources,
+    stop: &AtomicBool,
+    analysis: &mut Analysis,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Vec<SourceFile>, AnalysisError> {
+    let mut files = Vec::new();
+    for (source, folder) in sources.folders().iter().enumerate() {
+        for found in originals::walk(folder, location.data_dir()) {
+            if stop.load(Ordering::Relaxed) {
+                return Err(AnalysisError::Stopped);
+            }
+            match found {
+                Found::Media { path, stamp, .. } if stamp.size == 0 => {
+                    analysis.report(folder, path.as_str(), &IssueReason::Empty);
+                }
+                Found::Media { kind, path, stamp } => {
+                    files.push(SourceFile {
+                        source,
+                        path,
+                        kind,
+                        stamp,
+                    });
+                    progress(Progress::Listing { found: files.len() });
+                }
+                Found::Other { extension } => {
+                    *analysis
+                        .ignored
+                        .entry(extension.unwrap_or_default())
+                        .or_default() += 1;
+                }
+                Found::Issue(issue) => {
+                    check(folder)?;
+                    analysis.report(folder, &issue.path, &issue.reason);
+                }
+            }
+        }
+    }
+    files.sort_by(|one, other| {
+        (one.source, one.path.as_str()).cmp(&(other.source, other.path.as_str()))
+    });
+    Ok(files)
+}
+
+/// What the library already holds.
+struct Library<'a> {
+    root: &'a Path,
+    by_size: HashMap<u64, Vec<KnownFile>>,
+}
+
+impl Library<'_> {
+    /// Whether this content is really in the library. The user may erase the
+    /// source because of this answer, so a file counts only if it is still on
+    /// the disk as the index knows it.
+    fn contains(
+        &mut self,
+        size: u64,
+        hash: &blake3::Hash,
+        stop: &AtomicBool,
+    ) -> Result<bool, AnalysisError> {
+        let Some(files) = self.by_size.get_mut(&size) else {
+            return Ok(false);
+        };
+        read_missing_hashes(self.root, files, stop)?;
+        for file in files.iter().filter(|file| file.hash == Some(*hash)) {
+            if originals::unchanged_file(self.root, &file.path, file.stamp).is_ok() {
+                return Ok(true);
+            }
+            check(self.root)?;
+        }
+        Ok(false)
+    }
+}
+
+/// Reads the files that no scan has read yet, once. One that cannot be read is
+/// forgotten: at worst its twin is copied, which loses nothing.
+fn read_missing_hashes(
+    root: &Path,
+    files: &mut Vec<KnownFile>,
+    stop: &AtomicBool,
+) -> Result<(), AnalysisError> {
+    for file in files.iter_mut().filter(|file| file.hash.is_none()) {
+        match hash_file(root, &file.path, stop, &mut |_| {}) {
+            Ok(None) => return Err(AnalysisError::Stopped),
+            Ok(hash) => file.hash = hash,
+            Err(_) => check(root)?,
+        }
+    }
+    files.retain(|file| file.hash.is_some());
+    Ok(())
+}
+
+/// `None` if `stop` was set before the end. Calls `each` with the length of
+/// every block read.
+fn hash_file(
+    root: &Path,
+    path: &RelativePath,
+    stop: &AtomicBool,
+    each: &mut dyn FnMut(u64),
+) -> Result<Option<blake3::Hash>, IssueReason> {
+    let mut hasher = blake3::Hasher::new();
+    let end = originals::read_blocks(root, path, |block| {
+        if stop.load(Ordering::Relaxed) {
+            return ControlFlow::Break(());
+        }
+        hasher.update(block);
+        each(block.len() as u64);
+        ControlFlow::Continue(())
+    })?;
+    Ok(end.is_continue().then(|| hasher.finalize()))
+}
+
+fn check(folder: &Path) -> Result<(), AnalysisError> {
+    originals::check_root(folder).map_err(|source| AnalysisError::Unreachable {
+        path: folder.to_owned(),
+        source,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scan::tests::Fixture;
+    use crate::test_support::TestFolder;
+
+    fn run(fixture: &mut Fixture, folders: &[&TestFolder]) -> Analysis {
+        let location = fixture.location();
+        let folders: Vec<_> = folders.iter().map(|usb| usb.path().to_owned()).collect();
+        let sources = Sources::new(&location, &folders).unwrap();
+        let stop = AtomicBool::new(false);
+        analyse(&mut fixture.store, &location, &sources, &stop, &mut |_| {}).unwrap()
+    }
+
+    fn new_paths(analysis: &Analysis) -> Vec<(usize, &str)> {
+        let files = analysis.new.iter();
+        files
+            .map(|file| (file.source, file.path.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn sorts_the_sources_by_content_and_changes_nothing() {
+        let mut fixture = Fixture::new(&[]);
+        fixture.library.write("Été/known.jpg", b"known content");
+        fixture.library.write("film.mp4", b"known video");
+        fixture.scan();
+        let (usb, card) = (TestFolder::new(), TestFolder::new());
+        usb.write("DCIM/renamed.jpg", b"known content");
+        // As long as a known one, but different.
+        usb.write("DCIM/same size.jpg", b"other content");
+        usb.write("DCIM/unique.HEIC", b"a size of its own");
+        usb.write("DCIM/clip.mp4", b"known video");
+        usb.write("cv.pdf", b"pdf");
+        usb.write("a.GIF", b"gif");
+        usb.write("b.gif", b"gif");
+        usb.write("no extension", b"text");
+        usb.write("empty.jpg", b"");
+        card.write("copy.jpg", b"other content");
+        card.write("new.mov", b"new video of the card");
+        let before = [&fixture.library, &usb, &card].map(TestFolder::snapshot);
+
+        let analysis = run(&mut fixture, &[&usb, &card]);
+        assert_eq!(
+            new_paths(&analysis),
+            [
+                (0, "DCIM/same size.jpg"),
+                (0, "DCIM/unique.HEIC"),
+                (1, "new.mov")
+            ]
+        );
+        let summary = analysis.summary();
+        let tally = |new, present, repeated| Tally {
+            new,
+            present,
+            repeated,
+        };
+        assert_eq!(summary.photos, tally(2, 1, 1));
+        assert_eq!(summary.videos, tally(1, 1, 0));
+        assert_eq!(summary.bytes_to_copy, 13 + 17 + 21);
+        let ignored = summary.ignored.iter();
+        let ignored: Vec<_> = ignored
+            .map(|ignored| (ignored.extension.as_str(), ignored.count))
+            .collect();
+        assert_eq!(ignored, [("gif", 2), ("", 1), ("pdf", 1)]);
+        assert_eq!(summary.problems.len(), 1);
+        assert!(summary.problems[0].path.ends_with("empty.jpg"));
+
+        let after = [&fixture.library, &usb, &card].map(TestFolder::snapshot);
+        assert_eq!(after, before);
+    }
+
+    /// The source may be erased afterwards: a photo that has left the library
+    /// must not be said to be there.
+    #[test]
+    fn a_photo_no_longer_in_the_library_is_new() {
+        let mut fixture = Fixture::new(&["kept.jpg"]);
+        fixture.library.write("removed.jpg", b"first photo");
+        fixture.library.write("edited.jpg", b"second photo");
+        fixture.scan();
+        fixture.library.rename("removed.jpg", "removed.away");
+        fixture.library.write("edited.jpg", b"SECOND photo");
+        // Written too soon after the first version to get another date on Linux.
+        fixture.library.set_modified("edited.jpg", 1_000);
+        let usb = TestFolder::new();
+        usb.write("a.jpg", b"first photo");
+        usb.write("b.jpg", b"second photo");
+        usb.write("c.jpg", b"SECOND photo");
+
+        let analysis = run(&mut fixture, &[&usb]);
+        assert_eq!(new_paths(&analysis), [(0, "a.jpg"), (0, "b.jpg")]);
+        assert_eq!(analysis.present.len(), 1);
+    }
+
+    /// Between the inventory and the comparison, which can last an hour.
+    #[test]
+    fn a_photo_removed_during_the_analysis_does_not_count() {
+        let mut fixture = Fixture::new(&["a.jpg", "b.jpg"]);
+        fixture.scan();
+        let location = fixture.location();
+        let mut library = Library {
+            root: location.root(),
+            by_size: fixture.store.files_by_size(location.root_name()).unwrap(),
+        };
+        let (hash, stop) = (blake3::hash(b"content"), AtomicBool::new(false));
+        fixture.library.rename("a.jpg", "a.away");
+        assert!(library.contains(7, &hash, &stop).unwrap(), "b is left");
+        fixture.library.rename("b.jpg", "b.away");
+        assert!(!library.contains(7, &hash, &stop).unwrap());
+    }
+
+    #[test]
+    fn photos_never_scanned_are_recognised() {
+        let mut fixture = Fixture::new(&["added by hand.jpg"]);
+        let usb = TestFolder::new();
+        usb.write("a.jpg", b"content");
+        let analysis = run(&mut fixture, &[&usb]);
+        assert!(analysis.new.is_empty());
+        assert_eq!(analysis.present, [MediaKind::Photo]);
+    }
+
+    #[test]
+    fn an_empty_library_receives_everything() {
+        let mut fixture = Fixture::new(&[]);
+        let usb = TestFolder::new();
+        usb.write("a.jpg", b"content");
+        assert_eq!(new_paths(&run(&mut fixture, &[&usb])), [(0, "a.jpg")]);
+    }
+
+    #[test]
+    fn a_stop_or_an_unplugged_disk_gives_no_result() {
+        // Longer than one block, to stop in the middle of the file.
+        let video = vec![7; originals::BLOCK_BYTES * 3];
+        let mut fixture = Fixture::new(&[]);
+        fixture.library.write("a.mp4", &video);
+        fixture.scan();
+        let usb = TestFolder::new();
+        usb.write("card/a.mp4", &video);
+        let location = fixture.location();
+        let sources = Sources::new(&location, &[usb.path().join("card")]).unwrap();
+
+        let (stop, mut last_read) = (AtomicBool::new(false), 0);
+        let stopped = analyse(
+            &mut fixture.store,
+            &location,
+            &sources,
+            &stop,
+            &mut |step| {
+                if let Progress::Comparing { bytes_read, .. } = step {
+                    last_read = bytes_read;
+                    stop.store(true, Ordering::Relaxed);
+                }
+            },
+        );
+        assert!(matches!(stopped, Err(AnalysisError::Stopped)));
+        assert_eq!(last_read, originals::BLOCK_BYTES as u64);
+
+        usb.rename("card", "unplugged");
+        let stop = AtomicBool::new(false);
+        let lost = analyse(&mut fixture.store, &location, &sources, &stop, &mut |_| {});
+        assert!(matches!(lost, Err(AnalysisError::Unreachable { .. })));
+    }
+}

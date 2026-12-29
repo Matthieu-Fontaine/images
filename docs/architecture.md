@@ -10,6 +10,7 @@ crates/app/    photo-app: everything that touches the outside world
   originals    reads the user's files, and nothing else
   ffmpeg       asks FFmpeg about videos, if it is installed
   arrange      moves the user's files when asked, with a journal
+  import       finds what is new in other folders; the copy is planned
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
@@ -162,6 +163,30 @@ An undo cannot itself be undone: the user moves the photos again. A photo moved 
 
 A scan and a move exclude each other: both take the same reservation (`Scanner::reserve`), released even after a panic. After the files, the index is updated in one transaction: photos keep their rows, so a new scan has nothing to do. If anything fails in between, a scan starts by itself and finds the photos by their content, as when they are moved in the explorer.
 
+## Import
+
+*In progress, see [plan-importation.md](plan-importation.md). Only the analysis is written: it says what is new and copies nothing.*
+
+```
+core/import              which files must be compared by content
+app/import/sources       folders the user may choose
+app/import/analysis      compares them with the library
+app/import/background    runs it for the page, one at a time
+app/store/imports        files of the library, by size
+app/web/api/import       requests
+```
+
+- **Sources**: refused if one contains the library or is inside it, or if one is inside another, links included. Otherwise a file could be met twice, or be its own twin.
+- **Inventory first**: the analysis starts with that of a scan, which opens no file. It then knows what was added, moved or removed since the last scan. New files stay pending until the next one.
+- **Sizes, then contents**: a file whose size is met nowhere else is new, and is not read. The others are hashed whole. A file of the library that no scan has read yet is hashed too, so an unfinished scan does not give a wrong answer.
+- **"Already there" is checked on the disk**: the user may erase the source because of it. The file of the library must still have the size and date of the index. One edited without changing either would not be noticed, as in a scan.
+- **When in doubt, the file is new**: at worst it is copied twice, and the "Doublons" tab shows it.
+- **Identical files in the sources**: the first one counts as new, in the order of the sources, then of the paths.
+- **Left out**: files that are neither photos nor videos are counted by extension. Empty and unreadable ones are listed as problems.
+- **An unplugged disk** stops the analysis without a result, rather than announce wrong numbers.
+
+The analysis holds the same reservation as a scan or a move. Choosing another library forgets its result.
+
 ## Decisions
 
 | Topic | Choice | Rejected alternative |
@@ -216,6 +241,9 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `GET /api/library-folders?path=` | Folders inside this one, even without photos |
 | `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
 | `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
+| `GET /api/import` | State of the import: `idle`, `analysing` with its progress, `ready` with the summary, or `failed` |
+| `POST /api/import/analysis` `{"sources":[path]}` | Looks for what is new in these folders. Changes nothing |
+| `POST /api/import/stop` | Stops the analysis |
 | `GET /api/history?before=` | Operations, latest first, 20 at a time |
 | `GET /api/history/{id}` | Photos of one operation |
 | `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |

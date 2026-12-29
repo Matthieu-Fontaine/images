@@ -9,12 +9,12 @@ use axum::http::StatusCode;
 use photo_core::relative_path::RelativePath;
 use serde::{Deserialize, Serialize};
 
-use super::{ApiError, ApiResult, blocking};
+use super::{ApiError, ApiResult, blocking, location};
 use crate::arrange::{
     self, ArrangeError, Entry, Folder, Forecast, History, MoveError, Operation, Relocation, Report,
     Undoable,
 };
-use crate::scan::{Location, ScanError};
+use crate::scan::Location;
 use crate::store::PhotoPlace;
 use crate::web::AppState;
 
@@ -28,19 +28,6 @@ impl From<ArrangeError> for ApiError {
         };
         Self::new(status, format!("Déplacement interrompu : {error}."))
     }
-}
-
-/// The selected library, checked to be reachable.
-fn location(state: &AppState) -> Result<Location, ApiError> {
-    let root = state
-        .store
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .selected_library()?
-        .ok_or_else(ApiError::no_library)?;
-    Location::new(Path::new(&root), &state.data_dir).map_err(|error: ScanError| {
-        ApiError::new(StatusCode::SERVICE_UNAVAILABLE, error.to_string())
-    })
 }
 
 /// `folder` comes from the page: it must stay inside the library.

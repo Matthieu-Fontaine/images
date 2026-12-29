@@ -2,6 +2,7 @@
 
 mod duplicates;
 mod gallery;
+mod imports;
 mod moves;
 mod positions;
 mod videos;
@@ -22,6 +23,7 @@ use crate::media::PhotoDetails;
 
 pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{FileCounts, FolderGroup, GalleryPhoto, Group};
+pub use imports::KnownFile;
 pub use moves::PhotoPlace;
 pub use positions::{MapPhoto, PositionCounts};
 pub use videos::{UncheckedVideo, VideoDetails};
