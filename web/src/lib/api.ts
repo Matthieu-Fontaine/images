@@ -38,6 +38,7 @@ export type Progress =
   | { phase: 'inventory'; found: number }
   | { phase: 'positions'; finished: number; total: number }
   | { phase: 'reading'; finished: number; total: number }
+  | { phase: 'details'; finished: number; total: number }
   | {
       phase: 'videos'
       finished: number
@@ -54,32 +55,48 @@ export interface Changes {
 }
 
 export type ScanEnd =
-  | { outcome: 'completed'; photos: Changes; videos: Changes }
+  | {
+      outcome: 'completed'
+      photos: Changes
+      videos: Changes
+      /** Videos without a date or a thumbnail, because FFmpeg is not installed. */
+      without_ffmpeg: number
+    }
   | { outcome: 'interrupted' }
   | { outcome: 'failed'; message: string }
 
 /** A week, named by its Monday. */
 export interface Group {
   key: string
+  /** Photos and videos. */
   count: number
+  /** Videos among them. */
+  videos: number
 }
 
-/** A folder that directly contains photos, named by its path. */
+/** A folder that directly contains photos or videos, named by its path. */
 export interface FolderGroup extends Group {
-  /** Photos found on the disk, but not read yet by the scan. */
+  /** Files found on the disk, but not read yet by the scan. `videos` includes
+      those that are videos. */
   unread: number
 }
 
+/** A photo or a video. */
 export interface Photo {
   id: number
   path: string
+  is_video: boolean
   hash: string
   /** `YYYY-MM-DDTHH:MM:SS`, local time where the photo was taken. */
   taken_at: string
   date_is_estimated: boolean
-  width: number
-  height: number
+  /** Null for a video. */
+  width: number | null
+  height: number | null
   incomplete: boolean
+  /** Null for a photo, and for a video that FFmpeg could not read. */
+  duration_ms: number | null
+  has_thumbnail: boolean
 }
 
 /** A photo that has a position, in decimal degrees. */
@@ -98,7 +115,6 @@ export interface Problem {
 /** Files that are strictly identical. Sizes are in bytes. */
 export interface DuplicateGroup {
   hash: string
-  /** Videos have no thumbnail. */
   is_video: boolean
   copies: number
   /** Of one copy. */
@@ -199,13 +215,19 @@ export interface DiskFolders {
 }
 
 /** Sends a request; on failure, throws an error whose message can be shown. */
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+): Promise<Response> {
   let response: Response
   try {
     response = await fetch(`/api${path}`, {
       method,
+      headers,
       ...(body !== undefined && {
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       }),
     })
@@ -262,3 +284,7 @@ export const stopScan = () => send('POST', '/scan/stop')
 
 export const thumbnailUrl = (photo: { hash: string }) => `/api/thumbnails/${photo.hash}`
 export const originalUrl = (photo: Photo) => `/api/originals/${photo.hash}`
+export const videoUrl = (video: Photo) => `/api/videos/${video.hash}`
+/** Fails, with a message to show, if the server cannot read the video. */
+export const checkVideo = (video: Photo) =>
+  send('GET', `/videos/${video.hash}`, undefined, { Range: 'bytes=0-0' })

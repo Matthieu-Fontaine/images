@@ -1,7 +1,7 @@
 //! The user's files. Only this module touches them, and only to read.
 
 use std::fs::{self, File, Metadata};
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
@@ -47,6 +47,8 @@ pub enum IssueReason {
     TooLarge,
     #[error("modifié pendant la lecture")]
     ChangedWhileReading,
+    #[error("modifié depuis le dernier scan")]
+    ChangedSinceScan,
 }
 
 /// Checks that the root is a folder whose content can be listed right now.
@@ -165,22 +167,68 @@ pub fn read_blocks(
     }
 }
 
+/// Where a file is on the disk, for a program that reads it by itself. It must
+/// still be the one the index knows.
+pub fn unchanged_file(
+    root: &Path,
+    path: &RelativePath,
+    known: FileStamp,
+) -> Result<PathBuf, IssueReason> {
+    let (native, metadata) = locate(root, path)?;
+    if stamp_from(&metadata).map_err(IssueReason::Unreadable)? != known {
+        return Err(IssueReason::ChangedSinceScan);
+    }
+    Ok(native)
+}
+
+/// Reads `length` bytes from `start`, for the player of the interface. The file
+/// must still be the one the index knows: its size and date are compared, since
+/// computing its hash again would take minutes.
+pub fn read_range(
+    root: &Path,
+    path: &RelativePath,
+    known: FileStamp,
+    start: u64,
+    length: usize,
+) -> Result<Vec<u8>, IssueReason> {
+    let (mut file, metadata) = open(root, path)?;
+    if stamp_from(&metadata).map_err(IssueReason::Unreadable)? != known {
+        return Err(IssueReason::ChangedSinceScan);
+    }
+    let mut content = vec![0; length];
+    file.seek(SeekFrom::Start(start))
+        .and_then(|_| file.read_exact(&mut content))
+        .map_err(IssueReason::Unreadable)?;
+    Ok(content)
+}
+
 fn stamp(file: &File) -> io::Result<FileStamp> {
-    let metadata = file.metadata()?;
+    stamp_from(&file.metadata()?)
+}
+
+fn stamp_from(metadata: &Metadata) -> io::Result<FileStamp> {
     Ok(FileStamp::new(metadata.len(), metadata.modified()?))
 }
 
 /// Opens a file that is about to be held in memory.
 fn open_photo(root: &Path, path: &RelativePath) -> Result<File, IssueReason> {
-    let (file, size) = open(root, path)?;
-    if size > MAX_FILE_BYTES {
+    let (file, metadata) = open(root, path)?;
+    if metadata.len() > MAX_FILE_BYTES {
         return Err(IssueReason::TooLarge);
     }
     Ok(file)
 }
 
-/// The file, open for reading only, and its size.
-fn open(root: &Path, path: &RelativePath) -> Result<(File, u64), IssueReason> {
+/// The file, open for reading only, and what its folder says about it.
+fn open(root: &Path, path: &RelativePath) -> Result<(File, Metadata), IssueReason> {
+    let (native, metadata) = locate(root, path)?;
+    // File::open gives read-only access.
+    let file = File::open(&native).map_err(IssueReason::Unreadable)?;
+    Ok((file, metadata))
+}
+
+/// Checks that the file can be opened, without doing it.
+fn locate(root: &Path, path: &RelativePath) -> Result<(PathBuf, Metadata), IssueReason> {
     let native = path.under(root);
 
     // The file may have changed nature since the inventory, so check again
@@ -193,10 +241,7 @@ fn open(root: &Path, path: &RelativePath) -> Result<(File, u64), IssueReason> {
     if is_cloud_only(&metadata) {
         return Err(IssueReason::NotDownloaded);
     }
-
-    // File::open gives read-only access.
-    let file = File::open(&native).map_err(IssueReason::Unreadable)?;
-    Ok((file, metadata.len()))
+    Ok((native, metadata))
 }
 
 /// Reads an open file, refusing a mix of two versions if another program is

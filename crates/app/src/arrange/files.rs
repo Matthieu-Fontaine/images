@@ -12,22 +12,22 @@ use photo_core::relative_path::RelativePath;
 
 use super::Relocation;
 
-/// Why a photo was left where it was.
+/// Why a photo or a video was left where it was.
 #[derive(Debug, thiserror::Error)]
 pub enum MoveError {
-    #[error("ce n'est pas une photo")]
-    NotAPhoto,
-    #[error("la photo est déjà dans ce dossier")]
+    #[error("ce n'est ni une photo ni une vidéo")]
+    NotMedia,
+    #[error("le fichier est déjà dans ce dossier")]
     AlreadyThere,
-    #[error("la photo n'est plus à cet endroit")]
+    #[error("le fichier n'est plus à cet endroit")]
     SourceMissing,
-    #[error("la photo a été modifiée depuis le dernier scan")]
+    #[error("le fichier a été modifié depuis le dernier scan")]
     Changed,
     #[error("un fichier porte déjà ce nom dans le dossier d'arrivée")]
     NameTaken,
     #[error("« {0} » n'est pas un nom valide sur Windows et Linux")]
     InvalidName(String),
-    #[error("les photos ne peuvent pas être déplacées dans « {0} »")]
+    #[error("les fichiers ne peuvent pas être déplacés dans « {0} »")]
     ForbiddenFolder(String),
     #[error("le dossier d'arrivée est sur un autre disque")]
     OtherDisk,
@@ -37,15 +37,16 @@ pub enum MoveError {
     Failed(#[from] io::Error),
 }
 
-/// Moves one photo inside the library. On error, it has not moved.
+/// Moves one photo or video inside the library. On error, it has not moved.
 pub fn relocate(root: &Path, relocation: &Relocation) -> Result<(), MoveError> {
     let Relocation {
         source,
         destination,
         stamp,
     } = relocation;
-    if !is_photo(source) || !is_photo(destination) {
-        return Err(MoveError::NotAPhoto);
+    // Neither a stray document, nor a video that would become a photo.
+    if kind_of(source).is_none() || kind_of(source) != kind_of(destination) {
+        return Err(MoveError::NotMedia);
     }
     // A name that already exists is accepted as it is.
     if destination.file_name() != source.file_name() && !is_portable_name(destination.file_name()) {
@@ -78,11 +79,9 @@ pub fn is_at(root: &Path, path: &RelativePath, stamp: FileStamp) -> io::Result<b
     Ok(stamp_of(&path.under(root))? == Some(stamp))
 }
 
-fn is_photo(path: &RelativePath) -> bool {
-    let extension = Path::new(path.file_name())
-        .extension()
-        .and_then(|extension| extension.to_str());
-    extension.and_then(MediaKind::from_extension) == Some(MediaKind::Photo)
+fn kind_of(path: &RelativePath) -> Option<MediaKind> {
+    let extension = Path::new(path.file_name()).extension()?;
+    MediaKind::from_extension(extension.to_str()?)
 }
 
 /// `None` if there is no ordinary file there. Links are not followed.
@@ -145,7 +144,7 @@ fn prepare_folder(
 /// leave another program the time to create the file in between.
 #[expect(
     clippy::disallowed_methods,
-    reason = "moves a photo when the user asks for it, without overwriting"
+    reason = "moves a file when the user asks for it, without overwriting"
 )]
 fn rename(from: &Path, to: &Path) -> Result<(), MoveError> {
     renamore::rename_exclusive(from, to).map_err(|error| match error.kind() {

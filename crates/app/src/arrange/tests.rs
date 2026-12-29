@@ -140,19 +140,22 @@ fn a_refusal_does_not_stop_the_other_photos() {
 #[test]
 fn only_the_photo_the_user_saw_can_move() {
     let library = Library::new(&["a.jpg", "notes.pdf", "film.mp4"]);
+    let video_as_photo = library.move_one("film.mp4", "x/film.jpg");
+    assert!(
+        matches!(video_as_photo, Err(MoveError::NotMedia)),
+        "{video_as_photo:?}"
+    );
     let seen = library.relocation("a.jpg", "x/a.jpg");
     library.folder.write("a.jpg", b"edited since the scan");
     let before = library.files();
 
     let result = library.move_as(seen.clone());
     assert!(matches!(result, Err(MoveError::Changed)), "{result:?}");
-    for file in ["notes.pdf", "film.mp4"] {
-        let result = library.move_one(file, &format!("x/{file}"));
-        assert!(matches!(result, Err(MoveError::NotAPhoto)), "{result:?}");
-    }
+    let result = library.move_one("notes.pdf", "x/notes.pdf");
+    assert!(matches!(result, Err(MoveError::NotMedia)), "{result:?}");
     // Nor can a photo become something else.
     let result = library.move_one("a.jpg", "a.txt");
-    assert!(matches!(result, Err(MoveError::NotAPhoto)), "{result:?}");
+    assert!(matches!(result, Err(MoveError::NotMedia)), "{result:?}");
 
     for source in ["gone.jpg", "gone/a.jpg"] {
         let result = library.move_as(Relocation {

@@ -1,6 +1,7 @@
 //! JSON API used by the interface.
 
 mod moves;
+mod videos;
 
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
@@ -11,6 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use photo_core::display_path::display_path;
+use photo_core::media_kind::MediaKind;
 use serde::{Deserialize, Serialize};
 
 use super::AppState;
@@ -44,6 +46,7 @@ pub fn router(state: AppState) -> Router {
         .route("/history/{id}/undo", post(moves::undo))
         .route("/thumbnails/{hash}", get(thumbnail))
         .route("/originals/{hash}", get(original))
+        .route("/videos/{hash}", get(videos::video))
         .fallback(async || ApiError::new(StatusCode::NOT_FOUND, "Adresse inconnue."))
         .with_state(state)
 }
@@ -358,8 +361,10 @@ async fn original(
             // Released before reading, so that a slow disk blocks nothing else.
             let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
             let root = store.selected_library()?.ok_or_else(ApiError::no_library)?;
-            let path = store.path_of(&root, &hash)?.ok_or_else(not_found)?;
-            (root, path)
+            let place = store
+                .place_of(&root, MediaKind::Photo, &hash)?
+                .ok_or_else(not_found)?;
+            (root, place.path)
         };
         let content = originals::read(Path::new(&root), &path).map_err(|reason| {
             ApiError::new(
@@ -474,7 +479,7 @@ mod tests {
         pub fn new() -> Self {
             let fixture = Fixture::new(&[]);
             let data_dir = fixture.data.path();
-            let scanner = Arc::new(Scanner::new(data_dir));
+            let scanner = Arc::new(Scanner::new(data_dir, || None));
             let store = Store::open(data_dir).unwrap();
             let state = AppState::new(store, Arc::clone(&scanner), data_dir);
             Self {
@@ -485,11 +490,25 @@ mod tests {
         }
 
         pub async fn send(&self, method: &str, path: &str, body: Option<Value>) -> Response {
-            let request = Request::builder()
+            self.send_with(method, path, &[], body).await
+        }
+
+        pub async fn send_with(
+            &self,
+            method: &str,
+            path: &str,
+            headers: &[(&str, &str)],
+            body: Option<Value>,
+        ) -> Response {
+            let mut request = Request::builder()
                 .method(method)
                 .uri(path)
                 .header("host", "127.0.0.1:8420")
-                .header("content-type", "application/json")
+                .header("content-type", "application/json");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let request = request
                 .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
                 .unwrap();
             self.router.clone().oneshot(request).await.unwrap()
@@ -584,14 +603,18 @@ mod tests {
         assert_eq!(status["scan"]["progress"], Value::Null);
         assert_eq!(status["scan"]["last"]["outcome"], "completed");
 
-        let week = json!([{ "key": "2019-07-08", "count": 1 }]);
-        assert_eq!(app.json("/api/weeks").await, week);
-        let folder = json!([{ "key": "Été", "count": 1, "unread": 0 }]);
+        let week = json!({ "key": "2019-07-08", "count": 1, "videos": 0 });
+        let weeks = app.json("/api/weeks").await;
+        // The video is in the week of its file: the current one.
+        assert_eq!((weeks.as_array().unwrap().len(), &weeks[1]), (2, &week));
+        let folder = json!([{ "key": "Été", "count": 2, "unread": 0, "videos": 1 }]);
         assert_eq!(app.json("/api/folders").await, folder);
         assert_eq!(app.json("/api/problems").await[0]["path"], "broken.jpg");
 
         let by_week = app.json("/api/photos?week=2019-07-08").await;
-        assert_eq!(by_week, app.json("/api/photos?folder=%C3%89t%C3%A9").await);
+        let by_folder = app.json("/api/photos?folder=%C3%89t%C3%A9").await;
+        assert_eq!(by_folder[0]["is_video"], true);
+        assert_eq!(by_week[0], by_folder[1]);
         assert_eq!(by_week[0]["path"], "Été/a.jpg");
         assert_eq!(by_week[0]["taken_at"], "2019-07-14T10:30:00");
         assert_eq!(by_week[0]["date_is_estimated"], false);

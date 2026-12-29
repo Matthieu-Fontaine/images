@@ -54,13 +54,13 @@
 >
   {#if result}
     <h1 id="undo-title">
-      {count(result.moved.length, 'photo remise à sa place', 'photos remises à leur place')}
+      {count(result.moved.length, 'fichier remis à sa place', 'fichiers remis à leur place')}
     </h1>
     <p>
       {count(
         result.refused.length,
-        "photo n'a pas pu revenir. Elle n'a pas bougé",
-        "photos n'ont pas pu revenir. Elles n'ont pas bougé",
+        "fichier n'a pas pu revenir. Il n'a pas bougé",
+        "fichiers n'ont pas pu revenir. Ils n'ont pas bougé",
       )} :
     </p>
     <ul>
@@ -80,9 +80,9 @@
     <p>
       {count(
         photos,
-        "photo reviendra dans son dossier d'origine, sous son nom d'origine",
-        "photos reviendront dans leur dossier d'origine, sous leur nom d'origine",
-      )}. Aucun fichier ne sera écrasé : si une place est prise, la photo concernée ne bouge pas.
+        "fichier reviendra dans son dossier d'origine, sous son nom d'origine",
+        "fichiers reviendront dans leur dossier d'origine, sous leur nom d'origine",
+      )}. Aucun fichier ne sera écrasé : si une place est prise, le fichier concerné ne bouge pas.
     </p>
     <footer>
       <button disabled={busy} onclick={() => dialog.close()}>Ne rien changer</button>

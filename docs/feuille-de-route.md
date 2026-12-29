@@ -10,8 +10,8 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Doublons](#doublons) | Terminée le 27 décembre 2026 |
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
 | [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
-| [Vidéos](#vidéos) | En cours : [plan](plan-videos.md) |
-| [Importation](#importation) | À faire, après les vidéos |
+| [Vidéos](#vidéos) | Terminée le 29 décembre 2026 : [plan](plan-videos.md) |
+| [Importation](#importation) | Prochaine |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
@@ -49,7 +49,7 @@ Affichage seul.
 - [x] La carte fonctionne sans connexion Internet.
 
 ## Vidéos
-- [ ] Les vidéos apparaissent dans la galerie et peuvent se lire.
+- [x] Les vidéos apparaissent dans la galerie et peuvent se lire.
 - [x] Les vidéos identiques sont détectées (s'appuie sur Doublons).
 
 ## Importation
@@ -98,8 +98,9 @@ Pour le moment, les fonctionnalités sont conçues et essayées sur PC, sans pre
 Liste des points mis de côté, à compléter au fil du travail. Rien n'est commencé, et chaque point sera discuté avant.
 
 ### Vidéos
+- [ ] **FFmpeg** : le télécharger et le livrer avec l'application, dans `.local/ffmpeg`. En attendant, les vidéos se lisent, mais sans miniature, sans durée et à la date du fichier. Le scan suivant les complétera sans les relire en entier.
 - [ ] **Anciens formats** (avi, mpg, wmv, mov MJPEG, H.263 ; 430 vidéos) : le navigateur ne les lit pas. Conversion temporaire, sans toucher aux originaux : à décider.
-- [ ] **HEVC** (710 vidéos) : vérifier que le navigateur du PC les lit.
+- [ ] **HEVC** (710 vidéos) : une vidéo d'essai se lit dans Edge sur le PC. À vérifier avec de vraies vidéos.
 - [ ] **Structure inhabituelle ou abîmée** (17 vidéos) : à regarder au cas par cas.
 - [ ] **Carte** : y ajouter les vidéos qui ont une position, environ 950.
 - [ ] **Heure de tournage** : souvent notée en UTC, elle peut être décalée pour une vidéo tournée à l'étranger.

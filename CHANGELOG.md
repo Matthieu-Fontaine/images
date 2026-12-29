@@ -2,13 +2,18 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Vidéos - en cours
+## Vidéos - 2026-12-29
 
 ### À savoir
 - Le premier scan lit toutes les vidéos en entier, ce qui peut durer plus d'une demi-heure. Les photos passent d'abord, et le scan peut être arrêté puis repris.
-- Les vidéos ne sont pas encore affichées dans la galerie.
+- Les miniatures, les durées et les dates de tournage demandent FFmpeg, à installer à part : placer `ffmpeg` et `ffprobe` dans le dossier `.local/ffmpeg`, puis cliquer sur « Actualiser ». Sans lui, les vidéos s'affichent avec leur nom, à la date du fichier, et se lisent quand même.
+- C'est le navigateur qui lit les vidéos. Il ne connaît pas les anciens formats (avi, mpg, wmv) : un message le dit à l'ouverture.
+- Une fois les dates de tournage trouvées, des vidéos changent de semaine dans la chronologie.
 
 ### Ajouté
+- Les vidéos apparaissent dans Chronologie et Dossiers, avec les photos, et se lisent dans la vue plein écran.
+- Miniature, durée et date de tournage des vidéos, sans relire celles déjà analysées.
+- Les vidéos se déplacent comme les photos, avec le même historique et la même annulation.
 - Les vidéos sont inventoriées, `.mpg`, `.mpeg` et `.wmv` compris. Leur nombre est affiché en haut de la page.
 - L'onglet Doublons compare aussi les vidéos.
 - Une vidéo déplacée ou renommée dans l'explorateur est reconnue.

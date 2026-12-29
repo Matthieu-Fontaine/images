@@ -1,7 +1,7 @@
-<!-- A square thumbnail, which opens the photo or selects it. -->
+<!-- A square thumbnail, which opens the photo or the video, or selects it. -->
 <script lang="ts">
   import { thumbnailUrl, type Photo } from '../../lib/api'
-  import { dateAndTime, fileName } from '../../lib/text'
+  import { dateAndTime, duration, fileName } from '../../lib/text'
 
   interface Props {
     photo: Photo
@@ -23,7 +23,12 @@
 </script>
 
 <button class={['tile', { selected }]} title={details} aria-pressed={selected} {onclick}>
-  {#if broken}
+  {#if !photo.has_thumbnail}
+    <span class="video">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+      {name}
+    </span>
+  {:else if broken}
     <span class="broken">Miniature absente<br />{name}</span>
   {:else}
     <img
@@ -36,6 +41,9 @@
   {/if}
   {#if photo.incomplete}
     <span class="badge">Incomplète</span>
+  {/if}
+  {#if photo.is_video && photo.has_thumbnail}
+    <span class="duration">▶ {photo.duration_ms === null ? '' : duration(photo.duration_ms)}</span>
   {/if}
   {#if selected !== undefined}
     <span class="mark" aria-hidden="true">{selected ? '✓' : ''}</span>
@@ -107,6 +115,36 @@
     color: var(--muted);
     font-size: 0.8rem;
     overflow-wrap: anywhere;
+  }
+
+  .video {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 0.75rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  svg {
+    width: 2.6rem;
+    flex-shrink: 0;
+    fill: currentColor;
+  }
+
+  .duration {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgb(8 9 11 / 0.7);
+    color: white;
+    font-size: 0.75rem;
   }
 
   .badge {

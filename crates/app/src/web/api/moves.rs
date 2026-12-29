@@ -18,7 +18,7 @@ use crate::scan::{Location, ScanError};
 use crate::store::PhotoPlace;
 use crate::web::AppState;
 
-const UNKNOWN_PHOTO: &str = "la photo n'est plus dans la bibliothèque";
+const UNKNOWN_PHOTO: &str = "le fichier n'est plus dans la bibliothèque";
 
 impl From<ArrangeError> for ApiError {
     fn from(error: ArrangeError) -> Self {
@@ -70,7 +70,7 @@ fn places(
     if places.is_empty() {
         return Err(ApiError::new(
             StatusCode::BAD_REQUEST,
-            "Choisissez au moins une photo.",
+            "Choisissez au moins un fichier.",
         ));
     }
     Ok(places)
@@ -468,7 +468,7 @@ fn plan_return(
 ) -> Result<Result<(i64, Relocation), &'static str>, ApiError> {
     if photo.moved_again {
         return Ok(Err(
-            "la photo a été déplacée de nouveau depuis, annulez d'abord ce déplacement",
+            "le fichier a été déplacé de nouveau depuis, annulez d'abord ce déplacement",
         ));
     }
     let place = state
@@ -485,7 +485,7 @@ fn plan_return(
             };
             (place.id, back)
         })
-        .ok_or("la photo n'est plus à cet endroit"))
+        .ok_or("le fichier n'est plus à cet endroit"))
 }
 
 #[cfg(test)]
@@ -533,7 +533,7 @@ mod tests {
 
     fn nothing_new() -> Value {
         let none = json!({ "added": 0, "modified": 0, "moved": 0 });
-        json!({ "outcome": "completed", "photos": none, "videos": none })
+        json!({ "outcome": "completed", "photos": none, "videos": none, "without_ffmpeg": 0 })
     }
 
     #[tokio::test]
@@ -550,8 +550,8 @@ mod tests {
         assert_eq!(result, expected);
 
         let folders = json!([
-            { "key": "", "count": 1, "unread": 0 },
-            { "key": "Noël/2020", "count": 2, "unread": 0 }
+            { "key": "", "count": 1, "unread": 0, "videos": 0 },
+            { "key": "Noël/2020", "count": 2, "unread": 0, "videos": 0 }
         ]);
         assert_eq!(app.json("/api/folders").await, folders);
         assert_eq!(id(&app, "Noël/2020/a.jpg"), a);
@@ -737,6 +737,33 @@ mod tests {
             let (status, _) = post(&app, &address, Value::Null).await;
             assert_eq!(status, StatusCode::CONFLICT, "{operation}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_video_moves_and_comes_back_like_a_photo() {
+        let app = app_with(&["Été/a.jpg"], &["Été/film.MP4"]).await;
+        let before = app.fixture.library.snapshot();
+        let video = id(&app, "Été/film.MP4");
+        let body = json!({ "folder": "Noël", "photos": [{ "id": video }] });
+        let (status, answer) = post(&app, "/api/moves", body).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(answer["moved"], json!([video]));
+        assert_eq!(id(&app, "Noël/film.MP4"), video);
+        // The video is not read again: it would take long.
+        let mut last = rescan(&app).await;
+        last["without_ffmpeg"] = json!(0);
+        assert_eq!(last, nothing_new());
+
+        let undo = format!("/api/history/{}/undo", answer["operation"]);
+        let (_, answer) = post(&app, &undo, json!({})).await;
+        assert_eq!(answer, json!({ "moved": [video], "refused": [] }));
+        let after = app.fixture.library.snapshot();
+        let is_library = |path: &Path| !path.to_str().unwrap().contains(JOURNAL_FOLDER);
+        let after: Vec<_> = after
+            .into_iter()
+            .filter(|(path, ..)| is_library(path))
+            .collect();
+        assert_eq!(after, before);
     }
 
     #[tokio::test]

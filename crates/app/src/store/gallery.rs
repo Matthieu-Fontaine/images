@@ -1,27 +1,32 @@
-//! What the interface reads from the index. Only photos for now: the gallery
-//! cannot show videos yet.
+//! What the interface reads from the index: photos and videos, together.
 
-use photo_core::relative_path::RelativePath;
+use photo_core::inventory::FileStamp;
+use photo_core::media_kind::MediaKind;
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::{Result, Store, stored_path};
+use super::{PhotoPlace, Result, Store, kind_name, stored_path};
 
-/// A photo as shown in the gallery.
+/// A photo or a video as shown in the gallery.
 #[derive(Debug, Serialize)]
 pub struct GalleryPhoto {
     pub id: i64,
     /// Relative to the library root.
     pub path: String,
+    pub is_video: bool,
     /// Names the thumbnail.
     pub hash: String,
     /// `YYYY-MM-DDTHH:MM:SS`, local time.
     pub taken_at: String,
     /// The camera recorded no date: this one comes from the file.
     pub date_is_estimated: bool,
-    pub width: u32,
-    pub height: u32,
+    /// Unknown for a video: the browser finds it by itself.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     pub incomplete: bool,
+    /// Only for a video, if FFmpeg could tell.
+    pub duration_ms: Option<i64>,
+    pub has_thumbnail: bool,
 }
 
 /// Files of one kind present on the disk, by what became of them.
@@ -35,23 +40,27 @@ pub struct FileCounts {
     pub failed: u32,
 }
 
-/// A folder, with the numbers of photos directly in it.
+/// A folder, with the numbers of files directly in it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct FolderGroup {
     /// Path of the folder.
     pub key: String,
-    /// Photos that can be shown.
+    /// Photos and videos that can be shown.
     pub count: u32,
-    /// Photos found on the disk, which the scan has not read yet.
+    /// Those found on the disk, which the scan has not read yet.
     pub unread: u32,
+    /// Videos among all of them, read or not.
+    pub videos: u32,
 }
 
-/// A week, with the number of photos in it.
+/// A week, with the number of photos and videos in it.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Group {
     /// Date of the Monday.
     pub key: String,
     pub count: u32,
+    /// Videos among them.
+    pub videos: u32,
 }
 
 impl Store {
@@ -101,34 +110,37 @@ impl Store {
         Ok((photos, videos))
     }
 
-    /// Weeks that contain photos, most recent first.
+    /// Weeks that contain photos or videos, most recent first.
     pub fn weeks(&self, root: &str) -> Result<Vec<Group>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT week, count(*) FROM photo
+            "SELECT week, count(*), count(*) FILTER (WHERE kind = 'video') FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND kind = 'photo' AND status = 'done' AND missing = 0
+               AND status = 'done' AND missing = 0
              GROUP BY week ORDER BY week DESC",
         )?;
         let rows = statement.query_map([root], |row| {
             Ok(Group {
                 key: row.get(0)?,
                 count: row.get(1)?,
+                videos: row.get(2)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Folders that directly contain photos, read or not, in alphabetical order.
+    /// Folders that directly contain photos or videos, read or not, in
+    /// alphabetical order.
     /// Those not read yet count too: a first scan lasts long, and a folder that
     /// is absent until its turn comes looks forgotten.
     pub fn folders(&self, root: &str) -> Result<Vec<FolderGroup>> {
         let mut statement = self.connection.prepare_cached(
             "SELECT folder,
                     count(*) FILTER (WHERE status = 'done'),
-                    count(*) FILTER (WHERE status = 'pending')
+                    count(*) FILTER (WHERE status = 'pending'),
+                    count(*) FILTER (WHERE kind = 'video')
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND kind = 'photo' AND status IN ('done', 'pending') AND missing = 0
+               AND status IN ('done', 'pending') AND missing = 0
              GROUP BY folder ORDER BY folder",
         )?;
         let rows = statement.query_map([root], |row| {
@@ -136,31 +148,34 @@ impl Store {
                 key: row.get(0)?,
                 count: row.get(1)?,
                 unread: row.get(2)?,
+                videos: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Photos of the week starting on this Monday, most recent first.
+    /// Photos and videos of the week starting on this Monday, most recent first.
     pub fn photos_of_week(&self, root: &str, monday: &str) -> Result<Vec<GalleryPhoto>> {
         self.photos(
-            "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND kind = 'photo' AND status = 'done' AND missing = 0 AND week = ?2
+               AND status = 'done' AND missing = 0 AND week = ?2
              ORDER BY taken_at DESC, path",
             root,
             monday,
         )
     }
 
-    /// Photos directly in this folder, most recent first.
+    /// Photos and videos directly in this folder, most recent first.
     pub fn photos_of_folder(&self, root: &str, folder: &str) -> Result<Vec<GalleryPhoto>> {
         self.photos(
-            "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-               AND kind = 'photo' AND status = 'done' AND missing = 0 AND folder = ?2
+               AND status = 'done' AND missing = 0 AND folder = ?2
              ORDER BY taken_at DESC, path",
             root,
             folder,
@@ -170,7 +185,8 @@ impl Store {
     /// These photos, most recent first, without those no longer displayed.
     pub fn photos_by_id(&self, root: &str, ids: &[i64]) -> Result<Vec<GalleryPhoto>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id, path, hash, taken_at, taken_at_source, width, height, incomplete
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND kind = 'photo' AND status = 'done' AND missing = 0 AND id = ?2",
@@ -191,19 +207,39 @@ impl Store {
         Ok(photos)
     }
 
-    /// Where to find a photo with this content. Identical copies are equivalent.
-    pub fn path_of(&self, root: &str, hash: &blake3::Hash) -> Result<Option<RelativePath>> {
-        self.connection
+    /// Where to find a file of this kind with this content. Identical copies are
+    /// equivalent.
+    pub fn place_of(
+        &self,
+        root: &str,
+        kind: MediaKind,
+        hash: &blake3::Hash,
+    ) -> Result<Option<PhotoPlace>> {
+        let row = self
+            .connection
             .prepare_cached(
-                "SELECT path FROM photo
+                "SELECT id, path, size, modified_ns FROM photo
                  WHERE library_id = (SELECT id FROM library WHERE root = ?1)
-                   AND hash = ?2 AND kind = 'photo' AND status = 'done' AND missing = 0
+                   AND hash = ?2 AND kind = ?3 AND status = 'done' AND missing = 0
                  LIMIT 1",
             )?
-            .query_row([root, hash.to_hex().as_str()], |row| row.get(0))
-            .optional()?
-            .map(stored_path)
-            .transpose()
+            .query_row([root, hash.to_hex().as_str(), kind_name(kind)], |row| {
+                let stamp = FileStamp {
+                    // SQLite integers are signed; this conversion loses nothing.
+                    size: row.get::<_, i64>(2)?.cast_unsigned(),
+                    modified_ns: row.get(3)?,
+                };
+                Ok((row.get(0)?, row.get(1)?, stamp))
+            })
+            .optional()?;
+        row.map(|(id, path, stamp)| {
+            Ok(PhotoPlace {
+                id,
+                path: stored_path(path)?,
+                stamp,
+            })
+        })
+        .transpose()
     }
 
     fn photos(&self, sql: &str, root: &str, key: &str) -> Result<Vec<GalleryPhoto>> {
@@ -214,15 +250,20 @@ impl Store {
 }
 
 fn gallery_photo(row: &Row) -> rusqlite::Result<GalleryPhoto> {
+    let is_video = row.get::<_, String>("kind")? == "video";
     Ok(GalleryPhoto {
         id: row.get("id")?,
         path: row.get("path")?,
+        is_video,
         hash: row.get("hash")?,
         taken_at: row.get("taken_at")?,
         date_is_estimated: row.get::<_, String>("taken_at_source")? == "file",
         width: row.get("width")?,
         height: row.get("height")?,
         incomplete: row.get("incomplete")?,
+        duration_ms: row.get("duration_ms")?,
+        // A photo without a thumbnail is a problem, and is not in the gallery.
+        has_thumbnail: !is_video || row.get("has_thumbnail")?,
     })
 }
 
@@ -236,6 +277,7 @@ mod tests {
         Group {
             key: key.to_owned(),
             count,
+            videos: 0,
         }
     }
 
@@ -244,6 +286,7 @@ mod tests {
             key: key.to_owned(),
             count,
             unread,
+            videos: 0,
         }
     }
 
@@ -315,8 +358,6 @@ mod tests {
             fixture.library.write(path, &photo);
         }
         fixture.library.write("Abîmé/e.jpg", b"not a photo");
-        // The gallery does not show videos yet, so nothing waits for them here.
-        fixture.library.write("Papa/film.mp4", b"video");
         // Without the reading that follows, as at the start of a scan.
         fixture.inventory().unwrap();
         let found = [
@@ -334,6 +375,42 @@ mod tests {
         fixture.library.rename("Papa/c.jpg", "Papa/c.away");
         fixture.inventory().unwrap();
         assert_eq!(folders(&fixture)[1], folder("Papa", 1, 0));
+    }
+
+    #[test]
+    fn videos_are_shown_among_the_photos() {
+        let (mut fixture, root) = scanned(&[("Papa/a.jpg", "2019:07:16 12:00:00")]);
+        fixture.library.write("Papa/film.mp4", b"video");
+        // 17 July 2019, the day after the photo.
+        fixture.library.set_modified("Papa/film.mp4", 1_563_364_800);
+        fixture.inventory().unwrap();
+        let folder = |count, unread| FolderGroup {
+            videos: 1,
+            ..folder("Papa", count, unread)
+        };
+        assert_eq!(fixture.store.folders(&root).unwrap(), [folder(1, 1)]);
+
+        fixture.scan();
+        assert_eq!(fixture.store.folders(&root).unwrap(), [folder(2, 0)]);
+        let week = Group {
+            videos: 1,
+            ..group("2019-07-15", 2)
+        };
+        assert_eq!(fixture.store.weeks(&root).unwrap(), [week]);
+        let shown = |photos: Vec<GalleryPhoto>| -> Vec<_> {
+            photos
+                .into_iter()
+                .map(|photo| (photo.path, photo.is_video, photo.date_is_estimated))
+                .collect()
+        };
+        let expected = [
+            ("Papa/film.mp4".to_owned(), true, true),
+            ("Papa/a.jpg".to_owned(), false, false),
+        ];
+        let by_week = fixture.store.photos_of_week(&root, "2019-07-15").unwrap();
+        assert_eq!(shown(by_week), expected);
+        let by_folder = fixture.store.photos_of_folder(&root, "Papa").unwrap();
+        assert_eq!(shown(by_folder), expected);
     }
 
     #[test]

@@ -2,7 +2,7 @@
 <script lang="ts">
   import type { Photo } from '../../lib/api'
   import { GAP, TITLE_HEIGHT, visibleRows, type Layout, type Section } from '../../lib/layout'
-  import { count } from '../../lib/text'
+  import { contents } from '../../lib/text'
   import PhotoTile from './PhotoTile.svelte'
 
   interface Props {
@@ -26,7 +26,7 @@
 <section style:top="{section.top}px" style:height="{section.height}px">
   <h2 style:height="{TITLE_HEIGHT}px">
     {title}
-    <small>{count(section.group.count, 'photo')}</small>
+    <small>{contents(section.group.count, section.group.videos)}</small>
   </h2>
   <div
     class="rows"

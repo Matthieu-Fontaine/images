@@ -2,7 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
 
-  import { photosOf, treeRows, type Folder } from '../../lib/folders'
+  import { contentsOf, treeRows, type Folder } from '../../lib/folders'
 
   interface Props {
     root: Folder
@@ -47,7 +47,7 @@
         {/if}
         <button
           class="name"
-          title="{folder.name} : {photosOf(folder)}"
+          title="{folder.name} : {contentsOf(folder)}"
           aria-current={folder.path === currentPath ? 'true' : undefined}
           onclick={() => onopen(folder.path)}
         >
