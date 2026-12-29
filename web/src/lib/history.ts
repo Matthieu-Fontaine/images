@@ -1,4 +1,11 @@
-import type { Operation } from './api.ts'
+import type {
+  HistoryCursor,
+  HistoryEntry,
+  HistoryEvent,
+  ImportedFile,
+  Operation,
+  PastImport,
+} from './api.ts'
 import { count } from './text.ts'
 
 /** Photos that undoing would try to bring back. */
@@ -19,4 +26,35 @@ export function operationNotes({ moved, undone, refused, uncertain }: Operation)
     uncertain > 0 && count(uncertain, 'fichier à vérifier', 'fichiers à vérifier'),
   ]
   return notes.filter(Boolean).join(', ')
+}
+
+/** What became of one file of a move. */
+export function moveOutcome({ state, reason, undone }: HistoryEntry): string {
+  if (state === 'moved') return undone ? 'déplacé, puis revenu' : 'déplacé'
+  if (state === 'refused') return `resté en place : ${reason}`
+  return "interruption : l'emplacement de ce fichier est à vérifier"
+}
+
+export const importTitle = ({ copied }: PastImport) =>
+  count(copied, 'fichier importé', 'fichiers importés')
+
+export function importNotes({ refused, uncertain }: PastImport): string {
+  const notes = [
+    refused > 0 && count(refused, 'fichier non copié', 'fichiers non copiés'),
+    uncertain > 0 && count(uncertain, 'fichier à vérifier', 'fichiers à vérifier'),
+  ]
+  return notes.filter(Boolean).join(', ')
+}
+
+/** What became of one file of an import. */
+export function importOutcome({ state, reason }: ImportedFile): string {
+  if (state === 'copied') return 'copié'
+  if (state === 'refused') return `non copié : ${reason}`
+  return 'interruption : la copie est à vérifier'
+}
+
+/** Where the next page starts. */
+export function lastOf(events: HistoryEvent[]): HistoryCursor {
+  const last = (kind: HistoryEvent['kind']) => events.filter((event) => event.kind === kind).at(-1)?.id
+  return { move: last('move'), import: last('import') }
 }

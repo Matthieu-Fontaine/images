@@ -1,4 +1,6 @@
-//! Reads the journal: what was moved, and what can still be undone.
+//! Reads the journal: what was moved or imported, and what can still be undone.
+
+mod imports;
 
 use std::path::Path;
 
@@ -8,8 +10,11 @@ use serde::Serialize;
 
 use super::journal::{self, Journal, JournalError, stored_path};
 
+pub use imports::{ImportedFile, PastImport};
+
 type Result<T> = std::result::Result<T, JournalError>;
 
+/// Number of events sent at once.
 const PAGE: u32 = 20;
 
 /// Whether a later operation has brought back the photo of relocation `r`.
@@ -33,6 +38,22 @@ pub struct Operation {
     pub refused: u32,
     /// An interruption left no way to know, or it could not be checked yet.
     pub uncertain: u32,
+}
+
+/// One line of the history.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    Move(Operation),
+    Import(PastImport),
+}
+
+/// The last move and the last import of the previous page: they are numbered
+/// apart. `None` if that page had none, and for the first page.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cursor {
+    pub operation: Option<i64>,
+    pub import: Option<i64>,
 }
 
 /// One photo of an operation.
@@ -63,7 +84,7 @@ pub struct History {
 }
 
 impl History {
-    /// `None` if nothing was ever moved in this library.
+    /// `None` if nothing was ever moved or imported in this library.
     pub fn open(root: &Path) -> Result<Option<Self>> {
         let path = journal::path(root);
         if !path.try_exists().map_err(JournalError::Folder)? {
@@ -80,6 +101,27 @@ impl History {
             connection = open()?;
         }
         Ok(Some(Self { connection }))
+    }
+
+    /// Moves and imports together, latest first.
+    pub fn events(&self, before: Cursor) -> Result<Vec<Event>> {
+        let mut operations = self.operations(before.operation)?.into_iter().peekable();
+        let mut imports = self.imports(before.import)?.into_iter().peekable();
+        // Each list keeps its order, even if the clock of the computer has been
+        // set back meanwhile: a page never skips nor repeats a line.
+        let events = std::iter::from_fn(|| {
+            let import_is_next = match (operations.peek(), imports.peek()) {
+                (Some(operation), Some(import)) => import.started_at > operation.started_at,
+                (None, _) => true,
+                (_, None) => false,
+            };
+            if import_is_next {
+                imports.next().map(Event::Import)
+            } else {
+                operations.next().map(Event::Move)
+            }
+        });
+        Ok(events.take(PAGE as usize).collect())
     }
 
     /// Latest operations first; `before` gives the following page.

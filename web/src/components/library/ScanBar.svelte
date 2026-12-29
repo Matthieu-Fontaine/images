@@ -7,10 +7,12 @@
 
   interface Props {
     scan: Status['scan']
+    /** An import is using the library. */
+    busy: boolean
     onstart: () => void
     onstop: () => void
   }
-  let { scan, onstart, onstop }: Props = $props()
+  let { scan, busy, onstart, onstop }: Props = $props()
 
   const progress = $derived(scan.progress)
   const last = $derived(scan.last)
@@ -71,7 +73,7 @@
         FFmpeg introuvable : {count(last.without_ffmpeg, 'vidéo')} sans miniature
       </span>
     {/if}
-    <button onclick={onstart}>
+    <button disabled={busy} onclick={onstart}>
       {last?.outcome === 'interrupted' ? 'Reprendre' : 'Actualiser'}
     </button>
   {/if}

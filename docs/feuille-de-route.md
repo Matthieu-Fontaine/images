@@ -11,8 +11,8 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
 | [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
 | [Vidéos](#vidéos) | Terminée le 29 décembre 2026 : [plan](plan-videos.md) |
-| [Importation](#importation) | Prochaine |
-| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
+| [Importation](#importation) | Terminée le 29 décembre 2026 : [plan](plan-importation.md) |
+| [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
 Ce qui est remis à plus tard, hors de ces fonctionnalités, est dans [À régler plus tard](#à-régler-plus-tard).
@@ -54,10 +54,10 @@ Affichage seul.
 
 ## Importation
 Depuis des dossiers ordinaires : disque dur, clé USB, carte SD (s'appuie sur Vidéos).
-- [ ] Je choisis un ou plusieurs dossiers sources.
-- [ ] Je vois combien de photos et de vidéos sont nouvelles avant de confirmer.
-- [ ] Seuls les fichiers absents de la bibliothèque sont copiés, en un seul exemplaire, dans un dossier « Import date heure ».
-- [ ] Les sources restent inchangées et aucun fichier n'est écrasé.
+- [x] Je choisis un ou plusieurs dossiers sources.
+- [x] Je vois combien de photos et de vidéos sont nouvelles avant de confirmer.
+- [x] Seuls les fichiers absents de la bibliothèque sont copiés, en un seul exemplaire, dans un dossier « Import date heure ».
+- [x] Les sources restent inchangées et aucun fichier n'est écrasé.
 
 ## Importation depuis le téléphone
 Téléphone Android (Samsung) branché en USB au PC, plus tard l'option devra fonctionner meme est sur le Raspberry Pi (s'appuie sur Importation).
@@ -108,6 +108,7 @@ Liste des points mis de côté, à compléter au fil du travail. Rien n'est comm
 ### Photos
 - [ ] **HEIC** (environ 930 photos) : les afficher.
 - [ ] **Autres formats** (22 GIF, 3 DNG, 2 WebP, 1 BMP) : l'application les ignore. Les prendre en compte, ou non.
+- [ ] **« Miniature absente » passagère** : vue une fois dans la Chronologie pendant un essai d'importation, alors que les miniatures existaient. Pas reproduite, cause inconnue.
 - [ ] **Miniatures effacées** : un scan ne les refait pas si l'index existe encore.
 
 ### Bibliothèque

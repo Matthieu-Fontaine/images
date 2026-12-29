@@ -595,3 +595,63 @@ fn the_history_comes_in_pages_and_can_be_read_twice_at_once() {
     assert_eq!(latest[0].destination.as_deref(), Some("25"));
     assert_eq!(rest[4].source.as_deref(), Some("0"));
 }
+
+/// Moves and imports are numbered apart, but shown together.
+#[test]
+fn moves_and_imports_share_the_history_page_after_page() {
+    let library = Library::new(&["a/photo.jpg"]);
+    let mut journal = Journal::open(&library.root).unwrap();
+    let there = library.relocation("a/photo.jpg", "b/photo.jpg");
+    let copy = journal::PlannedCopy {
+        source: "E:/new.jpg".to_owned(),
+        destination: path("Import/new.jpg"),
+        stamp: there.stamp,
+    };
+    for _ in 0..15 {
+        journal.plan(std::slice::from_ref(&there)).unwrap();
+        let copies = [copy.clone(), copy.clone(), copy.clone()];
+        let plan = journal.plan_import(&path("Import"), &copies).unwrap();
+        journal.settle_copy(plan.ids[0], Ok(())).unwrap();
+        journal.settle_copy(plan.ids[1], Err("illisible")).unwrap();
+    }
+    drop(journal);
+    // One event every minute, a move then an import.
+    let connection = rusqlite::Connection::open(journal::path(&library.root)).unwrap();
+    for (table, shift) in [("operation", 0), ("import", 1)] {
+        let dates = format!(
+            "UPDATE {table} SET started_at =
+                 strftime('%Y-%m-%dT%H:%M:%SZ', '2026-12-29', '+' || (id * 2 + {shift}) || ' minutes')"
+        );
+        connection.execute(&dates, []).unwrap();
+    }
+    drop(connection);
+
+    let history = library.history();
+    let first = history.events(Cursor::default()).unwrap();
+    let mut before = Cursor::default();
+    for event in &first {
+        match event {
+            Event::Move(operation) => before.operation = Some(operation.id),
+            Event::Import(import) => before.import = Some(import.id),
+        }
+    }
+    let rest = history.events(before).unwrap();
+    assert_eq!((first.len(), rest.len()), (20, 10));
+    let dates: Vec<_> = first
+        .iter()
+        .chain(&rest)
+        .map(|event| match event {
+            Event::Move(operation) => &operation.started_at,
+            Event::Import(import) => &import.started_at,
+        })
+        .collect();
+    // Strictly: nothing twice, nothing out of order.
+    assert!(dates.is_sorted_by(|one, next| one > next), "{dates:?}");
+
+    let Event::Import(latest) = &first[0] else {
+        panic!("{:?}", first[0]);
+    };
+    assert_eq!((latest.copied, latest.refused, latest.uncertain), (1, 1, 1));
+    let files = history.imported_files(latest.id).unwrap();
+    assert_eq!(files[1].reason.as_deref(), Some("illisible"));
+}

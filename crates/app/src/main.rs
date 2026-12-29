@@ -2,6 +2,7 @@
 
 mod arrange;
 mod ffmpeg;
+mod import;
 mod media;
 mod originals;
 mod scan;
@@ -78,7 +79,9 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     }
 
     println!("Interface disponible sur http://{address} (Ctrl+C pour arrêter)");
-    let router = web::router(AppState::new(store, Arc::clone(&scanner), &data_dir));
+    let state = AppState::new(store, Arc::clone(&scanner), &data_dir);
+    let importer = state.importer();
+    let router = web::router(state);
     axum::serve(listener, router)
         .with_graceful_shutdown(async {
             // On error there is no way to be notified: keep serving.
@@ -88,6 +91,8 @@ async fn serve() -> Result<(), Box<dyn Error>> {
             println!("Arrêt en cours...");
         })
         .await?;
+    // First, because it starts a scan when it has copied something.
+    importer.shut_down();
     scanner.shut_down();
     Ok(())
 }

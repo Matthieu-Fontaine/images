@@ -1,6 +1,6 @@
 //! Rules of the inventory: what to skip, and what has changed.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// What tells us cheaply, without opening a file, that it has not changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +21,15 @@ impl FileStamp {
             }
         };
         Self { size, modified_ns }
+    }
+
+    pub fn modified(self) -> SystemTime {
+        let distance = Duration::from_nanos(self.modified_ns.unsigned_abs());
+        if self.modified_ns < 0 {
+            UNIX_EPOCH - distance
+        } else {
+            UNIX_EPOCH + distance
+        }
     }
 }
 
@@ -56,8 +65,6 @@ pub fn is_system_folder(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     #[test]
@@ -79,6 +86,7 @@ mod tests {
     fn supports_dates_before_1970() {
         let stamp = FileStamp::new(0, UNIX_EPOCH - Duration::from_secs(1));
         assert_eq!(stamp.modified_ns, -1_000_000_000);
+        assert_eq!(stamp.modified(), UNIX_EPOCH - Duration::from_secs(1));
     }
 
     #[test]

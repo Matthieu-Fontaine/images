@@ -85,7 +85,7 @@ fn kind_of(path: &RelativePath) -> Option<MediaKind> {
 }
 
 /// `None` if there is no ordinary file there. Links are not followed.
-fn stamp_of(path: &Path) -> io::Result<Option<FileStamp>> {
+pub fn stamp_of(path: &Path) -> io::Result<Option<FileStamp>> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() => {
             Ok(Some(FileStamp::new(metadata.len(), metadata.modified()?)))
@@ -106,14 +106,14 @@ pub(super) fn is_absence(error: &io::Error) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum MissingFolder {
+pub enum MissingFolder {
     Refuse,
     Create,
 }
 
 /// Checks every folder that leads to `file`, one by one: a link among them could
 /// lead out of the library.
-fn prepare_folder(
+pub fn prepare_folder(
     root: &Path,
     file: &RelativePath,
     missing: MissingFolder,
@@ -146,7 +146,7 @@ fn prepare_folder(
     clippy::disallowed_methods,
     reason = "moves a file when the user asks for it, without overwriting"
 )]
-fn rename(from: &Path, to: &Path) -> Result<(), MoveError> {
+pub fn rename(from: &Path, to: &Path) -> Result<(), MoveError> {
     renamore::rename_exclusive(from, to).map_err(|error| match error.kind() {
         ErrorKind::AlreadyExists => MoveError::NameTaken,
         ErrorKind::CrossesDevices => MoveError::OtherDisk,
@@ -160,7 +160,7 @@ fn rename(from: &Path, to: &Path) -> Result<(), MoveError> {
 /// Errors are ignored because the photo has moved whatever happens here. At
 /// worst, after a power cut, the journal announces a move the disk has forgotten.
 #[cfg(unix)]
-fn sync_folders(from: &Path, to: &Path) {
+pub fn sync_folders(from: &Path, to: &Path) {
     for folder in [to.parent(), from.parent()].into_iter().flatten() {
         let _ = fs::File::open(folder).and_then(|folder| folder.sync_all());
     }
@@ -168,7 +168,7 @@ fn sync_folders(from: &Path, to: &Path) {
 
 /// Windows has no simple equivalent, but keeps its own journal of renames.
 #[cfg(not(unix))]
-fn sync_folders(_from: &Path, _to: &Path) {}
+pub fn sync_folders(_from: &Path, _to: &Path) {}
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {

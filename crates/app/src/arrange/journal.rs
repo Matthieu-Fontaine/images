@@ -1,6 +1,8 @@
-//! Journal of the moves, kept inside the library. Unlike the index, it cannot be
-//! rebuilt: it is what allows an interruption to be understood, and a move to be
-//! undone.
+//! Journal of the moves and imports, kept inside the library. Unlike the index, it
+//! cannot be rebuilt: it is what allows an interruption to be understood, and a
+//! move to be undone.
+
+mod imports;
 
 use std::fs;
 use std::io;
@@ -13,11 +15,14 @@ use rusqlite::{Connection, ErrorCode, params};
 
 use super::Relocation;
 
+pub use imports::PlannedCopy;
+
 /// Applied in order, once each. A migration used in a real library is never
 /// edited: changing the format means adding a file.
-const MIGRATIONS: [&str; 2] = [
+const MIGRATIONS: [&str; 3] = [
     include_str!("journal/0001_moves.sql"),
     include_str!("journal/0002_undo.sql"),
+    include_str!("journal/0003_imports.sql"),
 ];
 
 /// How long to wait for the journal while the page reads the history.
@@ -25,15 +30,15 @@ const PATIENCE: Duration = Duration::from_millis(500);
 
 #[derive(Debug, thiserror::Error)]
 pub enum JournalError {
-    #[error("impossible de créer le journal des déplacements ({0})")]
+    #[error("impossible de créer le journal de la bibliothèque ({0})")]
     Folder(io::Error),
-    #[error("une autre opération utilise le journal des déplacements")]
+    #[error("une autre opération utilise le journal de la bibliothèque")]
     InUse,
-    #[error("le journal des déplacements a été créé par une version plus récente")]
+    #[error("le journal de la bibliothèque a été créé par une version plus récente")]
     TooRecent,
-    #[error("le journal des déplacements contient un chemin non valide : {0}")]
+    #[error("le journal de la bibliothèque contient un chemin non valide : {0}")]
     InvalidPath(String),
-    #[error("erreur du journal des déplacements : {0}")]
+    #[error("erreur du journal de la bibliothèque : {0}")]
     Database(rusqlite::Error),
 }
 
@@ -104,7 +109,7 @@ impl Journal {
         Ok(Self { connection })
     }
 
-    /// Same, but a library where nothing was ever moved is left untouched.
+    /// Same, but a library where nothing was ever moved or imported is left untouched.
     pub fn open_existing(root: &Path) -> Result<Option<Self>> {
         if path(root).try_exists().map_err(JournalError::Folder)? {
             Self::open(root).map(Some)

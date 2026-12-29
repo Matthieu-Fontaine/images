@@ -10,6 +10,7 @@ crates/app/    photo-app: everything that touches the outside world
   originals    reads the user's files, and nothing else
   ffmpeg       asks FFmpeg about videos, if it is installed
   arrange      moves the user's files when asked, with a journal
+  import       copies what is new in other folders, with the same journal
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
@@ -101,7 +102,7 @@ Measured with two generated videos of 1.5 GB just written, so probably still in 
 
 ## Moves
 
-The only feature that changes the user's files. It moves photos and videos within the library and deletes nothing, not even an empty folder. Whole folders and renaming alone are not covered. Below, "photo" also means a video. `.xmp` and `.aae` files next to a photo stay where they are, since rule 9 protects them, and the summary says so.
+The only feature that changes the place of the user's files. It moves photos and videos within the library and deletes nothing, not even an empty folder. Whole folders and renaming alone are not covered. Below, "photo" also means a video. `.xmp` and `.aae` files next to a photo stay where they are, since rule 9 protects them, and the summary says so.
 
 The logic is split as follows:
 
@@ -111,8 +112,8 @@ core/companion           which .xmp and .aae files go with a photo
 core/recovery            what an interruption left, from what the disk shows
 app/arrange              operations and recovery
 app/arrange/destination  folder meant by the user, what a move would do
-app/arrange/journal      SQLite journal, and the updates of its format
-app/arrange/history      reads the journal: operations, and what can be undone
+app/arrange/journal      SQLite journal, shared with the imports, and the updates of its format
+app/arrange/history      reads the journal: moves and imports, and what can be undone
 app/arrange/files        the only code allowed to move the user's files
 app/store/moves          where photos are, for the index
 app/web/api/moves        requests
@@ -134,7 +135,7 @@ Before each move, the photo must be an ordinary file with the size and date know
 
 ### Journal
 
-`<library>/.photo-journal/journal.sqlite`, separate from the index, which can be deleted and rebuilt. Created by the first move, not before. `synchronous = EXTRA` forces each commit to the disk; an exclusive lock prevents two instances of the application from working at once.
+`<library>/.photo-journal/journal.sqlite`, separate from the index, which can be deleted and rebuilt. Created by the first move or import, not before. `synchronous = EXTRA` forces each commit to the disk; an exclusive lock prevents two instances of the application from working at once.
 
 1. Write the intent for all the photos, in one commit.
 2. For each photo: move it, then commit the result.
@@ -161,6 +162,57 @@ An undo cannot itself be undone: the user moves the photos again. A photo moved 
 ### Index
 
 A scan and a move exclude each other: both take the same reservation (`Scanner::reserve`), released even after a panic. After the files, the index is updated in one transaction: photos keep their rows, so a new scan has nothing to do. If anything fails in between, a scan starts by itself and finds the photos by their content, as when they are moved in the explorer.
+
+## Import
+
+*See [plan-importation.md](plan-importation.md).*
+
+```
+core/import              which files must be compared by content, where each one goes, what is a copy
+app/import/sources       folders the user may choose
+app/import/analysis      compares them with the library
+app/import/copy          the whole operation, and recovery
+app/import/files         the only code that adds files to the library
+app/import/background    runs both for the page, one at a time
+app/arrange/journal/imports   their part of the journal
+app/store/imports        files of the library, by size
+app/web/api/import       requests
+```
+
+### Analysis
+
+- **Sources**: refused if one contains the library or is inside it, or if one is inside another, links included. Otherwise a file could be met twice, or be its own twin.
+- **Inventory first**: the analysis starts with that of a scan, which opens no file. It then knows what was added, moved or removed since the last scan. New files stay pending until the next one.
+- **Sizes, then contents**: a file whose size is met nowhere else is new, and is not read. The others are hashed whole. A file of the library that no scan has read yet is hashed too, so an unfinished scan does not give a wrong answer.
+- **"Already there" is checked on the disk**: the user may erase the source because of it. The file of the library must still have the size and date of the index. One edited without changing either would not be noticed, as in a scan.
+- **When in doubt, the file is new**: at worst it is copied twice, and the "Doublons" tab shows it.
+- **Identical files in the sources**: the first one counts as new, in the order of the sources, then of the paths.
+- **Left out**: files that are neither photos nor videos are counted by extension. Empty and unreadable ones are listed as problems.
+- **An unplugged disk** stops the analysis without a result, rather than announce wrong numbers.
+
+The analysis and the copy hold the same reservation as a scan or a move. Choosing another library forgets the result.
+
+### Copy
+
+For each file, in this order:
+
+1. The source must still have the size and date the analysis saw.
+2. It is copied to `.photo-journal/import.part`, with its date, and forced to the disk.
+3. This draft is read again, and its hash compared with that of the source.
+4. It takes its final name with `rename_exclusive`, as a move does: nothing is overwritten, and a file that has its name is always whole.
+5. The journal records the result.
+
+- **Destination**: `Import 2026-12-29 14h05`, at the root of the library, or `(2)` if it exists. The folders of the source are kept. With several sources, each has a folder of its own. Names that Windows or Linux would refuse are adapted, and the journal keeps the original path.
+- **Limit of the second reading**: the system may answer from its memory. It finds a faulty copy, not every faulty disk.
+- **What stops everything**: a request, a full disk, a source unplugged. The rest is written as refused, with the reason. Any other error only concerns its file.
+- **Interruption**: no resuming. The journal had the intent, and the disk tells which copies have their name; size and date are enough, with 2 seconds of tolerance for FAT disks. A new analysis then finds the copied files in the library. Recovery runs at the end of each scan, so when the application opens, and before each import.
+- **Draft**: emptied after a failure, never deleted, and refused if it is a link.
+- **No undo**: it would mean deleting.
+- **Then a scan**, which receives the reservation directly. It reads the new files a third time, to keep the import independent from the index.
+- **Journal**: held during the whole import, which stops a second instance, but the history cannot be read meanwhile: the page says so instead of asking.
+- **History**: moves and imports are numbered apart, in their own tables. `History::events` merges the two lists by date, each keeping its own order, so that a clock set back neither hides nor repeats a line. A page therefore starts after the last move *and* the last import of the previous one.
+
+Tried with the real application: killed in the middle of a 700 MB video on Windows, and with a full disk on Linux. A real power cut was not tried.
 
 ## Decisions
 
@@ -190,7 +242,7 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
-A scan can rebuild everything in `.local/`, but not `.photo-journal`: without it the photos are safe, but the history is lost.
+A scan can rebuild everything in `.local/`, but not `.photo-journal`: without it the photos are safe, but the history is lost. A version of the application older than this journal refuses to open it.
 
 ## Network
 
@@ -216,8 +268,14 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `GET /api/library-folders?path=` | Folders inside this one, even without photos |
 | `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
 | `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
-| `GET /api/history?before=` | Operations, latest first, 20 at a time |
-| `GET /api/history/{id}` | Photos of one operation |
+| `GET /api/import` | State of the import: `idle`, `analysing` with its progress, `ready` with the sources and the summary, `copying` with its progress, `done` with the report and what the analysis had left out, or `failed` |
+| `DELETE /api/import` | Closes the latest result. Nothing happens during an analysis or a copy |
+| `POST /api/import/analysis` `{"sources":[path]}` | Looks for what is new in these folders. Changes nothing |
+| `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
+| `POST /api/import/stop` | Stops the analysis or the copy |
+| `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
+| `GET /api/history/imports/{id}` | Files of one import |
+| `GET /api/history/{id}` | Photos of one move |
 | `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 | `GET /api/originals/{hash}` | The photo itself, read from the library; refused if it changed since the scan |
@@ -233,7 +291,9 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
 
-To move photos, a selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 operations at a time.
+To move photos, a selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move or an import.
+
+The "Importer" tab shows the state kept by the server, so an import goes on when another tab is open or the page is loaded again; the name of the tab then gives the progress. `App.svelte` asks for that state before the one of the scan: a copy that has just ended has already started its scan, and the gallery is loaded again when both are over. The chosen folders are kept by the page only. The user may erase the source because of the result, so it repeats what was left out. `DiskBrowser.svelte` is shared with the choice of the library. `lib/import.ts` holds what can be tested without a browser.
 
 ## Steps for the library
 

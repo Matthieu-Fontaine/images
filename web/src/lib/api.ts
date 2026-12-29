@@ -201,6 +201,36 @@ export interface HistoryEntry {
   undone: boolean
 }
 
+/** One import. It cannot be undone. */
+export interface PastImport {
+  id: number
+  /** `YYYY-MM-DDTHH:MM:SSZ`, UTC. */
+  started_at: string
+  /** Where the files went, relative to the library. */
+  folder: string
+  copied: number
+  refused: number
+  /** An interruption that could not be checked yet. */
+  uncertain: number
+}
+
+export interface ImportedFile {
+  /** Whole path, at the time of the import. */
+  source: string
+  destination: string
+  state: 'planned' | 'copied' | 'refused'
+  reason: string | null
+}
+
+/** Moves and imports are numbered apart. */
+export type HistoryEvent = ({ kind: 'move' } & Operation) | ({ kind: 'import' } & PastImport)
+
+/** The last move and the last import already known, if any. */
+export interface HistoryCursor {
+  move?: number | undefined
+  import?: number | undefined
+}
+
 export interface UndoResult {
   moved: number[]
   /** `path`: where the photo stays. */
@@ -213,6 +243,75 @@ export interface DiskFolders {
   parent: string | null
   folders: { name: string; path: string }[]
 }
+
+/** Numbers of files, for one kind. */
+export interface ImportTally {
+  new: number
+  /** Their content is already in the library. */
+  present: number
+  /** Identical to a new one, elsewhere in the sources. */
+  repeated: number
+}
+
+export interface ImportSummary {
+  photos: ImportTally
+  videos: ImportTally
+  bytes_to_copy: number
+  /** Neither photos nor videos, most numerous first. */
+  ignored: IgnoredFiles[]
+  /** Whole paths, here and below. */
+  problems: Problem[]
+}
+
+export interface IgnoredFiles {
+  /** Without the dot; empty for files that have none. */
+  extension: string
+  count: number
+}
+
+export interface ImportReport {
+  /** Relative to the library. */
+  folder: string
+  photos: number
+  videos: number
+  refused: Problem[]
+  /** Files not tried, because the import stopped before. */
+  remaining: number
+  /** Why it stopped before the end. */
+  stopped: string | null
+}
+
+export type ImportProgress =
+  | { step: 'library'; found: number }
+  | { step: 'listing'; found: number }
+  | {
+      step: 'comparing'
+      finished: number
+      total: number
+      bytes_read: number
+      bytes_total: number
+    }
+
+export interface CopyProgress {
+  finished: number
+  total: number
+  bytes_done: number
+  bytes_total: number
+}
+
+export type ImportStatus =
+  | { state: 'idle' }
+  | { state: 'analysing'; progress: ImportProgress }
+  | { state: 'ready'; sources: string[]; summary: ImportSummary }
+  | { state: 'copying'; progress: CopyProgress }
+  | {
+      state: 'done'
+      report: ImportReport
+      /** What the analysis had left out, on the source only. */
+      ignored: IgnoredFiles[]
+      problems: Problem[]
+    }
+  | { state: 'failed'; message: string }
 
 /** Sends a request; on failure, throws an error whose message can be shown. */
 async function send(
@@ -272,11 +371,25 @@ export const checkMove = (folder: string, photos: number[]) =>
 export const movePhotos = (folder: string, photos: PhotoToMove[]) =>
   post<MoveResult>('/moves', { folder, photos })
 
-/** Latest first; `before` gives the operations older than that one. */
-export const getHistory = (before?: number) =>
-  get<Operation[]>(before === undefined ? '/history' : `/history?before=${before}`)
+/** Latest first; `before` gives the events older than those. */
+export function getHistory(before: HistoryCursor = {}) {
+  const query = new URLSearchParams()
+  if (before.move !== undefined) query.set('before', String(before.move))
+  if (before.import !== undefined) query.set('before_import', String(before.import))
+  return get<HistoryEvent[]>(`/history?${query}`)
+}
+export const getImportedFiles = (id: number) => get<ImportedFile[]>(`/history/imports/${id}`)
 export const getOperation = (id: number) => get<HistoryEntry[]>(`/history/${id}`)
 export const undoOperation = (id: number) => post<UndoResult>(`/history/${id}/undo`)
+
+export const getImport = () => get<ImportStatus>('/import')
+/** Changes nothing: says what is new in these folders. */
+export const analyseSources = (sources: string[]) => send('POST', '/import/analysis', { sources })
+/** Copies what the latest analysis found new. */
+export const startCopy = () => send('POST', '/import/copy')
+export const stopImport = () => send('POST', '/import/stop')
+/** Closes the latest result. */
+export const forgetImport = () => send('DELETE', '/import')
 
 export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')
