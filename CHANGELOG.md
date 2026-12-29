@@ -2,6 +2,26 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Refonte de l'interface - en cours d'essai
+
+### À savoir
+- Rien ne change dans les fichiers, l'index ni l'historique : on peut revenir à la version précédente.
+- Une vidéo dont la forme n'est pas connue est affichée au format 16:9, et peut donc être rognée dans la galerie. Elle reste entière en plein écran.
+
+### Ajouté
+- Frise des dates à droite de la Chronologie, pour aller directement à une année ou un mois.
+- Filtre Tout, Photos ou Vidéos dans la Chronologie.
+- Réglage de la taille des photos, retenu par le navigateur.
+- Vue plein écran : bande des photos voisines et panneau d'informations (date, fichier, dossier, exemplaires, position), avec des liens vers le dossier, la carte et les doublons.
+- Image de couverture pour les sous-dossiers.
+
+### Modifié
+- Menu latéral à la place des onglets, et nouvelles couleurs. L'état de la bibliothèque et du scan est en bas du menu.
+- Les photos sont affichées entières au lieu d'être recadrées en carré, et les petites semaines sont côte à côte.
+- Doublons : l'emplacement de chaque exemplaire est visible sans ouvrir le groupe, et mène à son dossier.
+- La barre de sélection flotte au-dessus des photos.
+- Mêmes titres et mêmes couleurs dans Importer, Historique et Problèmes.
+
 ## Importation - 2026-12-29
 
 ### À savoir

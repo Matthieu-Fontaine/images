@@ -12,6 +12,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
 | [Vidéos](#vidéos) | Terminée le 29 décembre 2026 : [plan](plan-videos.md) |
 | [Importation](#importation) | Terminée le 29 décembre 2026 : [plan](plan-importation.md) |
+| [Refonte de l'interface](#refonte-de-linterface) | À valider, branche `refonte-interface` |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
@@ -58,6 +59,16 @@ Depuis des dossiers ordinaires : disque dur, clé USB, carte SD (s'appuie sur Vi
 - [x] Je vois combien de photos et de vidéos sont nouvelles avant de confirmer.
 - [x] Seuls les fichiers absents de la bibliothèque sont copiés, en un seul exemplaire, dans un dossier « Import date heure ».
 - [x] Les sources restent inchangées et aucun fichier n'est écrasé.
+
+## Refonte de l'interface
+Même application, plus agréable à regarder et plus pratique. À cocher après essai.
+- [ ] Les photos sont affichées entières, dans la taille que je choisis.
+- [ ] Je vais à une année ou un mois en un clic.
+- [ ] Depuis une photo, je vois ses informations et j'ouvre son dossier, la carte ou ses doublons.
+- [ ] Je vois où sont les exemplaires d'un doublon sans rien ouvrir.
+- [ ] Toutes les fonctions d'avant sont encore là.
+
+Laissés de côté, à discuter : sélection dans la Chronologie, déplacement depuis la vue plein écran, tri dans Dossiers, thème clair.
 
 ## Importation depuis le téléphone
 Téléphone Android (Samsung) branché en USB au PC, plus tard l'option devra fonctionner meme est sur le Raspberry Pi (s'appuie sur Importation).
