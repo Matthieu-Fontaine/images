@@ -2,7 +2,7 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Sélection dans la Chronologie - en cours d'essai
+## Sélection dans la Chronologie - 2026-12-29
 
 ### À savoir
 - La sélection peut contenir des fichiers qui ne sont plus à l'écran. Avant de déplacer, la fenêtre de confirmation donne chaque dossier d'origine et son nombre de fichiers.
