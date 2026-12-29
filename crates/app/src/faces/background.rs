@@ -25,6 +25,8 @@ pub enum AnalysisStatus {
         total: usize,
         faces: usize,
     },
+    /// Putting together the faces that look alike, once all are known.
+    Grouping,
     /// Finished, or stopped before the end: the report says so.
     Done {
         report: Report,
@@ -66,7 +68,10 @@ impl FaceAnalyser {
         let mut current = lock(&self.thread);
         {
             let mut status = lock(&self.status);
-            if matches!(*status, AnalysisStatus::Running { .. }) {
+            if matches!(
+                *status,
+                AnalysisStatus::Running { .. } | AnalysisStatus::Grouping
+            ) {
                 return false;
             }
             *status = AnalysisStatus::Running {
@@ -139,7 +144,7 @@ fn analyse_library(
         };
     };
     show(0, 0);
-    analysis::analyse(
+    let mut report = analysis::analyse(
         &store,
         &mut faces,
         location,
@@ -148,7 +153,18 @@ fn analyse_library(
         stop,
         &mut show,
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    // Gives back the memory of the models: the grouping needs some too.
+    drop(finder);
+
+    // Asked again even if no photo was left: the last time may have stopped
+    // between the two.
+    if !report.stopped && faces.has_new_faces().map_err(|error| error.to_string())? {
+        *lock(status) = AnalysisStatus::Grouping;
+        let complete = analysis::group(&mut faces, stop).map_err(|error| error.to_string())?;
+        report.stopped = !complete;
+    }
+    Ok(report)
 }
 
 /// A panic while holding the lock leaves simple values, still usable.

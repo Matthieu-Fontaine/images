@@ -10,6 +10,7 @@ pub mod capture_date;
 pub mod companion;
 pub mod display_path;
 pub mod face;
+pub mod face_grouping;
 pub mod import;
 pub mod inventory;
 pub mod media_kind;

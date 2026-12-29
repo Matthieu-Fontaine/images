@@ -75,7 +75,8 @@ mod tests {
     async fn wait(app: &TestApp) -> Value {
         loop {
             let status = app.json("/api/faces").await;
-            if status["analysis"]["state"] != "running" {
+            if status["analysis"]["state"] != "running" && status["analysis"]["state"] != "grouping"
+            {
                 return status;
             }
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -98,7 +99,7 @@ mod tests {
         app.wait_for_scan().await;
 
         let status = app.json("/api/faces").await;
-        let counts = json!({ "analysed": 0, "remaining": 2, "faces": 0 });
+        let counts = json!({ "analysed": 0, "remaining": 2, "faces": 0, "groups": 0, "alone": 0 });
         assert_eq!(
             status,
             json!({ "analysis": { "state": "idle" }, "counts": counts })
@@ -111,7 +112,7 @@ mod tests {
             status["analysis"],
             json!({ "state": "done", "report": report })
         );
-        let counts = json!({ "analysed": 2, "remaining": 0, "faces": 3 });
+        let counts = json!({ "analysed": 2, "remaining": 0, "faces": 3, "groups": 1, "alone": 1 });
         assert_eq!(status["counts"], counts);
 
         // The result does not follow to another library.

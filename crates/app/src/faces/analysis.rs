@@ -1,7 +1,10 @@
-//! Looks for the faces of the photos that have not been analysed yet.
+//! Looks for the faces of the photos that have not been analysed yet, then puts
+//! together those that look like the same person.
 
-use std::sync::atomic::AtomicBool;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use photo_core::face_grouping::group_faces;
 use serde::Serialize;
 
 use super::store::Result as FaceResult;
@@ -15,8 +18,12 @@ use crate::store::Store;
 pub struct FaceCounts {
     pub analysed: usize,
     pub remaining: usize,
-    /// Among the photos still in the library.
+    /// Among the photos still in the library, as are the next ones.
     pub faces: usize,
+    /// Groups of at least two faces.
+    pub groups: usize,
+    /// Faces that look like no other.
+    pub alone: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -37,15 +44,21 @@ pub fn counts(photos: &[blake3::Hash], faces: Option<&FaceStore>) -> FaceResult<
         .transpose()?
         .unwrap_or_default();
     let mut counts = FaceCounts::default();
+    let mut groups: HashMap<i64, usize> = HashMap::new();
     for photo in photos {
         match known.get(photo) {
             Some(faces) => {
                 counts.analysed += 1;
-                counts.faces += faces;
+                counts.faces += faces.len();
+                for group in faces.iter().flatten() {
+                    *groups.entry(*group).or_default() += 1;
+                }
             }
             None => counts.remaining += 1,
         }
     }
+    counts.alone = groups.values().filter(|faces| **faces == 1).count();
+    counts.groups = groups.len() - counts.alone;
     Ok(counts)
 }
 
@@ -93,10 +106,25 @@ pub fn analyse(
     })
 }
 
+/// Finds the group of the faces that have none. Returns `false` if it was
+/// stopped before the end: nothing is saved, and the next call starts again.
+pub fn group(faces: &mut FaceStore, stop: &AtomicBool) -> FaceResult<bool> {
+    let (ids, to_group) = faces.faces_to_group()?;
+    let Some(groups) = group_faces(&to_group, &|| stop.load(Ordering::Relaxed)) else {
+        return Ok(false);
+    };
+    let changed = ids
+        .into_iter()
+        .zip(&to_group)
+        .zip(groups)
+        .filter(|((_, face), group)| face.group != Some(*group))
+        .map(|((id, _), group)| (id, group));
+    faces.save_groups(changed)?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::Ordering;
-
     use super::*;
     use crate::faces::tests::FakeFinder;
     use crate::scan::tests::Fixture;
@@ -162,6 +190,45 @@ mod tests {
         // Only the file of the faces was added.
         let mut after = fixture.library.snapshot();
         after.retain(|(path, ..)| !path.ends_with(".photo-journal/faces.sqlite"));
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn new_faces_join_the_groups_already_made() {
+        let mut fixture = Fixture::new(&[]);
+        // One face on each, all alike, and two on the last.
+        fixture.library.write("a.jpg", &photo(100));
+        fixture.library.write("b.jpg", &photo(101));
+        fixture.library.write("two.jpg", &photo(200));
+        fixture.scan();
+        analyse_all(&fixture);
+        // `groups` and `alone`, in this order.
+        let numbers = || {
+            let faces = FaceStore::open_existing(&fixture.root).unwrap();
+            let counts = counts(&contents(&fixture), faces.as_ref()).unwrap();
+            [counts.groups, counts.alone]
+        };
+        assert_eq!(numbers(), [0, 0]);
+
+        let mut faces = FaceStore::open(&fixture.root).unwrap();
+        assert!(!group(&mut faces, &AtomicBool::new(true)).unwrap());
+        assert_eq!(numbers(), [0, 0]);
+        assert!(group(&mut faces, &AtomicBool::new(false)).unwrap());
+        // The faces of the last photo cannot be the same person.
+        assert_eq!(numbers(), [1, 1]);
+
+        let before = faces.analysed().unwrap();
+        let new = blake3::hash(b"new");
+        faces.save(&new, &[crate::faces::tests::face(0.3)]).unwrap();
+        assert!(group(&mut faces, &AtomicBool::new(false)).unwrap());
+        let mut after = faces.analysed().unwrap();
+        assert!(
+            before
+                .values()
+                .flatten()
+                .any(|group| *group == after[&new][0])
+        );
+        after.remove(&new);
         assert_eq!(after, before);
     }
 
