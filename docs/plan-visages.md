@@ -1,6 +1,6 @@
 # Plan des visages
 
-Écrit le 29 décembre 2026. Choix proposés, à confirmer après l'essai.
+Écrit le 29 décembre 2026. Choix confirmés le 30 décembre 2026, après l'essai.
 
 > **Raspberry Pi non pris en compte.** Les durées ci-dessous sont celles du PC.
 
@@ -16,13 +16,15 @@ Regrouper les photos d'une même personne, donner un nom à chaque groupe et cor
 | Sujet | Choix | Écarté |
 |---|---|---|
 | Trouver les visages | YuNet, version de mai 2026 (0,2 Mo, MIT) | Version de 2023 : limitée à 640 pixels, elle manque les petits visages ; SCRFD : non commercial |
-| Reconnaître | AuraFace ou SFace (Apache 2.0) : **à décider après l'essai** | Modèles d'InsightFace : non commerciaux |
-| Moteur de calcul | `rten` 0.28, entièrement en Rust. Demande Rust 1.94 au lieu de 1.90 | `ort` : bibliothèque C++ ; `rten` 0.24 : refuse SFace |
+| Reconnaître | AuraFace (Apache 2.0), en réglage prudent (seuil 0,32) | SFace : plus rapide, mais origine de ses photos d'entraînement non précisée ; modèles d'InsightFace : non commerciaux |
+| Moteur de calcul | `rten` 0.24, entièrement en Rust | `ort` : bibliothèque C++ ; `rten` 0.28 : mêmes résultats, mais demande une version plus récente de Rust |
 | Modèles | Dans `.local/models`, avec contrôle de leur empreinte | Dans Git : dépôt alourdi pour toujours |
 | Image analysée | L'original, réduit à 1 280 pixels pour trouver les visages | La miniature : 480 pixels, trop peu pour un groupe |
 | Lancement | À part du scan | Dans le scan : bien plus long |
 | Visages, noms et corrections | `.photo-journal/faces.sqlite` : ils suivent la bibliothèque | `.local/data` : noms perdus si on l'efface |
 | Lien avec la photo | Son contenu, pas son chemin : un déplacement ne perd rien | Son chemin |
+
+**Licence d'AuraFace, vérifiée** : Apache 2.0 autorise l'usage personnel et commercial, la modification et la redistribution, à condition de joindre la licence. Le fichier n'est pas celui d'InsightFace, qui porte le même nom : empreinte et taille différentes.
 
 Les modèles doivent être utilisables à titre personnel et commercial. Les photos d'entraînement de ces modèles ne sont pas publiques : leurs auteurs disent « jeu de données commercial » pour AuraFace, et ne précisent rien sur la fiche de SFace.
 
@@ -48,11 +50,11 @@ Deux visages d'une même photo sont presque toujours deux personnes : les réuni
 | SFace | 0,45 (prudent) | 26 | 54 | 2 | 10 ms |
 | SFace | 0,363 (large) | 33 | 31 | 4 | 10 ms |
 
-Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils ne disent pas si un groupe est juste. C'est à l'utilisateur d'en juger.
+Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils ne disent pas si un groupe est juste. C'est à l'utilisateur d'en juger : AuraFace prudent retenu.
 
 ## Étapes
-- [ ] 1. **Essai** : modèles, moteur, durée. Reste à choisir le modèle.
-- [ ] 2. **Analyse** : visages, empreintes, enregistrement, arrêt et reprise.
+- [x] 1. **Essai** : modèles, moteur, durée.
+- [x] 2. **Analyse** : visages, empreintes, enregistrement, arrêt et reprise.
 - [ ] 3. **Regroupement**.
 - [ ] 4. **Interface** : groupes, noms, photos d'une personne.
 - [ ] 5. **Corrections**, avec annulation.

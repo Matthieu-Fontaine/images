@@ -31,6 +31,11 @@ kamadak-exif = "0.6.2"
 # Reads the phones plugged into the computer. Exact version, because it is young
 # and can also write: its functions are reviewed at each update (see clippy.toml).
 mtp-rs = "=0.43.1"
+# Runs the models that find and recognise faces. Entirely in Rust, unlike the
+# usual ONNX Runtime, so there is nothing to install. 0.24 is the latest version
+# for the oldest Rust we support.
+rten = "0.24"
+rten-tensor = "0.24"
 # Moves a file without ever replacing another one, which std cannot guarantee.
 renamore = "0.3.2"
 # Generates the boilerplate of error types.

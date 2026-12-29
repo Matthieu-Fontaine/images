@@ -13,6 +13,9 @@ crates/app/    photo-app: everything that touches the outside world
   import       copies what is new in other folders, with the same journal
   phone        lists and reads Android phones, as a source of an import
   store        SQLite index
+  models       loads the recognition models, installed apart
+  photo_analysis  goes through the pixels of photos, whatever is looked for
+  faces        finds and describes faces, and keeps the result in the library
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
   scan         inventory and processing; in the background, excluded by a move
@@ -246,6 +249,41 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 - **Name**: brand and model. `mtp-rs` does not give the name chosen by the user.
 - **Tests**: the virtual phone of `mtp-rs`, a temporary folder behind the real protocol. It uses the path of Linux, even on Windows: the Windows part can only be tried with a real phone. It is not in the application itself, only in its tests.
 
+## Faces
+
+*See [plan-visages.md](plan-visages.md). Grouping, names and the screen are not written yet: only the requests below exist.*
+
+```
+core/face            geometry: distinct faces, frames, alignment
+app/models           reads a model and checks that it is the expected one
+app/photo_analysis   goes through photos, for any recognition
+app/faces/detector   finds faces, with YuNet
+app/faces/recogniser describes a face with 512 numbers, with AuraFace
+app/faces/store      faces.sqlite, in the library
+app/faces/analysis   which photos remain, and what became of them
+app/faces/background runs it for the page, one at a time
+app/web/api/faces    requests
+```
+
+- **Models**: two ONNX files in `.local/models`, never downloaded by the application, whose BLAKE3 hash must be the one written in the code. The hash matters: InsightFace has another model, closed to commercial use, under the same name as AuraFace.
+
+  | File | From | Licence |
+  |---|---|---|
+  | `face_detection_yunet_2026may.onnx` | github.com/opencv/opencv_zoo, `models/face_detection_yunet` | MIT |
+  | `glintr100.onnx` | huggingface.co/fal/AuraFace-v1 | Apache 2.0 |
+
+  Shipping them with the application would mean shipping their licences too.
+- **Engine**: `rten` 0.24, entirely in Rust. Later versions need a more recent Rust than ours; on both models, 0.28 gave the same numbers at the same speed.
+- **For each photo**: read the original, check its hash, decode it upright, look for faces in a copy reduced to 1,280 pixels, then cut each face out of the full-size photo, turned upright. Faces under 40 pixels are left out.
+- **By content**: a photo moved, renamed or copied is not analysed again. An edited one is; the faces of its old version stay in the file and are no longer counted.
+- **`faces.sqlite`** is in `.photo-journal`, because the names to come cannot be rebuilt. It is created by the first analysis, once the models are loaded. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared.
+- **Library not reserved**: an analysis can take hours. Scans and moves go on meanwhile, because the place of each photo is asked for just before reading it. Photos that arrive during an analysis are left for the next one.
+- **Interruption**: each photo is saved in one transaction. The next analysis only does what is missing. A photo that fails, even by a crash of the model, is listed and tried again next time; an unreachable library stops everything.
+- **Opening the index** must not write when its format is up to date: the analysis is the first feature that opens it while a scan writes, and SQLite then refuses at once.
+- **Folders inside one another**: each library has its own faces.
+
+Measured on the development PC with 85 real photos: 128 faces, about 0.35 s per photo, 511 MB of memory at most, and 23 MB once finished.
+
 ## Decisions
 
 | Topic | Choice | Rejected alternative |
@@ -272,6 +310,8 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
 | Reading a phone | `mtp-rs` | Calling Windows ourselves: `unsafe` code, and nothing for Linux; copying the phone to the disk first: twice the space |
+| Recognising faces | AuraFace, open to commercial use | Models of InsightFace: not open to it; SFace: lighter, but its training photos are not described |
+| Running models | `rten` | `ort`: a C++ library to ship for each system |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
@@ -310,6 +350,9 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
+| `GET /api/faces` | Photos analysed and remaining, number of faces, and state of the analysis: `idle`, `running` with its progress, `done` with the report, or `failed`, for example without the models |
+| `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet. Refused if an analysis is running |
+| `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |
 | `GET /api/history/{id}` | Photos of one move |
@@ -405,7 +448,7 @@ npm run dev      # with the Rust application running, updates the page at each c
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --workspace -- --ignored    # with FFmpeg installed
+cargo test --workspace -- --ignored    # with FFmpeg and the models of the faces installed
 cargo run -p photo-app                  # http://127.0.0.1:8420
 cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```

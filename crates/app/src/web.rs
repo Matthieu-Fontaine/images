@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::{Router, middleware};
 
+use crate::faces::{FaceAnalyser, LoadFinder};
 use crate::import::Importer;
 use crate::scan::Scanner;
 use crate::store::Store;
@@ -20,16 +21,23 @@ pub struct AppState {
     store: Arc<Mutex<Store>>,
     scanner: Arc<Scanner>,
     importer: Arc<Importer>,
+    faces: Arc<FaceAnalyser>,
     thumbnails: Arc<ThumbnailCache>,
     data_dir: Arc<Path>,
 }
 
 impl AppState {
-    pub fn new(store: Store, scanner: Arc<Scanner>, data_dir: &Path) -> Self {
+    pub fn new(
+        store: Store,
+        scanner: Arc<Scanner>,
+        load_finder: LoadFinder,
+        data_dir: &Path,
+    ) -> Self {
         Self {
             store: Arc::new(Mutex::new(store)),
             importer: Arc::new(Importer::new(data_dir, Arc::clone(&scanner))),
             scanner,
+            faces: Arc::new(FaceAnalyser::new(data_dir, load_finder)),
             thumbnails: Arc::new(ThumbnailCache::new(data_dir)),
             data_dir: data_dir.into(),
         }
@@ -38,6 +46,11 @@ impl AppState {
     /// To stop it with the application.
     pub fn importer(&self) -> Arc<Importer> {
         Arc::clone(&self.importer)
+    }
+
+    /// Same.
+    pub fn faces(&self) -> Arc<FaceAnalyser> {
+        Arc::clone(&self.faces)
     }
 }
 

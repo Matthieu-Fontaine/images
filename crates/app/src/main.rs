@@ -1,11 +1,14 @@
 //! Entry point: starts the local web server, or runs a scan from the terminal.
 
 mod arrange;
+mod faces;
 mod ffmpeg;
 mod import;
 mod media;
+mod models;
 mod originals;
 mod phone;
+mod photo_analysis;
 mod scan;
 mod store;
 #[cfg(test)]
@@ -80,8 +83,8 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     }
 
     println!("Interface disponible sur http://{address} (Ctrl+C pour arrêter)");
-    let state = AppState::new(store, Arc::clone(&scanner), &data_dir);
-    let importer = state.importer();
+    let state = AppState::new(store, Arc::clone(&scanner), faces::load_finder, &data_dir);
+    let (importer, faces) = (state.importer(), state.faces());
     let router = web::router(state);
     axum::serve(listener, router)
         .with_graceful_shutdown(async {
@@ -95,6 +98,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     // First, because it starts a scan when it has copied something.
     importer.shut_down();
     scanner.shut_down();
+    faces.shut_down();
     Ok(())
 }
 

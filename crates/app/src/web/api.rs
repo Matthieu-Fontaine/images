@@ -1,5 +1,6 @@
 //! JSON API used by the interface.
 
+mod faces;
 mod import;
 mod moves;
 mod videos;
@@ -50,6 +51,9 @@ pub fn router(state: AppState) -> Router {
         .route("/import/phones/analysis", post(import::analyse_phone))
         .route("/import/copy", post(import::copy))
         .route("/import/stop", post(import::stop))
+        .route("/faces", get(faces::status))
+        .route("/faces/analysis", post(faces::analyse))
+        .route("/faces/analysis/stop", post(faces::stop))
         .route("/history", get(moves::history))
         .route("/history/{id}", get(moves::operation))
         .route("/history/imports/{id}", get(moves::imported_files))
@@ -236,6 +240,8 @@ async fn choose_library(
             .select_library(location.root_name())?;
         // What was new for the other library may not be for this one.
         state.importer.forget();
+        // Its photos are those of the other library.
+        state.faces.shut_down();
         drop(reservation);
         start(&state, location.root_name())
     })
@@ -515,6 +521,8 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+    use crate::faces::LoadFinder;
+    use crate::faces::tests::FakeFinder;
     use crate::import::Importer;
     use crate::scan::Scanner;
     use crate::scan::tests::Fixture;
@@ -531,11 +539,15 @@ mod tests {
 
     impl TestApp {
         pub fn new() -> Self {
+            Self::with_finder(|| Ok(Box::new(FakeFinder)))
+        }
+
+        pub fn with_finder(load_finder: LoadFinder) -> Self {
             let fixture = Fixture::new(&[]);
             let data_dir = fixture.data.path();
             let scanner = Arc::new(Scanner::new(data_dir, || None));
             let store = Store::open(data_dir).unwrap();
-            let state = AppState::new(store, Arc::clone(&scanner), data_dir);
+            let state = AppState::new(store, Arc::clone(&scanner), load_finder, data_dir);
             Self {
                 importer: state.importer(),
                 router: super::super::router(state),
@@ -571,8 +583,14 @@ mod tests {
 
         pub async fn json(&self, path: &str) -> Value {
             let response = self.send("GET", path, None).await;
-            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let status = response.status();
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                status,
+                StatusCode::OK,
+                "{path}: {}",
+                String::from_utf8_lossy(&body)
+            );
             serde_json::from_slice(&body).unwrap()
         }
 

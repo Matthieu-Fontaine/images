@@ -76,17 +76,40 @@ pub fn analyse(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
         .unwrap_or(Err(MediaError::DecoderCrashed))
 }
 
-fn decode(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
+/// The whole photo, upright, at its full size.
+pub fn upright_pixels(content: &[u8]) -> Result<RgbImage, MediaError> {
+    panic::catch_unwind(AssertUnwindSafe(|| {
+        let mut decoder = decoder(reader(content)?)?;
+        let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+        let mut image = DynamicImage::from_decoder(decoder)?;
+        image.apply_orientation(orientation);
+        Ok(flatten(image))
+    }))
+    .unwrap_or(Err(MediaError::DecoderCrashed))
+}
+
+fn reader(content: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, MediaError> {
     // The format comes from the content: extensions are sometimes wrong.
-    let reader = ImageReader::new(Cursor::new(content))
+    Ok(ImageReader::new(Cursor::new(content))
         .with_guessed_format()
-        .map_err(ImageError::IoError)?;
-    // The PNG decoder already refuses files that are cut short.
-    let incomplete = reader.format() == Some(ImageFormat::Jpeg) && !jpeg::is_complete(content);
-    let mut decoder = reader.into_decoder()?;
+        .map_err(ImageError::IoError)?)
+}
+
+fn decoder<'a>(
+    reader: ImageReader<Cursor<&'a [u8]>>,
+) -> Result<impl ImageDecoder + 'a, MediaError> {
+    let decoder = reader.into_decoder()?;
     if decoder.total_bytes() > MAX_DECODED_BYTES {
         return Err(MediaError::TooLarge);
     }
+    Ok(decoder)
+}
+
+fn decode(content: &[u8]) -> Result<AnalysedPhoto, MediaError> {
+    let reader = reader(content)?;
+    // The PNG decoder already refuses files that are cut short.
+    let incomplete = reader.format() == Some(ImageFormat::Jpeg) && !jpeg::is_complete(content);
+    let mut decoder = decoder(reader)?;
 
     // Damaged metadata must not hide a photo that can still be displayed.
     let taken = decoder
@@ -236,6 +259,15 @@ mod tests {
             bottom[2] > 200 && bottom[0] < 60,
             "bottom is not blue: {bottom:?}"
         );
+    }
+
+    #[test]
+    fn pixels_are_upright_and_not_reduced() {
+        let content = TestPhoto::new(800, 400).orientation(6).jpeg();
+        let pixels = upright_pixels(&content).unwrap();
+        assert_eq!(pixels.dimensions(), (400, 800));
+        assert!(pixels.get_pixel(200, 100)[0] > 200, "top is not red");
+        assert!(upright_pixels(b"this is not a photo").is_err());
     }
 
     #[test]

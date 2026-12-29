@@ -232,6 +232,23 @@ impl Store {
         Ok(photos)
     }
 
+    /// Content of each photo the user can see, folder by folder to spare hard
+    /// disks. Identical copies are given once.
+    pub fn photo_contents(&self, root: &str) -> Result<Vec<blake3::Hash>> {
+        let mut statement = self.connection.prepare(
+            "SELECT hash FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND kind = 'photo' AND status = 'done' AND missing = 0
+             GROUP BY hash ORDER BY min(path)",
+        )?;
+        let rows = statement.query_map([root], |row| row.get::<_, String>(0))?;
+        rows.map(|hash| {
+            let hash = hash?;
+            blake3::Hash::from_hex(&hash).map_err(|_| super::StoreError::InvalidHash(hash))
+        })
+        .collect()
+    }
+
     /// Where to find a file of this kind with this content. Identical copies are
     /// equivalent.
     pub fn place_of(
