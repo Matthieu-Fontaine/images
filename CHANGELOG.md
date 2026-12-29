@@ -2,7 +2,7 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Vidéos - en cours
+## Vidéos - 2026-12-29
 
 ### À savoir
 - Le premier scan lit toutes les vidéos en entier, ce qui peut durer plus d'une demi-heure. Les photos passent d'abord, et le scan peut être arrêté puis repris.
