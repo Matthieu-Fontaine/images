@@ -301,10 +301,11 @@ The viewer (`PhotoViewer.svelte`) shows the neighbours of a photo and its detail
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and each asks for its copies when it is drawn: seeing where they are is the purpose of the screen.
 
-Photos are selected in a folder or in the timeline. `MoveControls.svelte` holds what both share: the floating bar, the move, and its undo.
+Photos are selected in a folder or in the timeline, or moved one by one from the viewer. `MoveControls.svelte` holds what they share: the floating bar, the move, and its undo. It gets the rest from `lib/arranging.ts`, a context set by `App.svelte` like the navigation. What was just done is kept there, so that the undo is still offered when the viewer closes.
 
 - **In a folder**, the selection stays within it, so that the user can see all of it.
 - **In the timeline**, it can span weeks, folders and kinds of files, so part of it is often out of sight. The summary before a move therefore lists every folder the files would leave, from the paths the server gives, not from those the page loaded earlier. For the same reason Shift+click stays within a week, and a week can be selected whole but not the entire timeline. `App.svelte` keeps the selection, which survives a visit to another screen.
+- **In the viewer**, a photo that leaves the open folder gives way to the one that took its place, and the viewer closes when none is left. In the timeline and on the map it stays, with its new folder. The dialogs are inside the one of the viewer, or they would be under it: the viewer must ignore their clicks and keys. The gallery also loads again the group of the photo shown, which can be far from what is on screen behind.
 
 The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move or an import.
 
