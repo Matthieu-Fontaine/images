@@ -13,6 +13,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Vidéos](#vidéos) | Terminée le 29 décembre 2026 : [plan](plan-videos.md) |
 | [Importation](#importation) | Terminée le 29 décembre 2026 : [plan](plan-importation.md) |
 | [Refonte de l'interface](#refonte-de-linterface) | À valider, branche `refonte-interface` |
+| [Sélection dans la Chronologie](#sélection-dans-la-chronologie) | À valider, branche `selection-chronologie` |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
@@ -68,7 +69,13 @@ Même application, plus agréable à regarder et plus pratique. À cocher après
 - [ ] Je vois où sont les exemplaires d'un doublon sans rien ouvrir.
 - [ ] Toutes les fonctions d'avant sont encore là.
 
-Laissés de côté, à discuter : sélection dans la Chronologie, déplacement depuis la vue plein écran, tri dans Dossiers, thème clair.
+Laissés de côté, à discuter : déplacement depuis la vue plein écran, tri dans Dossiers, thème clair.
+
+## Sélection dans la Chronologie
+S'appuie sur Rangement et sur la refonte de l'interface. À cocher après essai.
+- [ ] Je sélectionne des photos et des vidéos de plusieurs semaines, ou une semaine entière.
+- [ ] Avant de déplacer, je vois de quels dossiers partent les fichiers, et combien.
+- [ ] Je peux annuler, et chaque fichier revient dans son dossier d'origine.
 
 ## Importation depuis le téléphone
 Téléphone Android (Samsung) branché en USB au PC, plus tard l'option devra fonctionner meme est sur le Raspberry Pi (s'appuie sur Importation).
@@ -94,9 +101,6 @@ Rafales et prises presque identiques, que Doublons ne voit pas.
 
 ### Favoris (envisagés)
 - [ ] Je marque une photo comme favorite et je retrouve mes favoris.
-
-### Idee
-Pouvoir selectionner un fichier dans chronologie
 
 ## Réseau et Raspberry Pi
 - [ ] Le serveur tourne sur le Raspberry Pi.
