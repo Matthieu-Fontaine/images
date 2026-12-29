@@ -743,6 +743,38 @@ mod tests {
         }
     }
 
+    /// As selected in the timeline, where nothing says that names differ.
+    #[tokio::test]
+    async fn photos_of_several_folders_move_together_and_each_goes_back() {
+        let app = app_with(&["x/a.jpg", "y/a.jpg", "to/b.jpg", "c.jpg"], &[]).await;
+        let before = app.fixture.library.snapshot();
+        let ids = ["x/a.jpg", "y/a.jpg", "to/b.jpg", "c.jpg"].map(|path| id(&app, path));
+        let [xa, ya, b, c] = ids;
+
+        let body = json!({ "folder": "to", "photos": ids });
+        let (_, check) = post(&app, "/api/moves/check", body).await;
+        let photos = &check["photos"];
+        assert_eq!(photos[0]["problem"], Value::Null);
+        assert_eq!(photos[1]["free_name"], "a (2).jpg");
+        assert_eq!(photos[2]["free_name"], Value::Null);
+        assert_ne!(photos[2]["problem"], Value::Null);
+        assert_eq!(app.fixture.library.snapshot(), before);
+
+        // Without another name, the second one stays: nothing is overwritten.
+        let body = json!({ "folder": "to", "photos": [{ "id": xa }, { "id": ya }, { "id": c }] });
+        let (_, result) = post(&app, "/api/moves", body).await;
+        assert_eq!(result["moved"], json!([xa, c]));
+        assert_eq!(result["refused"][0]["path"], "y/a.jpg");
+
+        let (_, result) = post(&app, "/api/history/1/undo", Value::Null).await;
+        assert_eq!(result, json!({ "moved": [c, xa], "refused": [] }));
+        assert_eq!(id(&app, "to/b.jpg"), b);
+        let mut after = app.fixture.library.snapshot();
+        after.retain(|(path, ..)| !path.to_str().unwrap().contains(JOURNAL_FOLDER));
+        assert_eq!(after, before);
+        assert_eq!(rescan(&app).await, nothing_new());
+    }
+
     #[tokio::test]
     async fn a_video_moves_and_comes_back_like_a_photo() {
         let app = app_with(&["Été/a.jpg"], &["Été/film.MP4"]).await;
