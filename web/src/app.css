@@ -13,6 +13,9 @@
   --warning: #f2b45a;
   --danger: #ff9a90;
   --danger-background: #3a1f1f;
+  /* The light that says whether the application is running. */
+  --running: #4fd07f;
+  --stopped: #ff4d42;
   /* Over a photo, whatever the theme. */
   --veil: rgb(8 10 11 / 0.72);
 }
