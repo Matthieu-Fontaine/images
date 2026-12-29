@@ -3,7 +3,10 @@
   import { onMount } from 'svelte'
 
   import { originalUrl, thumbnailUrl, type Photo } from '../../lib/api'
-  import { dateAndTime, fileName, folderOf } from '../../lib/text'
+  import { preferences } from '../../lib/preferences.svelte'
+  import { fileName } from '../../lib/text'
+  import Icon from '../layout/Icon.svelte'
+  import PhotoDetails from './PhotoDetails.svelte'
   import VideoPlayer from './VideoPlayer.svelte'
 
   interface Props {
@@ -13,16 +16,18 @@
     /** Absent at either end of the gallery. */
     onprevious: (() => void) | undefined
     onnext: (() => void) | undefined
+    /** Photos around this one, itself included. Without any, no strip. */
+    strip?: Photo[]
+    onpick?: (photo: Photo) => void
     onclose: () => void
   }
-  let { photo, nearby, onprevious, onnext, onclose }: Props = $props()
+  let { photo, nearby, onprevious, onnext, strip = [], onpick, onclose }: Props = $props()
 
   let dialog: HTMLDialogElement
   /** Hash of the photo whose original has been received, or could not be. */
   let ready = $state('')
   let failed = $state('')
 
-  const folder = $derived(folderOf(photo.path))
   /** Limited by the window, and never enlarged beyond its real size. */
   const width = $derived(
     photo.width && photo.height
@@ -53,14 +58,14 @@
 
   /** A click anywhere but on the photo, the video or a button closes the viewer. */
   function onclick(event: MouseEvent) {
-    if (!(event.target as Element).closest('img, video, p, button, figcaption')) dialog.close()
+    if (!(event.target as Element).closest('img, video, p, button, aside, .strip')) dialog.close()
   }
 </script>
 
 <!-- The keyboard equivalent of a click outside the photo is Escape. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <dialog bind:this={dialog} aria-label={fileName(photo.path)} {onclose} {onkeydown} {onclick}>
-  <figure>
+  <div class="screen">
     <div class="stage">
       {#key photo.hash}
         {#if photo.is_video}
@@ -85,33 +90,61 @@
         {/if}
       {/key}
     </div>
-    <figcaption>
-      <strong>{fileName(photo.path)}</strong>
-      <span>
-        {dateAndTime(photo.taken_at)}{photo.date_is_estimated ? ' (date du fichier)' : ''}
-      </span>
-      {#if folder}
-        <span class="path">{folder}</span>
-      {/if}
-      {#if failed === photo.hash}
-        <span class="warning" role="alert">
-          Photo d'origine inaccessible : le disque est-il branché ? Seule la miniature est affichée.
-        </span>
-      {:else if photo.incomplete}
-        <span class="warning">Image incomplète : la fin du fichier manque</span>
-      {/if}
-    </figcaption>
-  </figure>
 
-  <button class="previous" aria-label="Précédente" disabled={!onprevious} onclick={onprevious}>
-    ‹
-  </button>
-  <button class="next" aria-label="Suivante" disabled={!onnext} onclick={onnext}>›</button>
-  <!-- svelte-ignore a11y_autofocus -->
-  <button class="close" aria-label="Fermer" autofocus onclick={() => dialog.close()}>×</button>
+    <button class="round previous" aria-label="Précédente" disabled={!onprevious} onclick={onprevious}>
+      <Icon name="left" size={24} />
+    </button>
+    <button class="round next" aria-label="Suivante" disabled={!onnext} onclick={onnext}>
+      <Icon name="right" size={24} />
+    </button>
+    <!-- svelte-ignore a11y_autofocus -->
+    <button class="round close" aria-label="Fermer" autofocus onclick={() => dialog.close()}>
+      <Icon name="close" size={22} />
+    </button>
+    <button
+      class="round info"
+      aria-label="Informations"
+      title="Informations"
+      aria-pressed={preferences.details}
+      onclick={() => (preferences.details = !preferences.details)}
+    >
+      <Icon name="info" size={22} />
+    </button>
+  </div>
+
+  {#if strip.length > 0}
+    <div class="strip">
+      {#each strip as other (other.id)}
+        <button
+          aria-label={fileName(other.path)}
+          aria-current={other.id === photo.id ? 'true' : undefined}
+          onclick={() => onpick?.(other)}
+        >
+          {#if other.has_thumbnail}
+            <img src={thumbnailUrl(other)} alt="" decoding="async" draggable="false" />
+          {:else}
+            <span>Vidéo</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if preferences.details}
+    <div class="details">
+      <PhotoDetails {photo} failed={failed === photo.hash} onleave={() => dialog.close()} />
+    </div>
+  {/if}
 </dialog>
 
 <style>
+  /* Not on the closed dialog, which must stay hidden. */
+  dialog[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+
   dialog {
     box-sizing: border-box;
     width: 100vw;
@@ -120,74 +153,55 @@
     max-height: none;
     margin: 0;
     padding: 0;
+    overflow: hidden;
     border: none;
-    background: rgb(8 9 11 / 0.94);
+    background: #0a0b0c;
     color: var(--text);
   }
 
-  figure {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    margin: 0;
+  .screen {
+    position: relative;
+    min-height: 0;
   }
 
   .stage {
     /* Makes 100cqw and 100cqh the size of this area. */
     container-type: size;
     display: grid;
-    flex: 1;
-    min-height: 0;
-    margin: 12px 12px 0;
+    position: absolute;
+    inset: 12px;
     place-items: center;
   }
 
-  img {
+  .stage img {
     /* Both in the same cell: the original covers the thumbnail. */
     grid-area: 1 / 1;
     display: block;
+    border-radius: 6px;
   }
 
-  .waiting {
+  .stage .waiting {
     opacity: 0;
   }
 
-  figcaption {
+  .details {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0 1.25rem;
-    padding: 0.6rem 1rem;
-    color: var(--muted);
-    font-size: 0.88rem;
+    grid-row: 1 / 3;
+    grid-column: 2;
+    min-height: 0;
   }
 
-  strong {
-    color: var(--text);
-    font-weight: 600;
-  }
-
-  .path {
-    overflow-wrap: anywhere;
-  }
-
-  .warning {
-    color: var(--warning);
-  }
-
-  button {
+  .round {
     position: absolute;
     width: 3rem;
     height: 3rem;
     padding: 0;
-    border-color: transparent;
     border-radius: 50%;
-    background: rgb(22 24 28 / 0.65);
-    font-size: 1.9rem;
-    line-height: 1;
+    background: var(--veil);
+    color: white;
   }
 
-  button:disabled {
+  .round:disabled {
     visibility: hidden;
   }
 
@@ -197,15 +211,88 @@
   }
 
   .previous {
-    left: 12px;
+    left: 16px;
   }
 
   .next {
-    right: 12px;
+    right: 16px;
   }
 
   .close {
-    top: 12px;
-    right: 12px;
+    top: 16px;
+    left: 16px;
+  }
+
+  .info {
+    top: 16px;
+    right: 16px;
+  }
+
+  .info[aria-pressed='true'] {
+    background: var(--text);
+    color: var(--background);
+  }
+
+  .strip {
+    display: flex;
+    grid-row: 2;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 5.5rem;
+    overflow: hidden;
+  }
+
+  .strip button {
+    flex: none;
+    width: 3.75rem;
+    height: 3.75rem;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    border-radius: 6px;
+    opacity: 0.65;
+  }
+
+  .strip button:hover {
+    opacity: 1;
+  }
+
+  .strip button[aria-current] {
+    width: 4.5rem;
+    height: 4.5rem;
+    margin: 0 4px;
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+    opacity: 1;
+  }
+
+  .strip img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .strip span {
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  /* The photo comes first: what is known of it goes underneath. */
+  @media (max-width: 900px) {
+    dialog[open] {
+      grid-template-rows: minmax(0, 1fr) auto auto;
+    }
+
+    .details {
+      grid-row: 3;
+      grid-column: 1;
+      max-height: 35vh;
+    }
+
+    .details > :global(aside) {
+      width: 100%;
+    }
   }
 </style>

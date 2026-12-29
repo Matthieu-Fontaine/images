@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { contents, count, countOf, dateAndTime, duration, fileName, fileSize, folderOf, localDateAndTime, quoted, weekTitle } from './text.ts'
+import { contents, count, countOf, dateAndTime, duration, fileName, fileSize, folderOf, fullDate, localDateAndTime, monthTitle, quoted, weekTitle } from './text.ts'
 
-test('week titles only repeat what changes', () => {
-  assert.equal(weekTitle('2025-07-14'), 'Semaine du 14 au 20 juillet 2025')
-  assert.equal(weekTitle('2025-07-28'), 'Semaine du 28 juillet au 3 août 2025')
-  assert.equal(weekTitle('2024-12-30'), 'Semaine du 30 décembre 2024 au 5 janvier 2025')
-  assert.equal(weekTitle('2024-07-01'), 'Semaine du 1er au 7 juillet 2024')
+test('week titles only say what is useful', () => {
+  assert.equal(weekTitle('2025-07-14', 2026), '14 au 20 juillet 2025')
+  assert.equal(weekTitle('2025-07-28', 2026), '28 juillet au 3 août 2025')
+  assert.equal(weekTitle('2024-12-30', 2026), '30 décembre 2024 au 5 janvier 2025')
+  assert.equal(weekTitle('2024-07-01', 2024), '1er au 7 juillet')
+  assert.equal(weekTitle('2025-12-29', 2026), '29 décembre 2025 au 4 janvier')
+  assert.equal(monthTitle({ year: 2026, month: 7 }), 'Août 2026')
 })
 
 test('dates are shown as the camera recorded them', () => {
   assert.equal(dateAndTime('2019-07-14T00:05:09'), '14 juillet 2019 à 00:05')
+  assert.equal(fullDate('2019-07-14T00:05:09'), 'Dimanche 14 juillet 2019')
 })
 
 test('moments are shown in local time', () => {

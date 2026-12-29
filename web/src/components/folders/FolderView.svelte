@@ -3,6 +3,7 @@
   import {
     getFolders,
     getPhotosOfFolder,
+    thumbnailUrl,
     type FolderGroup,
     type MoveResult,
     type Photo,
@@ -11,7 +12,10 @@
   import { buildTree, pathTo, contentsOf } from '../../lib/folders'
   import { extended, toggled } from '../../lib/selection'
   import { count, quoted } from '../../lib/text'
+  import Icon from '../layout/Icon.svelte'
+  import ViewHeader from '../layout/ViewHeader.svelte'
   import Gallery from '../gallery/Gallery.svelte'
+  import SizeSlider from '../gallery/SizeSlider.svelte'
   import MoveDialog from '../moves/MoveDialog.svelte'
   import SelectionBar from '../moves/SelectionBar.svelte'
   import UndoDialog from '../moves/UndoDialog.svelte'
@@ -155,33 +159,40 @@
   }
 </script>
 
-{#snippet header()}
-  <div class="path" aria-label="Dossier ouvert">
-    {#each current as step, index (step.path)}
-      {#if index > 0}<span aria-hidden="true">›</span>{/if}
-      <button disabled={step === folder} onclick={() => openFolder(step.path)}>{step.name}</button>
+{#snippet parents()}
+  <!-- Always there, so that the photos do not move from one folder to another. -->
+  <div class="path" aria-label="Dossiers parents">
+    {#each current.slice(0, -1) as step (step.path)}
+      <button onclick={() => openFolder(step.path)}>{step.name}</button>
+      <span aria-hidden="true">›</span>
     {/each}
-    {#if folder.own > 0 && !selected}
-      <button class="select" onclick={startSelecting}>Sélectionner</button>
-    {/if}
   </div>
+{/snippet}
+
+{#snippet header()}
   {#if folder.children.length > 0}
     <ul>
       {#each folder.children as child (child.path)}
         <li>
           <button title={child.name} onclick={() => openFolder(child.path)}>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" />
-            </svg>
-            <span class="name">{child.name}</span>
-            <small>{contentsOf(child)}</small>
-            {#if child.unread > 0}
-              <progress
-                max={child.total + child.unread}
-                value={child.total}
-                aria-label="Fichiers lus"
-              ></progress>
-            {/if}
+            <span class="cover">
+              {#if child.cover}
+                <img src={thumbnailUrl({ hash: child.cover })} alt="" loading="lazy" decoding="async" />
+              {:else}
+                <Icon name="folder" size={28} />
+              {/if}
+            </span>
+            <span class="text">
+              <span class="name">{child.name}</span>
+              <small>{contentsOf(child)}</small>
+              {#if child.unread > 0}
+                <progress
+                  max={child.total + child.unread}
+                  value={child.total}
+                  aria-label="Fichiers lus"
+                ></progress>
+              {/if}
+            </span>
           </button>
         </li>
       {/each}
@@ -208,6 +219,12 @@
       <FolderTree {root} {current} onopen={openFolder} />
     </div>
     <div class="content">
+      <ViewHeader title={folder.name} before={parents}>
+        <SizeSlider />
+        {#if folder.own > 0 && !selected}
+          <button onclick={startSelecting}>Sélectionner</button>
+        {/if}
+      </ViewHeader>
       <div class="photos">
         <!-- Starts again at the top of each folder. -->
         {#key folder.path}
@@ -215,7 +232,7 @@
             label="Photos et vidéos du dossier {folder.name}"
             groups={shown}
             {revision}
-            titleOf={() => folder.name}
+            titleOf={() => (folder.children.length > 0 ? 'Dans ce dossier' : 'Photos et vidéos')}
             {load}
             {header}
             {selected}
@@ -259,7 +276,7 @@
 <style>
   .view {
     display: grid;
-    grid-template-columns: minmax(12rem, 18rem) minmax(0, 1fr);
+    grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
     /* Without it, the row would grow with its content instead of scrolling. */
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
@@ -270,6 +287,7 @@
   }
 
   .content {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -284,71 +302,88 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.15rem;
-    margin-top: 0.6rem;
+    gap: 0.35rem;
+    min-height: 1.4rem;
     color: var(--muted);
+    font-size: 0.88rem;
   }
 
   .path button {
-    padding: 0.25rem 0.5rem;
-    border-color: transparent;
+    min-height: 0;
+    padding: 0;
+    border: none;
     background: none;
-    color: var(--muted);
   }
 
-  .path .select {
-    margin-left: auto;
-    border-color: var(--border);
-    background: var(--surface);
+  .path button:hover {
     color: var(--text);
-  }
-
-  .path button:disabled {
-    color: var(--text);
-    font-weight: 600;
-    opacity: 1;
+    text-decoration: underline;
   }
 
   ul {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
-    gap: 0.5rem;
-    margin: 0.6rem 0 0.4rem;
+    grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+    gap: 0.75rem;
+    margin: 0.4rem 0 0.75rem;
     padding: 0;
     list-style: none;
   }
 
   li button {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    display: flex;
+    justify-content: flex-start;
     align-items: center;
-    gap: 0 0.7rem;
+    gap: 0.9rem;
     width: 100%;
+    padding: 0.5rem;
+    border-radius: 12px;
     text-align: left;
   }
 
-  svg {
-    grid-row: span 2;
-    width: 1.9rem;
-    fill: var(--warning);
+  .cover {
+    display: grid;
+    flex: none;
+    width: 5.5rem;
+    height: 4rem;
+    overflow: hidden;
+    border-radius: 7px;
+    background: var(--border);
+    color: var(--muted);
+    place-items: center;
   }
 
-  .name {
+  .cover img {
+    width: 100%;
+    height: 4rem;
+    object-fit: cover;
+  }
+
+  .text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .name,
+  small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .name {
+    font-weight: 600;
+  }
+
   small {
     color: var(--muted);
+    font-size: 0.88rem;
   }
 
   progress {
-    grid-column: 2;
     width: 100%;
-    height: 0.4rem;
     margin-top: 0.3rem;
-    accent-color: var(--accent);
   }
 
   p {
@@ -358,12 +393,12 @@
   }
 
   .brief {
-    margin: 0.6rem 0.5rem;
+    margin: 0.6rem 0;
     text-align: left;
   }
 
-  /* No room for the tree: the path and the subfolders are enough to move. */
-  @media (max-width: 700px) {
+  /* No room for the tree: the parents and the subfolders are enough to move. */
+  @media (max-width: 1100px) {
     .view {
       grid-template-columns: minmax(0, 1fr);
     }

@@ -65,7 +65,7 @@ export type ScanEnd =
   | { outcome: 'interrupted' }
   | { outcome: 'failed'; message: string }
 
-/** A week, named by its Monday. */
+/** Files shown together. */
 export interface Group {
   key: string
   /** Photos and videos. */
@@ -74,11 +74,20 @@ export interface Group {
   videos: number
 }
 
+/** A week, named by its Monday. */
+export interface Week extends Group {
+  /** Width of each file for a height of 100, in the order of the photos of the
+      week; 0 for a video, whose shape is not known. */
+  shapes: number[]
+}
+
 /** A folder that directly contains photos or videos, named by its path. */
 export interface FolderGroup extends Group {
   /** Files found on the disk, but not read yet by the scan. `videos` includes
       those that are videos. */
   unread: number
+  /** Hash of the latest file that has a thumbnail. */
+  cover: string | null
 }
 
 /** A photo or a video. */
@@ -105,6 +114,19 @@ export interface MapPhoto {
   hash: string
   latitude: number
   longitude: number
+}
+
+/** In decimal degrees. */
+export interface Place {
+  latitude: number
+  longitude: number
+}
+
+/** What the viewer shows besides the photo. */
+export interface FileDetails {
+  /** Every file with this content, itself included. */
+  copies: PhotoCopy[]
+  place: Place | null
 }
 
 export interface Problem {
@@ -349,7 +371,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const getStatus = () => get<Status>('/status')
-export const getWeeks = () => get<Group[]>('/weeks')
+export const getWeeks = () => get<Week[]>('/weeks')
 export const getPhotosOfWeek = (monday: string) =>
   get<Photo[]>(`/photos?week=${encodeURIComponent(monday)}`)
 export const getFolders = () => get<FolderGroup[]>('/folders')
@@ -361,6 +383,7 @@ export const getPhotosOfMap = (photos: number[]) => post<Photo[]>('/map/photos',
 export const getProblems = () => get<Problem[]>('/problems')
 export const getDuplicates = () => get<Duplicates>('/duplicates')
 export const getCopies = (hash: string) => get<PhotoCopy[]>(`/duplicates/${hash}`)
+export const getFileDetails = (hash: string) => get<FileDetails>(`/files/${hash}`)
 export const getDiskFolders = (path: string | null) =>
   get<DiskFolders>(path === null ? '/disk-folders' : `/disk-folders?path=${encodeURIComponent(path)}`)
 

@@ -7,7 +7,8 @@
   import ImportView from './components/import/ImportView.svelte'
   import History from './components/moves/History.svelte'
   import ProblemList from './components/library/ProblemList.svelte'
-  import ScanBar from './components/library/ScanBar.svelte'
+  import LibraryCard from './components/library/LibraryCard.svelte'
+  import Sidebar, { type View } from './components/layout/Sidebar.svelte'
   import Timeline from './components/gallery/Timeline.svelte'
   import {
     getImport,
@@ -15,26 +16,28 @@
     startScan,
     stopScan,
     type ImportStatus,
+    type Place,
     type Status,
   } from './lib/api'
   import { importTab, isImporting } from './lib/import'
-  import { positionSummary } from './lib/positions'
-  import { count } from './lib/text'
-  import { missingReason, totalOf } from './lib/totals'
+  import { setNavigation } from './lib/navigation'
+  import { folderName } from './lib/text'
 
   const POLL_WHILE_BUSY_MS = 1_000
   const POLL_AT_REST_MS = 5_000
 
   let status = $state.raw<Status | null>(null)
   let error = $state('')
-  let view = $state<
-    'timeline' | 'folders' | 'map' | 'duplicates' | 'import' | 'history' | 'problems'
-  >('timeline')
+  let view = $state<View>('timeline')
+  /** Week shown in the "Chronologie" tab, found again after another tab. */
+  let week = $state<string>()
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
   /** The map is loaded on first use, then only hidden: it is slow to build, and
       the user finds it again as they left it. */
   let mapOpened = $state(false)
+  /** Shown by the map; a new object for each request. */
+  let mapPlace = $state.raw<Place | null>(null)
   let choosing = $state(false)
   let importStatus = $state.raw<ImportStatus>({ state: 'idle' })
   /** Folders chosen in the "Importer" tab. */
@@ -102,15 +105,33 @@
     void refresh()
   }
 
-  /** `D:\Photos` gives "Photos", and a whole disk `D:`. */
-  const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).at(-1) ?? root
+  function openView(target: View) {
+    view = target
+    if (target === 'map') mapOpened = true
+  }
+
+  function showFolder(path: string) {
+    openFolder = path
+    openView('folders')
+  }
+
+  setNavigation({
+    openFolder: showFolder,
+    openMap(place) {
+      mapPlace = { ...place }
+      openView('map')
+    },
+    openDuplicates: () => openView('duplicates'),
+  })
 
   function chosen() {
     choosing = false
     view = 'timeline'
+    week = undefined
     openFolder = ''
     importSources = []
     mapOpened = false
+    mapPlace = null
     mustReload = true
     void refresh()
   }
@@ -129,142 +150,78 @@
       />
     </main>
   {:else if status && library}
-    <header>
-      <nav>
-        <button
-          class="tab"
-          aria-current={view === 'timeline' ? 'page' : undefined}
-          onclick={() => (view = 'timeline')}
-        >
-          Chronologie
-        </button>
-        <button
-          class="tab"
-          aria-current={view === 'folders' ? 'page' : undefined}
-          onclick={() => (view = 'folders')}
-        >
-          Dossiers
-        </button>
-        <button
-          class="tab"
-          aria-current={view === 'map' ? 'page' : undefined}
-          onclick={() => {
-            view = 'map'
-            mapOpened = true
-          }}
-        >
-          Carte
-        </button>
-        <button
-          class="tab"
-          aria-current={view === 'duplicates' ? 'page' : undefined}
-          onclick={() => (view = 'duplicates')}
-        >
-          Doublons
-        </button>
-        <button
-          class="tab"
-          aria-current={view === 'import' ? 'page' : undefined}
-          onclick={() => (view = 'import')}
-        >
-          {importTab(importStatus)}
-        </button>
-        <button
-          class="tab"
-          aria-current={view === 'history' ? 'page' : undefined}
-          onclick={() => (view = 'history')}
-        >
-          Historique
-        </button>
-        {#if library.problems > 0 || view === 'problems'}
-          <button
-            class="tab"
-            aria-current={view === 'problems' ? 'page' : undefined}
-            onclick={() => (view = 'problems')}
-          >
-            {count(library.problems, 'problème')}
-          </button>
+    <div class="layout">
+      <Sidebar
+        {view}
+        importLabel={importTab(importStatus)}
+        problems={library.problems}
+        onopen={openView}
+      >
+        <LibraryCard
+          {library}
+          scan={status.scan}
+          busy={inUse}
+          onstart={() => run(startScan)}
+          onstop={() => run(stopScan)}
+          onchange={() => (choosing = true)}
+        />
+      </Sidebar>
+      <div class="content">
+        {#if scanFailure}
+          <p class="alert" role="alert">Scan impossible : {scanFailure}</p>
         {/if}
-      </nav>
-      <div class="library">
-        <strong title={library.root}>{library.root}</strong>
-        <span title={missingReason(library.photos, library.videos)}>
-          {totalOf(library.photos, 'photo')}, {totalOf(library.videos, 'vidéo')}{#if library.missing > 0}, {count(
-              library.missing,
-              'introuvable',
-            )}{/if}
-        </span>
-        <span class="positions" title="Les photos HEIC ou abîmées ne peuvent pas être affichées">{positionSummary(library.positions)}</span>
-        <button
-          disabled={inUse}
-          title="Choisir un autre dossier"
-          onclick={() => (choosing = true)}
-        >
-          Changer
-        </button>
-      </div>
-      <ScanBar
-        scan={status.scan}
-        busy={inUse}
-        onstart={() => run(startScan)}
-        onstop={() => run(stopScan)}
-      />
-    </header>
-    {#if scanFailure}
-      <p class="alert" role="alert">Scan impossible : {scanFailure}</p>
-    {/if}
-    <main>
-      {#key library.root}
-        {#if view === 'timeline'}
-          <Timeline {fileCount} {revision} />
-        {:else if view === 'folders'}
-          <FolderView
-            rootName={folderName(library.root)}
-            bind:open={openFolder}
-            {fileCount}
-            {revision}
-            phase={status.scan.progress?.phase}
-            onchanged={photosChanged}
-          />
-        {:else if view === 'duplicates'}
-          <DuplicateList scan={status.scan} {revision} />
-        {:else if view === 'import'}
-          <ImportView
-            status={importStatus}
-            bind:sources={importSources}
-            {scanning}
-            onrefresh={refresh}
-            onopenfolder={(path) => {
-              openFolder = path
-              view = 'folders'
-            }}
-          />
-        {:else if view === 'history'}
-          <History
-            {revision}
-            scanning={inUse}
-            copying={importStatus.state === 'copying'}
-            onchanged={photosChanged}
-          />
-        {:else if view === 'problems'}
-          <ProblemList {revision} />
-        {/if}
-        {#if mapOpened}
-          <div class={['map', { away: view !== 'map' }]} inert={view !== 'map'}>
-            {#await import('./components/map/PhotoMap.svelte') then { default: PhotoMap }}
-              <PhotoMap
-                photoCount={library.photos.ready}
-                positions={library.positions}
+        <main>
+          {#key library.root}
+            {#if view === 'timeline'}
+              <Timeline {fileCount} {revision} bind:week />
+            {:else if view === 'folders'}
+              <FolderView
+                rootName={folderName(library.root)}
+                bind:open={openFolder}
+                {fileCount}
                 {revision}
-                active={view === 'map'}
+                phase={status.scan.progress?.phase}
+                onchanged={photosChanged}
               />
-            {:catch}
-              <p class="alert" role="alert">La carte n'a pas pu être chargée. Rechargez la page.</p>
-            {/await}
-          </div>
-        {/if}
-      {/key}
-    </main>
+            {:else if view === 'duplicates'}
+              <DuplicateList scan={status.scan} {revision} />
+            {:else if view === 'import'}
+              <ImportView
+                status={importStatus}
+                bind:sources={importSources}
+                {scanning}
+                onrefresh={refresh}
+                onopenfolder={showFolder}
+              />
+            {:else if view === 'history'}
+              <History
+                {revision}
+                scanning={inUse}
+                copying={importStatus.state === 'copying'}
+                onchanged={photosChanged}
+              />
+            {:else if view === 'problems'}
+              <ProblemList {revision} />
+            {/if}
+            {#if mapOpened}
+              <div class={['map', { away: view !== 'map' }]} inert={view !== 'map'}>
+                {#await import('./components/map/PhotoMap.svelte') then { default: PhotoMap }}
+                  <PhotoMap
+                    photoCount={library.photos.ready}
+                    positions={library.positions}
+                    {revision}
+                    active={view === 'map'}
+                    place={mapPlace}
+                  />
+                {:catch}
+                  <p class="alert" role="alert">La carte n'a pas pu être chargée. Rechargez la page.</p>
+                {/await}
+              </div>
+            {/if}
+          {/key}
+        </main>
+      </div>
+    </div>
   {/if}
 </div>
 
@@ -277,7 +234,9 @@
 
   main {
     position: relative;
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-height: 0;
   }
 
@@ -291,52 +250,17 @@
     visibility: hidden;
   }
 
-  header {
+  .layout {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.5rem 1.5rem;
-    padding: 0.6rem 16px;
-    border-bottom: 1px solid var(--border);
+    flex: 1;
+    min-height: 0;
   }
 
-  nav {
+  .content {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-  }
-
-  .tab {
-    border-color: transparent;
-    background: none;
-    color: var(--muted);
-  }
-
-  .tab[aria-current] {
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .library {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
+    flex: 1;
+    flex-direction: column;
     min-width: 0;
-    color: var(--muted);
-    font-size: 0.9rem;
-    white-space: nowrap;
-  }
-
-  /* The longest text of the header: goes to the next line on a narrow window. */
-  .positions {
-    white-space: normal;
-  }
-
-  .library strong {
-    overflow: hidden;
-    color: var(--text);
-    font-weight: 500;
-    text-overflow: ellipsis;
   }
 
   .alert {

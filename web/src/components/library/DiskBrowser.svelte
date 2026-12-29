@@ -2,6 +2,7 @@
 <script lang="ts">
   import { getDiskFolders, type DiskFolders } from '../../lib/api'
   import { quoted } from '../../lib/text'
+  import Icon from '../layout/Icon.svelte'
 
   interface Props {
     /** What choosing does: "Choisir" gives "Choisir « Photos »". */
@@ -61,13 +62,17 @@
       {#if current.path !== null}
         <li>
           <button class="folder" onclick={() => open(current?.parent ?? null)}>
-            ↑ {current.parent === null ? 'Tous les disques' : 'Dossier parent'}
+            <Icon name="up" size={18} />
+            {current.parent === null ? 'Tous les disques' : 'Dossier parent'}
           </button>
         </li>
       {/if}
       {#each current.folders as folder (folder.path)}
         <li>
-          <button class="folder" onclick={() => open(folder.path)}>{folder.name}</button>
+          <button class="folder" onclick={() => open(folder.path)}>
+            <Icon name={current.path === null ? 'disk' : 'folder'} size={18} />
+            {folder.name}
+          </button>
         </li>
       {:else}
         <li class="empty">Aucun sous-dossier.</li>
@@ -106,9 +111,9 @@
   input {
     flex: 1;
     min-width: 0;
-    padding: 0.5rem 0.75rem;
+    padding: 0.6rem 0.9rem;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 10px;
     background: var(--surface);
     color: inherit;
     font: inherit;
@@ -118,18 +123,23 @@
     flex: 1;
     min-height: 6rem;
     margin: 1rem 0;
-    padding: 0.25rem;
+    padding: 0.4rem;
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 12px;
+    background: var(--side);
     list-style: none;
   }
 
   .folder {
+    justify-content: flex-start;
+    gap: 0.75rem;
     width: 100%;
-    border-color: transparent;
     background: none;
     text-align: left;
+  }
+
+  .folder > :global(svg) {
+    color: var(--muted);
   }
 
   .folder:hover {

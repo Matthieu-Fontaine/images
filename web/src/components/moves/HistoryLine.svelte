@@ -93,13 +93,19 @@
     display: flex;
     gap: 1rem;
     align-items: flex-start;
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--border);
+    padding: 0.9rem 1rem;
+    border-radius: 12px;
+    background: var(--surface);
   }
 
   details {
     flex: 1;
     min-width: 0;
+  }
+
+  .line > :global(button),
+  details button {
+    background: var(--border);
   }
 
   summary {

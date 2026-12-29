@@ -30,14 +30,14 @@ export function worldStyle(): StyleSpecification {
       },
     },
     layers: [
-      { id: 'sea', type: 'background', paint: { 'background-color': '#101216' } },
-      { id: 'land', type: 'fill', source: 'countries', paint: { 'fill-color': '#2b303a' } },
+      { id: 'sea', type: 'background', paint: { 'background-color': '#0c0e0f' } },
+      { id: 'land', type: 'fill', source: 'countries', paint: { 'fill-color': '#2a3031' } },
       {
         id: 'borders',
         type: 'line',
         source: 'countries',
         paint: {
-          'line-color': '#5a6272',
+          'line-color': '#5c6869',
           'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.4, 6, 1.2],
         },
       },

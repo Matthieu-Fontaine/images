@@ -62,8 +62,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.4rem 0;
-    border-bottom: 1px solid var(--border);
+    margin-bottom: 0.4rem;
+    padding: 0.35rem 0.4rem 0.35rem 0.9rem;
+    border-radius: 10px;
+    background: var(--side);
   }
 
   li span {

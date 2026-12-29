@@ -1,21 +1,27 @@
 <!-- Groups of photos, such as weeks. Only what is on screen is drawn. -->
 <script lang="ts">
-  import { untrack, type Snippet } from 'svelte'
+  import { tick, untrack, type Snippet } from 'svelte'
 
-  import type { Group, Photo } from '../../lib/api'
+  import type { Photo } from '../../lib/api'
   import {
     computeLayout,
-    photoTop,
+    placeOf,
+    ROW_HEIGHTS,
     sectionAt,
+    shapeOf,
     visibleSections,
     type Layout,
+    type ShapedGroup,
   } from '../../lib/layout'
+  import { preferences } from '../../lib/preferences.svelte'
   import GallerySection from './GallerySection.svelte'
   import PhotoViewer from './PhotoViewer.svelte'
 
   interface Props {
     label: string
-    groups: Group[]
+    /** Without their shapes, photos take their place once loaded: only right for
+        a group that has nothing below. */
+    groups: ShapedGroup[]
     /** Changes when loaded photos may be out of date. */
     revision: number
     titleOf: (key: string) => string
@@ -26,8 +32,23 @@
     selected?: ReadonlySet<number> | undefined
     /** `extend`: with Shift, up to this photo. */
     onselect?: (photo: Photo, extend: boolean) => void
+    /** Group shown first, instead of the top. */
+    start?: string | undefined
+    /** Called with the group at the top of the screen. */
+    onposition?: (key: string) => void
   }
-  let { label, groups, revision, titleOf, load, header, selected, onselect }: Props = $props()
+  let {
+    label,
+    groups,
+    revision,
+    titleOf,
+    load,
+    header,
+    selected,
+    onselect,
+    start,
+    onposition,
+  }: Props = $props()
 
   interface LoadedGroup {
     photos: Photo[]
@@ -41,9 +62,11 @@
   /** Groups merely crossed while scrolling fast are not loaded. */
   const LOADING_DELAY_MS = 60
   const MAX_LOADED_GROUPS = 200
-  const SIDE_PADDING = 16
+  const SIDE_PADDING = 24
+  /** Thumbnails on each side of the opened photo. */
+  const STRIP = 9
 
-  let viewport: HTMLElement
+  let viewport: HTMLElement | undefined
   let width = $state(0)
   let height = $state(0)
   let headerHeight = $state(0)
@@ -53,10 +76,50 @@
   let loaded = $state.raw(new Map<string, LoadedGroup>())
   const loading = new Map<string, Promise<Photo[]>>()
 
-  const layout = $derived(computeLayout(groups, Math.max(0, width - 2 * SIDE_PADDING)))
+  const shaped = $derived(
+    groups.every(({ shapes }) => shapes)
+      ? groups
+      : groups.map((group) => {
+          const photos = loaded.get(group.key)?.photos
+          return photos ? { ...group, shapes: photos.map(shapeOf) } : group
+        }),
+  )
+  const layout = $derived(
+    computeLayout(shaped, Math.max(0, width - 2 * SIDE_PADDING), ROW_HEIGHTS[preferences.size]!),
+  )
   const top = $derived(scrollTop - headerHeight - MARGIN)
   const bottom = $derived(scrollTop - headerHeight + height + MARGIN)
   const visible = $derived(visibleSections(layout, top, bottom))
+  /** Group at the top of the screen. The margin ignores the space that ends the
+      previous one. */
+  const position = $derived(
+    layout.sections[sectionAt(layout, scrollTop - headerHeight + 24)]?.group.key,
+  )
+
+  /** The first group has been reached: positions before that mean nothing. */
+  let started = $state(false)
+
+  $effect(() => {
+    if (started && position !== undefined) onposition?.(position)
+  })
+
+  /** Brings a group to the top of the screen. */
+  export function show(key: string) {
+    const section = layout.sections.find(({ group }) => group.key === key)
+    if (section && viewport) viewport.scrollTop = headerHeight + section.top
+  }
+
+  // Once, when the size of the window and the groups are known.
+  $effect(() => {
+    if (started || width === 0 || groups.length === 0) return
+    const first = untrack(() => start)
+    // The page receives the height of the gallery just before.
+    void tick().then(() => {
+      if (first !== undefined) show(first)
+      scrollTop = viewport?.scrollTop ?? 0
+      started = true
+    })
+  })
 
   $effect(() => {
     const wanted = visible.filter(({ group }) => {
@@ -70,7 +133,7 @@
     return () => clearTimeout(timer)
   })
 
-  function loadGroup(group: Group): Promise<Photo[]> {
+  function loadGroup(group: ShapedGroup): Promise<Photo[]> {
     const pending = loading.get(group.key)
     if (pending) return pending
     const request = requestGroup(group, revision).finally(() => loading.delete(group.key))
@@ -78,7 +141,7 @@
     return request
   }
 
-  async function requestGroup(group: Group, requested: number): Promise<Photo[]> {
+  async function requestGroup(group: ShapedGroup, requested: number): Promise<Photo[]> {
     try {
       const photos = await load(group.key)
       const updated = new Map(loaded)
@@ -107,7 +170,7 @@
     if (!previous || position <= 0) return
     const before = previous.sections[sectionAt(previous, position)]
     const after = layout.sections.find(({ group }) => group.key === before?.group.key)
-    if (before && after && after.top !== before.top) {
+    if (viewport && before && after && after.top !== before.top) {
       viewport.scrollTop += after.top - before.top
     }
   })
@@ -154,11 +217,15 @@
 
   /** Closes the viewer, with the last photo seen visible in the gallery. */
   function close() {
-    const section = place && layout.sections[place.group]
+    const key = opened?.key
+    // Closed by going to another screen, which has already replaced this one.
+    if (!viewport) return
+    const section = layout.sections.find(({ group }) => group.key === key)
     if (place && section && place.index >= 0) {
-      const y = headerHeight + photoTop(layout, section, place.index)
-      const hidden = y < viewport.scrollTop || y + layout.tile > viewport.scrollTop + height
-      if (hidden) viewport.scrollTop = y - (height - layout.tile) / 2
+      const photo = placeOf(section, place.index)
+      const y = headerHeight + photo.top
+      const hidden = y < viewport.scrollTop || y + photo.height > viewport.scrollTop + height
+      if (hidden) viewport.scrollTop = y - (height - photo.height) / 2
     }
     opened = null
   }
@@ -187,7 +254,6 @@
     {#each visible as section (section.group.key)}
       <GallerySection
         title={titleOf(section.group.key)}
-        {layout}
         {section}
         {top}
         {bottom}
@@ -208,6 +274,8 @@
     nearby={[place.photos[place.index + 1], place.photos[place.index - 1]]}
     onprevious={hasPrevious ? () => step(-1) : undefined}
     onnext={hasNext ? () => step(1) : undefined}
+    strip={place.photos.slice(Math.max(0, place.index - STRIP), place.index + STRIP + 1)}
+    onpick={(photo) => opened && (opened = { key: opened.key, photo })}
     onclose={close}
   />
 {/if}
@@ -222,12 +290,13 @@
   .header {
     /* Includes the margins of its content in its height. */
     display: flow-root;
-    padding: 0 16px;
+    padding: 0 24px;
   }
 
   .gallery {
     position: relative;
-    margin: 0 16px;
+    /* Below, room for a bar that floats over the last photos. */
+    margin: 0 24px 5rem;
   }
 
   p {

@@ -58,7 +58,7 @@ The place where a photo was taken comes from its EXIF block. `core/position` ref
 - **Header only**: for JPEG, our own code stops at the pixels, because `kamadak-exif` reads a file without EXIF to its end. A PNG file without EXIF is still read to its end.
 - **Unread files**: a file that cannot be read is listed as a problem, stays unchecked and is tried again by the next scan.
 - **Changed files**: an inventory that finds a photo modified forgets its position, which is then looked for again.
-- **Privacy**: positions are only sent by `/api/map`, to the page itself. Tests and generated photos use invented ones.
+- **Privacy**: positions are only sent by `/api/map` and `/api/files/{hash}`, to the page itself. Tests and generated photos use invented ones.
 
 Photos that the application cannot display, HEIC or damaged, are counted apart. Until a photo is read, its extension decides; afterwards, whether it could be decoded.
 
@@ -69,7 +69,7 @@ Photos that the application cannot display, HEIC or damaged, are counted apart. 
 - **Background**: `web/src/assets/countries.json`, 9 MB, the outlines of the countries from Natural Earth 5.1.2 (1:10 M, public domain), reduced by `scripts/build-countries.mjs`. No name and no font. Its borders are those of its authors, who show who controls a place, not who claims it.
 - **Worker**: MapLibre 6 works in a second thread, whose script must be named with `setWorkerUrl` and served by the application.
 - **Groups**: computed by MapLibre in the browser from `/api/map`, about 130 bytes per photo. Circles and thumbnails are HTML buttons, so they need no font and can be reached with the keyboard.
-- **Clicks**: a group zooms until it splits. Photos still together at zoom 12, about 600 m apart at most in France, open in a `Gallery` beside the map.
+- **Clicks**: a group zooms until it splits. Photos still together at zoom 12, about 600 m apart at most in France, open in a `Gallery` beside the map. From the viewer, "Voir sur la carte" centres the map on one photo.
 - **Licences**: the build writes those of the libraries in `/licences.md`, as their terms require.
 
 Measured on the development PC with 35,000 located photos: first circles after 2.8 s, then 7 ms per frame while zooming. Not measured on the Raspberry Pi, where 9 MB must also cross the network; compressing the background (2.7 MB) is the first thing to try.
@@ -258,7 +258,8 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
-| `GET /api/weeks`, `GET /api/folders` | Groups with their number of files, and of videos among them; a week is named by its Monday. Folders also give the files not read yet |
+| `GET /api/weeks`, `GET /api/folders` | Groups with their number of files, and of videos among them; a week is named by its Monday. Each group also gives the shape of its files, in the order of `/api/photos`: the width for a height of 100, or 0 when unknown (every video). Folders also give the files not read yet, and `cover`, the hash of their latest photo |
+| `GET /api/files/{hash}` | For the details in the viewer: number of copies, and position if there is one |
 | `GET /api/photos?week=` or `?folder=` | Photos and videos of one group |
 | `GET /api/map` | Position and hash of every photo that has one and can be displayed |
 | `POST /api/map/photos` `{"photos":[id]}` | These photos, latest first. Changes nothing |
@@ -285,11 +286,20 @@ The page names photos by their identifier in the index, never by a path on the d
 
 ## Interface
 
-`web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature; `lib/` holds what can be tested without a browser.
+`web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature, and `components/layout/` what they share: the sidebar, the header of a screen (`ViewHeader.svelte`) and the icons, drawn in `Icon.svelte` rather than taken from a library. `lib/` holds what can be tested without a browser. The colours are variables at the top of `app.css`; a component never names a colour of its own, except over a photo. The fonts are those of the system.
 
-The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the number of photos per week, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view. The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos. That list includes the photos not read yet: a first scan lasts long, and a folder absent until its turn comes looks forgotten.
+The timeline only draws what is on screen. `lib/layout.ts` computes the place of every photo from the shapes sent with the weeks, so the scrollbar is right before anything is loaded; the photos of a week are requested when it comes into view.
 
-The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
+- **Whole photos**: a row is stretched to the width of the page, so photos keep their proportions and nothing is cropped. A video has no known shape: it is drawn as 16:9, and cropped if it is not.
+- **Short weeks** stand side by side when they fit, with their own titles.
+- **Dates**: `lib/rail.ts` gives every year with photos the same height in the rail on the right, whatever its number of photos. A rail in proportion to the photos would leave no room for quiet years. It can be used with the keyboard.
+- **Preferences**: size of the photos and details of the viewer, in `lib/preferences.svelte.ts`. The browser keeps them (`localStorage`), not the server.
+
+The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos. That list includes the photos not read yet: a first scan lasts long, and a folder absent until its turn comes looks forgotten. A folder without a photo of its own borrows the cover of its subfolders.
+
+The viewer (`PhotoViewer.svelte`) shows the neighbours of a photo and its details. It goes to a folder, the map or the duplicates through `lib/navigation.ts`, a Svelte context set by `App.svelte`: the viewer is deep in three screens, and passing functions through each of them would say nothing more.
+
+The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and each asks for its copies when it is drawn: seeing where they are is the purpose of the screen.
 
 To move photos, a selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move or an import.
 

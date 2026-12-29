@@ -10,6 +10,7 @@
     getPhotosOfMap,
     type MapPhoto,
     type Photo,
+    type Place,
     type Positions,
   } from '../../lib/api'
   import { absentPhotos, boundsOf, samePhotos, toFeatures } from '../../lib/map'
@@ -27,8 +28,13 @@
     revision: number
     /** False while another tab hides the map: nothing is loaded then. */
     active: boolean
+    /** Where to go, asked from another screen. */
+    place: Place | null
   }
-  let { photoCount, positions, revision, active }: Props = $props()
+  let { photoCount, positions, revision, active, place }: Props = $props()
+
+  /** Close enough to tell the place, with the outline of the country around. */
+  const PLACE_ZOOM = 8
 
   /** During a scan, photos arrive every second, and the list can be long. */
   const RELOAD_DELAY_MS = 10_000
@@ -46,7 +52,7 @@
   /** Photo shown almost full screen. */
   let opened = $state.raw<Photo | null>(null)
   /** Photos taken at the same place, shown beside the map. */
-  let place = $state.raw<number[] | null>(null)
+  let gathered = $state.raw<number[] | null>(null)
 
   const notice = $derived(
     photos && context
@@ -143,11 +149,18 @@
     }
     // Photos that have left the map leave the open gallery too.
     const present = new Set(photos.map(({ id }) => id))
-    const open = untrack(() => place)
+    const open = untrack(() => gathered)
     const remaining = open?.filter((id) => present.has(id))
     if (open && remaining && remaining.length < open.length) {
-      place = remaining.length > 0 ? remaining : null
+      gathered = remaining.length > 0 ? remaining : null
     }
+  })
+
+  $effect(() => {
+    if (!map || !place) return
+    // The first photos to arrive must not move the map away.
+    placed = true
+    map.jumpTo({ center: [place.longitude, place.latitude], zoom: PLACE_ZOOM })
   })
 
   function showAll(animate: boolean) {
@@ -184,7 +197,7 @@
         return
       }
       const leaves = await source.getClusterLeaves(id, size, 0)
-      place = leaves.map(({ properties }) => properties?.id)
+      gathered = leaves.map(({ properties }) => properties?.id)
     } catch {
       // The photos have just changed, and this group no longer exists.
     }
@@ -212,20 +225,20 @@
     {/if}
   </div>
 
-  {#if place}
+  {#if gathered}
     <aside aria-label="Photos prises au même endroit">
       <header>
-        <strong>{count(place.length, 'photo prise', 'photos prises')} ici</strong>
-        <button onclick={() => (place = null)}>Fermer</button>
+        <strong>{count(gathered.length, 'photo prise', 'photos prises')} ici</strong>
+        <button onclick={() => (gathered = null)}>Fermer</button>
       </header>
       <div class="gallery">
-        {#key place}
+        {#key gathered}
           <Gallery
             label="Photos prises au même endroit"
-            groups={[{ key: 'place', count: place.length, videos: 0 }]}
+            groups={[{ key: 'place', count: gathered.length, videos: 0 }]}
             {revision}
             titleOf={() => 'Les plus récentes en premier'}
-            load={() => getPhotosOfMap(place ?? [])}
+            load={() => getPhotosOfMap(gathered ?? [])}
           />
         {/key}
       </div>
@@ -257,7 +270,8 @@
 
   .canvas {
     height: 100%;
-    background: #101216;
+    /* That of the sea, in world.ts. */
+    background: #0c0e0f;
   }
 
   .notice {
@@ -268,8 +282,8 @@
     box-sizing: border-box;
     margin: 0;
     padding: 0.3rem 0.7rem;
-    border-radius: 6px;
-    background: rgb(22 24 28 / 0.85);
+    border-radius: 8px;
+    background: var(--veil);
     color: var(--muted);
     font-size: 0.88rem;
   }
@@ -337,7 +351,7 @@
     border: 2px solid rgb(255 255 255 / 0.85);
     border-radius: 50%;
     background: var(--accent);
-    color: #0c1626;
+    color: var(--on-accent);
     font-size: 0.85rem;
     font-weight: 700;
     place-items: center;
