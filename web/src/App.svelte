@@ -243,6 +243,7 @@
           <History
             {revision}
             scanning={inUse}
+            copying={importStatus.state === 'copying'}
             onchanged={photosChanged}
           />
         {:else if view === 'problems'}

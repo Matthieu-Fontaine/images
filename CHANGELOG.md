@@ -2,6 +2,26 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Importation - 2026-12-29
+
+### À savoir
+- Avant d'effacer une source, lire le résultat : il rappelle les fichiers qui n'ont pas été copiés. Les GIF, WebP, DNG, `.xmp` et autres formats que l'application ne gère pas restent sur la source.
+- Une photo recompressée, par exemple par WhatsApp, n'est pas identique à l'originale : elle compte comme nouvelle.
+- Une importation ne s'annule pas, car l'application ne supprime aucun fichier.
+- Le journal de la bibliothèque (`.photo-journal`) change de format. Une version plus ancienne de l'application ne peut plus lire l'historique, ni déplacer de photos.
+- L'historique ne s'affiche pas pendant une copie.
+
+### Ajouté
+- Onglet Importer : choix d'un ou plusieurs dossiers (disque dur, clé USB, carte SD), puis analyse. Le nombre de photos et de vidéos nouvelles est affiché avant de confirmer.
+- Seuls les fichiers absents de la bibliothèque sont copiés, d'après leur contenu et quel que soit leur nom, en un seul exemplaire.
+- Les copies vont dans un dossier « Import date heure », avec leurs sous-dossiers et leur date. Rien n'est écrasé et les sources ne sont pas modifiées.
+- Chaque copie est relue et comparée à l'original avant de recevoir son nom.
+- La copie continue quand on change d'onglet, et peut être arrêtée. Après un arrêt ou une coupure, relancer l'importation copie seulement ce qui manque.
+- L'onglet Historique montre aussi les importations, avec le détail par fichier.
+
+### Modifié
+- Au moment de choisir la bibliothèque, le bouton porte le nom du dossier au lieu de son chemin complet.
+
 ## Vidéos - 2026-12-29
 
 ### À savoir

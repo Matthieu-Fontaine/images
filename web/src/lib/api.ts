@@ -201,6 +201,36 @@ export interface HistoryEntry {
   undone: boolean
 }
 
+/** One import. It cannot be undone. */
+export interface PastImport {
+  id: number
+  /** `YYYY-MM-DDTHH:MM:SSZ`, UTC. */
+  started_at: string
+  /** Where the files went, relative to the library. */
+  folder: string
+  copied: number
+  refused: number
+  /** An interruption that could not be checked yet. */
+  uncertain: number
+}
+
+export interface ImportedFile {
+  /** Whole path, at the time of the import. */
+  source: string
+  destination: string
+  state: 'planned' | 'copied' | 'refused'
+  reason: string | null
+}
+
+/** Moves and imports are numbered apart. */
+export type HistoryEvent = ({ kind: 'move' } & Operation) | ({ kind: 'import' } & PastImport)
+
+/** The last move and the last import already known, if any. */
+export interface HistoryCursor {
+  move?: number | undefined
+  import?: number | undefined
+}
+
 export interface UndoResult {
   moved: number[]
   /** `path`: where the photo stays. */
@@ -341,9 +371,14 @@ export const checkMove = (folder: string, photos: number[]) =>
 export const movePhotos = (folder: string, photos: PhotoToMove[]) =>
   post<MoveResult>('/moves', { folder, photos })
 
-/** Latest first; `before` gives the operations older than that one. */
-export const getHistory = (before?: number) =>
-  get<Operation[]>(before === undefined ? '/history' : `/history?before=${before}`)
+/** Latest first; `before` gives the events older than those. */
+export function getHistory(before: HistoryCursor = {}) {
+  const query = new URLSearchParams()
+  if (before.move !== undefined) query.set('before', String(before.move))
+  if (before.import !== undefined) query.set('before_import', String(before.import))
+  return get<HistoryEvent[]>(`/history?${query}`)
+}
+export const getImportedFiles = (id: number) => get<ImportedFile[]>(`/history/imports/${id}`)
 export const getOperation = (id: number) => get<HistoryEntry[]>(`/history/${id}`)
 export const undoOperation = (id: number) => post<UndoResult>(`/history/${id}/undo`)
 

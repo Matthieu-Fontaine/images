@@ -1,36 +1,40 @@
-<!-- What was moved, latest first, with a way back. -->
+<!-- What was moved or imported, latest first, with a way back for the moves. -->
 <script lang="ts">
-  import { getHistory, type Operation } from '../../lib/api'
-  import { remaining } from '../../lib/history'
+  import { getHistory, type HistoryEvent, type Operation } from '../../lib/api'
+  import { lastOf, remaining } from '../../lib/history'
+  import HistoryImport from './HistoryImport.svelte'
   import HistoryOperation from './HistoryOperation.svelte'
   import UndoDialog from './UndoDialog.svelte'
 
   interface Props {
     /** Changes when the history may be out of date. */
     revision: number
-    /** Nothing can move during a scan. */
+    /** Nothing can move during a scan or an import. */
     scanning: boolean
+    /** Files are being imported: the server cannot read the history meanwhile. */
+    copying: boolean
     /** Called when photos have changed place. */
     onchanged: () => void
   }
-  let { revision, scanning, onchanged }: Props = $props()
+  let { revision, scanning, copying, onchanged }: Props = $props()
 
-  /** Number of operations the server sends at once. */
+  /** Number of events the server sends at once. */
   const PAGE = 20
 
-  let operations = $state.raw<Operation[] | null>(null)
+  let events = $state.raw<HistoryEvent[] | null>(null)
   let hasMore = $state(false)
   let error = $state('')
   let undoing = $state.raw<Operation | null>(null)
 
   $effect(() => {
     void revision
+    if (copying) return
     // A slow answer must not replace a more recent one.
     let outdated = false
     getHistory().then(
       (answer) => {
         if (outdated) return
-        operations = answer
+        events = answer
         hasMore = answer.length === PAGE
         error = ''
       },
@@ -42,13 +46,13 @@
   })
 
   async function showMore() {
-    const known = operations
+    const known = events
     if (!known) return
     try {
-      const older = await getHistory(known.at(-1)?.id)
+      const older = await getHistory(lastOf(known))
       // The list may have been loaded again meanwhile.
-      if (operations !== known) return
-      operations = [...known, ...older]
+      if (events !== known) return
+      events = [...known, ...older]
       hasMore = older.length === PAGE
       error = ''
     } catch (failure) {
@@ -58,25 +62,34 @@
 </script>
 
 <div class="page">
-  {#if error}
+  {#if copying}
+    <p role="status">
+      Une importation est en cours. L'historique sera affiché dès qu'elle sera terminée.
+    </p>
+  {:else if error}
     <p class="error" role="alert">{error}</p>
   {/if}
-  {#if operations}
-    {#if operations.length === 0}
-      <p>Aucun déplacement pour l'instant.</p>
+  {#if events && !copying}
+    {#if events.length === 0}
+      <p>Aucun déplacement ni importation pour l'instant.</p>
     {:else}
       <p>
-        Tous les déplacements faits avec l'application, du plus récent au plus ancien. Chacun peut
-        être annulé, même après un redémarrage.
+        Tous les déplacements et les importations faits avec l'application, du plus récent au plus
+        ancien. Un déplacement peut être annulé, même après un redémarrage. Une importation ne le
+        peut pas : l'application ne supprime aucun fichier.
       </p>
       <ul>
-        {#each operations as operation (operation.id)}
+        {#each events as event (`${event.kind} ${event.id}`)}
           <li>
-            <HistoryOperation
-              {operation}
-              {scanning}
-              onundo={() => (undoing = operation)}
-            />
+            {#if event.kind === 'import'}
+              <HistoryImport imported={event} />
+            {:else}
+              <HistoryOperation
+                operation={event}
+                {scanning}
+                onundo={() => (undoing = event)}
+              />
+            {/if}
           </li>
         {/each}
       </ul>

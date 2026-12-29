@@ -113,7 +113,7 @@ core/recovery            what an interruption left, from what the disk shows
 app/arrange              operations and recovery
 app/arrange/destination  folder meant by the user, what a move would do
 app/arrange/journal      SQLite journal, shared with the imports, and the updates of its format
-app/arrange/history      reads the journal: operations, and what can be undone
+app/arrange/history      reads the journal: moves and imports, and what can be undone
 app/arrange/files        the only code allowed to move the user's files
 app/store/moves          where photos are, for the index
 app/web/api/moves        requests
@@ -165,7 +165,7 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 
 ## Import
 
-*In progress, see [plan-importation.md](plan-importation.md). The history does not show the imports yet.*
+*See [plan-importation.md](plan-importation.md).*
 
 ```
 core/import              which files must be compared by content, where each one goes, what is a copy
@@ -209,7 +209,8 @@ For each file, in this order:
 - **Draft**: emptied after a failure, never deleted, and refused if it is a link.
 - **No undo**: it would mean deleting.
 - **Then a scan**, which receives the reservation directly. It reads the new files a third time, to keep the import independent from the index.
-- **Journal**: held during the whole import, which stops a second instance, but the history cannot be read meanwhile.
+- **Journal**: held during the whole import, which stops a second instance, but the history cannot be read meanwhile: the page says so instead of asking.
+- **History**: moves and imports are numbered apart, in their own tables. `History::events` merges the two lists by date, each keeping its own order, so that a clock set back neither hides nor repeats a line. A page therefore starts after the last move *and* the last import of the previous one.
 
 Tried with the real application: killed in the middle of a 700 MB video on Windows, and with a full disk on Linux. A real power cut was not tried.
 
@@ -272,8 +273,9 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/analysis` `{"sources":[path]}` | Looks for what is new in these folders. Changes nothing |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
-| `GET /api/history?before=` | Operations, latest first, 20 at a time |
-| `GET /api/history/{id}` | Photos of one operation |
+| `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
+| `GET /api/history/imports/{id}` | Files of one import |
+| `GET /api/history/{id}` | Photos of one move |
 | `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 | `GET /api/originals/{hash}` | The photo itself, read from the library; refused if it changed since the scan |
@@ -289,7 +291,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and the copies of a group are requested when it is opened.
 
-To move photos, a selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 operations at a time.
+To move photos, a selection stays within one folder, so that the user can see all of it. The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move or an import.
 
 The "Importer" tab shows the state kept by the server, so an import goes on when another tab is open or the page is loaded again; the name of the tab then gives the progress. `App.svelte` asks for that state before the one of the scan: a copy that has just ended has already started its scan, and the gallery is loaded again when both are over. The chosen folders are kept by the page only. The user may erase the source because of the result, so it repeats what was left out. `DiskBrowser.svelte` is shared with the choice of the library. `lib/import.ts` holds what can be tested without a browser.
 

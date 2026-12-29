@@ -1,4 +1,4 @@
-//! Requests that move photos, prepare it, or go back on it.
+//! Requests that move photos, prepare it, or go back on it, and the history.
 
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
@@ -11,8 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, blocking, location};
 use crate::arrange::{
-    self, ArrangeError, Entry, Folder, Forecast, History, MoveError, Operation, Relocation, Report,
-    Undoable,
+    self, ArrangeError, Cursor, Entry, Event, Folder, Forecast, History, ImportedFile, MoveError,
+    Relocation, Report, Undoable,
 };
 use crate::scan::Location;
 use crate::store::PhotoPlace;
@@ -339,16 +339,30 @@ fn save(
 
 #[derive(Deserialize)]
 pub struct HistoryQuery {
-    /// Last operation of the previous page.
+    /// Last move of the previous page.
     before: Option<i64>,
+    /// Last import of the previous page.
+    before_import: Option<i64>,
 }
 
-/// What was moved, latest first.
+/// What was moved or imported, latest first.
 pub async fn history(
     State(state): State<AppState>,
     Query(query): Query<HistoryQuery>,
-) -> ApiResult<Vec<Operation>> {
-    read_history(state, move |history| history.operations(query.before)).await
+) -> ApiResult<Vec<Event>> {
+    let before = Cursor {
+        operation: query.before,
+        import: query.before_import,
+    };
+    read_history(state, move |history| history.events(before)).await
+}
+
+/// The files of one import.
+pub async fn imported_files(
+    State(state): State<AppState>,
+    UrlPath(id): UrlPath<i64>,
+) -> ApiResult<Vec<ImportedFile>> {
+    read_history(state, move |history| history.imported_files(id)).await
 }
 
 /// The photos of one operation.

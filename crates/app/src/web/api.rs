@@ -48,6 +48,7 @@ pub fn router(state: AppState) -> Router {
         .route("/import/stop", post(import::stop))
         .route("/history", get(moves::history))
         .route("/history/{id}", get(moves::operation))
+        .route("/history/imports/{id}", get(moves::imported_files))
         .route("/history/{id}/undo", post(moves::undo))
         .route("/thumbnails/{hash}", get(thumbnail))
         .route("/originals/{hash}", get(original))

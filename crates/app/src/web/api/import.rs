@@ -138,6 +138,17 @@ mod tests {
         assert_eq!(library["library"]["photos"]["ready"], 2);
         assert_eq!(copy().await.status(), StatusCode::CONFLICT);
 
+        // Only the copy is in the history: the analysis changed nothing.
+        let history = app.json("/api/history").await;
+        assert_eq!(history.as_array().unwrap().len(), 1);
+        assert_eq!(
+            (&history[0]["kind"], &history[0]["copied"]),
+            (&json!("import"), &json!(1))
+        );
+        let files = app.json("/api/history/imports/1").await;
+        assert!(files[0]["source"].as_str().unwrap().ends_with("new.jpg"));
+        assert_eq!(files[0]["state"], "copied");
+
         // The library is free again, and choosing it forgets the result.
         assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);
         app.wait_for_scan().await;

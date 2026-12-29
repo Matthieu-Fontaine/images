@@ -28,7 +28,7 @@ Un scan inachevé n'empêche pas l'analyse : elle refait l'inventaire et lit ell
 - [x] 1. **Analyse** : ce qui est nouveau, déjà présent, en double ou ignoré. Rien n'est écrit.
 - [x] 2. **Copie et journal**, avec des tests d'interruption.
 - [x] 3. **Interface** : choix des sources, résumé, progression, résultat.
-- [ ] 4. **Historique** des imports.
+- [x] 4. **Historique** des imports.
 
 ## Importation depuis le téléphone
 Un téléphone Android n'apparaît pas comme un disque : il faut passer par le protocole MTP. Bibliothèque envisagée : `mtp-rs`, qui fonctionne sous Windows sans pilote à installer, et sous Linux. L'analyse et la copie restent celles de l'importation, seule la source change.
