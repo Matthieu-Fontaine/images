@@ -86,7 +86,7 @@
       type="submit"
       class="primary"
       disabled={busy || destination === null || destination === source}
-      title={destination === source ? 'Les photos sont déjà dans ce dossier' : undefined}
+      title={destination === source ? 'Ces fichiers sont déjà dans ce dossier' : undefined}
     >
       Choisir « {destination ? fileName(destination) : rootName} »
     </button>

@@ -130,7 +130,7 @@
 
   function moved(answer: MoveResult) {
     if (answer.moved.length > 0) {
-      const photos = count(answer.moved.length, 'photo déplacée', 'photos déplacées')
+      const photos = count(answer.moved.length, 'fichier déplacé', 'fichiers déplacés')
       message = `${photos} vers ${quoted(answer.folder || rootName)}`
       result = answer
     }
@@ -145,7 +145,7 @@
 
   function undone(answer: UndoResult) {
     result = null
-    message = count(answer.moved.length, 'photo remise à sa place', 'photos remises à leur place')
+    message = count(answer.moved.length, 'fichier remis à sa place', 'fichiers remis à leur place')
     onchanged()
   }
 

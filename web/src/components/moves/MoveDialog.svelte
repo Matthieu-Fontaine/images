@@ -88,9 +88,9 @@
 >
   <h1 id="move-title">
     {#if result}
-      {count(result.moved.length, 'photo déplacée', 'photos déplacées')}
+      {count(result.moved.length, 'fichier déplacé', 'fichiers déplacés')}
     {:else}
-      Déplacer {count(photos.length, 'photo')}
+      Déplacer {count(photos.length, 'fichier')}
     {/if}
   </h1>
   {#if error}
@@ -101,13 +101,13 @@
     <p>
       {count(
         result.refused.length,
-        "photo est restée à sa place d'origine",
-        "photos sont restées à leur place d'origine",
+        "fichier est resté à sa place d'origine",
+        "fichiers sont restés à leur place d'origine",
       )}, sans changement :
     </p>
     <ul>
       {#each result.refused as { id, path, reason } (id)}
-        <li><strong>{path ? fileName(path) : 'Photo inconnue'}</strong> : {reason}</li>
+        <li><strong>{path ? fileName(path) : 'Fichier inconnu'}</strong> : {reason}</li>
       {/each}
     </ul>
     <footer>
@@ -128,7 +128,7 @@
       <h2>
         {count(summary.renamings.length, 'nom déjà pris', 'noms déjà pris')} dans le dossier d'arrivée
       </h2>
-      <p>Sans votre accord, ces photos restent à leur place.</p>
+      <p>Sans votre accord, ces fichiers restent à leur place.</p>
       <ul>
         {#each summary.renamings as { id, path, freeName } (id)}
           <li>
@@ -156,11 +156,11 @@
 
     {#if summary.blocked.length > 0}
       <h2>
-        {count(summary.blocked.length, 'photo restera à sa place', 'photos resteront à leur place')}
+        {count(summary.blocked.length, 'fichier restera à sa place', 'fichiers resteront à leur place')}
       </h2>
       <ul>
         {#each summary.blocked as { id, path, problem } (id)}
-          <li><strong>{path ? fileName(path) : 'Photo inconnue'}</strong> : {problem}</li>
+          <li><strong>{path ? fileName(path) : 'Fichier inconnu'}</strong> : {problem}</li>
         {/each}
       </ul>
     {/if}
@@ -168,8 +168,8 @@
     {#if summary.companions.length > 0}
       <h2>Fichiers liés qui ne seront pas déplacés</h2>
       <p>
-        Ces fichiers de retouche accompagnent des photos, mais l'application ne déplace que les
-        photos : ils resteront dans le dossier d'origine.
+        Ces fichiers de retouche accompagnent des photos ou des vidéos, mais l'application ne
+        déplace que celles-ci : ils resteront dans le dossier d'origine.
       </p>
       <ul>
         {#each summary.companions as name}
@@ -182,7 +182,7 @@
       <button disabled={busy} onclick={() => (check = null)}>Changer de dossier</button>
       <button disabled={busy} onclick={() => dialog.close()}>Annuler</button>
       <button class="primary" disabled={busy || chosen.length === 0} onclick={confirm}>
-        {busy ? 'Déplacement en cours…' : `Déplacer ${count(chosen.length, 'photo')}`}
+        {busy ? 'Déplacement en cours…' : `Déplacer ${count(chosen.length, 'fichier')}`}
       </button>
     </footer>
   {:else}

@@ -26,8 +26,8 @@ test('only what has not come back can be undone', () => {
 })
 
 test('an undo does not look like a move', () => {
-  assert.equal(operationTitle(operation({})), '3 photos déplacées')
-  assert.equal(operationTitle(operation({ undoes: 7, moved: 1 })), '1 photo remise à sa place')
+  assert.equal(operationTitle(operation({})), '3 fichiers déplacés')
+  assert.equal(operationTitle(operation({ undoes: 7, moved: 1 })), '1 fichier remis à sa place')
 })
 
 test('notes tell what differs from a plain move', () => {
@@ -35,6 +35,6 @@ test('notes tell what differs from a plain move', () => {
   assert.equal(operationNotes(operation({ undone: 3 })), 'annulé')
   assert.equal(
     operationNotes(operation({ undone: 1, refused: 2, uncertain: 1 })),
-    '1 photo revenue, 2 photos restées en place, 1 photo à vérifier',
+    '1 fichier revenu, 2 fichiers restés en place, 1 fichier à vérifier',
   )
 })

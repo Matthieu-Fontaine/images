@@ -40,9 +40,9 @@
   })
 
   function outcome({ state, reason, undone }: HistoryEntry): string {
-    if (state === 'moved') return undone ? 'déplacée, puis revenue' : 'déplacée'
-    if (state === 'refused') return `restée en place : ${reason}`
-    return "interruption : l'emplacement de cette photo est à vérifier"
+    if (state === 'moved') return undone ? 'déplacé, puis revenu' : 'déplacé'
+    if (state === 'refused') return `resté en place : ${reason}`
+    return "interruption : l'emplacement de ce fichier est à vérifier"
   }
 </script>
 
@@ -84,7 +84,7 @@
       </table>
       {#if entries.length > limit}
         <button onclick={() => (limit += PAGE)}>
-          Afficher plus ({count(entries.length - limit, 'photo restante', 'photos restantes')})
+          Afficher plus ({count(entries.length - limit, 'fichier restant', 'fichiers restants')})
         </button>
       {/if}
     {/if}

@@ -27,8 +27,8 @@
   <div class="bar">
     <span role="status">
       {selected === 0
-        ? 'Cliquez sur des photos ; Maj+clic pour en prendre plusieurs à la suite'
-        : count(selected, 'photo sélectionnée', 'photos sélectionnées')}
+        ? 'Cliquez sur des photos ou des vidéos ; Maj+clic pour en prendre plusieurs à la suite'
+        : count(selected, 'fichier sélectionné', 'fichiers sélectionnés')}
     </span>
     <button disabled={selected === total} onclick={onall}>Tout sélectionner</button>
     <button onclick={oncancel}>Annuler</button>
