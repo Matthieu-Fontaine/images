@@ -1,7 +1,9 @@
-//! What is known about faces, in `<library>/.photo-journal/faces.sqlite`.
+//! What is known about faces, in one file for every library.
 //!
-//! In the library, unlike the index: the names the user will give cannot be
-//! rebuilt, and must follow the photos to another computer.
+//! Everything in it is about the content of photos, wherever they are: a photo
+//! analysed in a folder is known in the folder that contains it, and a name
+//! given in one is there in the other. In a folder of its own, away from the
+//! index: names cannot be rebuilt.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -11,7 +13,6 @@ use std::time::Duration;
 
 use photo_core::face::Frame;
 use photo_core::face_grouping::FaceToGroup;
-use photo_core::inventory::JOURNAL_FOLDER;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 
 use super::Face;
@@ -36,7 +37,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 pub enum FaceStoreError {
     #[error("impossible d'accéder au dossier des visages ({0})")]
     Folder(io::Error),
-    #[error("les visages de cette bibliothèque ont été enregistrés par une version plus récente")]
+    #[error("les visages ont été enregistrés par une version plus récente")]
     TooRecent,
     #[error("les visages contiennent une empreinte de photo non valide : {0}")]
     InvalidHash(String),
@@ -64,13 +65,10 @@ pub struct FaceStore {
 }
 
 impl FaceStore {
-    /// Opens the faces of this library, creating the file if needed.
-    pub fn open(root: &Path) -> Result<Self> {
-        let path = path(root);
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder).map_err(FaceStoreError::Folder)?;
-        }
-        let mut connection = Connection::open(path)?;
+    /// Opens the faces kept in this folder, creating both if needed.
+    pub fn open(folder: &Path) -> Result<Self> {
+        fs::create_dir_all(folder).map_err(FaceStoreError::Folder)?;
+        let mut connection = Connection::open(path(folder))?;
         prepare(&connection)?;
         connection.pragma_update(None, "journal_mode", "DELETE")?;
 
@@ -84,10 +82,10 @@ impl FaceStore {
         Ok(Self { connection })
     }
 
-    /// To read, or to name a group, even while an analysis writes. `None` for a
-    /// library never analysed, which is left untouched.
-    pub fn open_existing(root: &Path) -> Result<Option<Self>> {
-        let path = path(root);
+    /// To read, or to name a group, even while an analysis writes. `None`
+    /// before the first analysis, and nothing is then created.
+    pub fn open_existing(folder: &Path) -> Result<Option<Self>> {
+        let path = path(folder);
         if !path.try_exists().map_err(FaceStoreError::Folder)? {
             return Ok(None);
         }
@@ -98,7 +96,7 @@ impl FaceStore {
             0 => Ok(Some(Self { connection })),
             // An analysis has just created the file, and not its tables yet.
             count if count == MIGRATIONS.len() => Ok(None),
-            _ => Self::open(root).map(Some),
+            _ => Self::open(folder).map(Some),
         }
     }
 
@@ -134,8 +132,8 @@ impl FaceStore {
 
     /// Every face, with its identifier. Two kilobytes each.
     ///
-    /// Those of photos that are no longer in the library too: the disk may only
-    /// be unplugged, and the photo may come back.
+    /// Those of photos that are not in the open library too: they are in another,
+    /// or on a disk that is unplugged.
     pub fn faces_to_group(&self) -> Result<(Vec<i64>, Vec<FaceToGroup>)> {
         let mut statement = self.connection.prepare(
             "SELECT face.id, hash, group_number, description
@@ -362,8 +360,8 @@ fn missing_migrations(connection: &Connection) -> Result<&'static [&'static str]
         .ok_or(FaceStoreError::TooRecent)
 }
 
-fn path(root: &Path) -> PathBuf {
-    root.join(JOURNAL_FOLDER).join("faces.sqlite")
+fn path(folder: &Path) -> PathBuf {
+    folder.join("faces.sqlite")
 }
 
 #[cfg(test)]
@@ -374,17 +372,17 @@ mod tests {
 
     #[test]
     fn faces_are_kept_from_one_opening_to_the_next() {
-        let library = TestFolder::new();
-        assert!(FaceStore::open_existing(library.path()).unwrap().is_none());
-        assert!(library.snapshot().is_empty());
+        let folder = TestFolder::new();
+        assert!(FaceStore::open_existing(folder.path()).unwrap().is_none());
+        assert!(folder.snapshot().is_empty());
 
         let (group, landscape) = (blake3::hash(b"group"), blake3::hash(b"landscape"));
-        let mut store = FaceStore::open(library.path()).unwrap();
+        let mut store = FaceStore::open(folder.path()).unwrap();
         store.save(&group, &[face(0.1), face(0.6)]).unwrap();
         store.save(&landscape, &[]).unwrap();
         drop(store);
 
-        let store = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        let store = FaceStore::open_existing(folder.path()).unwrap().unwrap();
         let expected = HashMap::from([(group, vec![None, None]), (landscape, vec![])]);
         assert_eq!(store.analysed().unwrap(), expected);
         let left: f32 = store
@@ -399,9 +397,9 @@ mod tests {
 
     #[test]
     fn groups_are_kept_until_the_photo_is_analysed_again() {
-        let library = TestFolder::new();
+        let folder = TestFolder::new();
         let photo = blake3::hash(b"photo");
-        let mut store = FaceStore::open(library.path()).unwrap();
+        let mut store = FaceStore::open(folder.path()).unwrap();
         assert!(!store.has_new_faces().unwrap());
         store.save(&photo, &[face(0.1), face(0.6)]).unwrap();
         assert!(store.has_new_faces().unwrap());
@@ -423,8 +421,8 @@ mod tests {
     }
 
     /// Two photos of one face each, in groups 1 and 2.
-    fn two_groups(library: &TestFolder) -> FaceStore {
-        let mut store = FaceStore::open(library.path()).unwrap();
+    fn two_groups(folder: &TestFolder) -> FaceStore {
+        let mut store = FaceStore::open(folder.path()).unwrap();
         for photo in [b"a", b"b"] {
             store.save(&blake3::hash(photo), &[face(0.1)]).unwrap();
         }
@@ -438,8 +436,8 @@ mod tests {
 
     #[test]
     fn a_group_is_named_and_two_never_have_the_same_name() {
-        let library = TestFolder::new();
-        let mut store = two_groups(&library);
+        let folder = TestFolder::new();
+        let mut store = two_groups(&folder);
         store.rename(1, Some("Élise")).unwrap();
         let taken = store.rename(2, Some("élise"));
         assert!(matches!(taken, Err(FaceStoreError::NameTaken(name)) if name == "Élise"));
@@ -451,7 +449,7 @@ mod tests {
         ));
         drop(store);
 
-        let mut store = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        let mut store = FaceStore::open_existing(folder.path()).unwrap().unwrap();
         assert_eq!(
             store.names().unwrap(),
             HashMap::from([(1, "ÉLISE".to_owned())])
@@ -463,8 +461,8 @@ mod tests {
 
     #[test]
     fn joined_groups_keep_one_name_and_every_face() {
-        let library = TestFolder::new();
-        let mut store = two_groups(&library);
+        let folder = TestFolder::new();
+        let mut store = two_groups(&folder);
         store.rename(1, Some("Loulou")).unwrap();
         store.rename(2, Some("Louis")).unwrap();
         store.join(2, 2).unwrap();
@@ -483,10 +481,10 @@ mod tests {
 
     #[test]
     fn groups_computed_before_a_change_by_the_user_are_not_saved() {
-        let library = TestFolder::new();
-        let mut store = two_groups(&library);
+        let folder = TestFolder::new();
+        let mut store = two_groups(&folder);
         let version = store.version().unwrap();
-        let mut page = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        let mut page = FaceStore::open_existing(folder.path()).unwrap().unwrap();
         page.join(2, 1).unwrap();
         assert!(!store.save_groups([(1, 2)].into_iter(), version).unwrap());
         assert_eq!(store.faces_of_group(1).unwrap().len(), 2);
@@ -496,9 +494,9 @@ mod tests {
 
     #[test]
     fn faces_saved_before_the_groups_are_kept() {
-        let library = TestFolder::new();
-        library.write(".photo-journal/faces.sqlite", b"");
-        let old = Connection::open(path(library.path())).unwrap();
+        let folder = TestFolder::new();
+        folder.write("faces.sqlite", b"");
+        let old = Connection::open(path(folder.path())).unwrap();
         old.execute_batch(MIGRATIONS[0]).unwrap();
         old.execute_batch(
             "INSERT INTO photo VALUES (printf('%064d', 1), 1);
@@ -508,16 +506,16 @@ mod tests {
         .unwrap();
         drop(old);
 
-        let store = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        let store = FaceStore::open_existing(folder.path()).unwrap().unwrap();
         assert!(store.has_new_faces().unwrap());
         assert_eq!(store.faces_to_group().unwrap().1[0].description, [1.0]);
     }
 
     #[test]
     fn another_method_means_analysing_again_without_adding_faces() {
-        let library = TestFolder::new();
+        let folder = TestFolder::new();
         let photo = blake3::hash(b"photo");
-        let mut store = FaceStore::open(library.path()).unwrap();
+        let mut store = FaceStore::open(folder.path()).unwrap();
         store.save(&photo, &[face(0.1), face(0.6)]).unwrap();
         store
             .connection
@@ -534,32 +532,32 @@ mod tests {
 
     #[test]
     fn the_faces_can_be_read_while_an_analysis_writes() {
-        let library = TestFolder::new();
+        let folder = TestFolder::new();
         // Created, but still empty: an analysis is starting.
-        library.write(".photo-journal/faces.sqlite", b"");
-        assert!(FaceStore::open_existing(library.path()).unwrap().is_none());
+        folder.write("faces.sqlite", b"");
+        assert!(FaceStore::open_existing(folder.path()).unwrap().is_none());
 
-        let mut writer = FaceStore::open(library.path()).unwrap();
+        let mut writer = FaceStore::open(folder.path()).unwrap();
         writer.save(&blake3::hash(b"a"), &[]).unwrap();
         let transaction = writer
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .unwrap();
         transaction.execute("DELETE FROM photo", []).unwrap();
-        let reader = FaceStore::open_existing(library.path()).unwrap().unwrap();
+        let reader = FaceStore::open_existing(folder.path()).unwrap().unwrap();
         assert_eq!(reader.analysed().unwrap().len(), 1);
     }
 
     #[test]
     fn a_file_from_a_newer_version_is_refused() {
-        let library = TestFolder::new();
-        let store = FaceStore::open(library.path()).unwrap();
+        let folder = TestFolder::new();
+        let store = FaceStore::open(folder.path()).unwrap();
         store
             .connection
             .pragma_update(None, "user_version", 99)
             .unwrap();
         drop(store);
-        let refused = FaceStore::open(library.path()).err().unwrap();
+        let refused = FaceStore::open(folder.path()).err().unwrap();
         assert!(matches!(refused, FaceStoreError::TooRecent));
     }
 }

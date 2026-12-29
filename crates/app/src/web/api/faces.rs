@@ -49,7 +49,7 @@ pub async fn status(State(state): State<AppState>) -> ApiResult<FaceStatus> {
         // and cannot miss its last photos.
         let analysis = state.faces.status();
         let location = location(&state)?;
-        let faces = FaceStore::open_existing(location.root())?;
+        let faces = FaceStore::open_existing(state.faces.faces_dir())?;
         let photos = state
             .store
             .lock()
@@ -82,11 +82,12 @@ pub async fn stop(State(state): State<AppState>) -> StatusCode {
     StatusCode::ACCEPTED
 }
 
-/// Groups of the library, the largest first, then named ones without a photo.
+/// Groups of the library, the largest first, then those who have a name but are
+/// only in other libraries.
 pub async fn list(State(state): State<AppState>) -> ApiResult<Vec<FaceGroup>> {
     blocking(move || {
         let location = location(&state)?;
-        let Some(faces) = FaceStore::open_existing(location.root())? else {
+        let Some(faces) = FaceStore::open_existing(state.faces.faces_dir())? else {
             return Ok(Json(Vec::new()));
         };
         let sizes = state
@@ -115,7 +116,7 @@ pub async fn one(
     blocking(move || {
         let location = location(&state)?;
         let mut frames: HashMap<_, Vec<Area>> = HashMap::new();
-        for face in existing(location.root())?.faces_of_group(number)? {
+        for face in existing(&state)?.faces_of_group(number)? {
             let frame = face.frame.into();
             frames.entry(face.photo).or_default().push(frame);
         }
@@ -151,7 +152,7 @@ pub async fn rename(
     blocking(move || {
         let name = clean_name(&new.name)
             .map_err(|message| ApiError::new(StatusCode::BAD_REQUEST, message))?;
-        existing(location(&state)?.root())?.rename(number, name.as_deref())?;
+        existing(&state)?.rename(number, name.as_deref())?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await
@@ -170,15 +171,15 @@ pub async fn join(
     Json(union): Json<Union>,
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
-        existing(location(&state)?.root())?.join(number, union.into)?;
+        existing(&state)?.join(number, union.into)?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await
 }
 
-/// To name or open a group. A library never analysed has none.
-fn existing(root: &std::path::Path) -> Result<FaceStore, ApiError> {
-    Ok(FaceStore::open_existing(root)?.ok_or(FaceStoreError::UnknownGroup)?)
+/// To name or open a group. There is none before the first analysis.
+fn existing(state: &AppState) -> Result<FaceStore, ApiError> {
+    Ok(FaceStore::open_existing(state.faces.faces_dir())?.ok_or(FaceStoreError::UnknownGroup)?)
 }
 
 /// A face cut out of its photo. The thumbnail would be too coarse for someone at
@@ -281,18 +282,21 @@ mod tests {
         });
         assert_eq!(status["counts"], counts);
 
-        // The result does not follow to another library.
+        // The report does not follow to another library, but what is known of a
+        // photo does.
         let other = TestFolder::new();
-        other.write("other.jpg", &TestPhoto::new(100, 40).jpeg());
+        other.write("same.jpg", &TestPhoto::new(100, 40).jpeg());
+        other.write("other.jpg", &TestPhoto::new(101, 40).jpeg());
         app.choose(other.path()).await;
         app.wait_for_scan().await;
         let status = app.json("/api/faces").await;
         assert_eq!(status["analysis"]["state"], "idle");
         assert_eq!(status["counts"]["remaining"], 1);
+        assert_eq!(status["counts"]["faces"], 1);
     }
 
     #[tokio::test]
-    async fn without_the_models_nothing_is_written_in_the_library() {
+    async fn without_the_models_nothing_is_written() {
         let app = TestApp::with_finder(|| Err(ModelError::Unexpected("model.onnx")));
         app.fixture
             .library
@@ -307,6 +311,7 @@ mod tests {
         let message = status["analysis"]["message"].as_str().unwrap();
         assert!(message.contains("model.onnx"), "{message}");
         assert_eq!(app.fixture.library.snapshot(), before);
+        assert!(!app.fixture.data.path().join("visages").exists());
     }
 
     #[tokio::test]
@@ -398,7 +403,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_library_never_analysed_has_no_group_and_stays_untouched() {
+    async fn faces_and_names_are_shared_by_a_folder_and_the_one_around_it() {
+        let app = TestApp::new();
+        let library = &app.fixture.library;
+        let photo = |width| TestPhoto::new(width, 40).jpeg();
+        library.write("two.jpg", &photo(200));
+        library.write("Matthieu/a.jpg", &photo(100));
+        library.write("Matthieu/b.jpg", &photo(101));
+        app.choose(library.path()).await;
+        app.wait_for_scan().await;
+        let before = library.snapshot();
+        start(&app).await;
+        wait(&app).await;
+        // Nothing is written among the photos.
+        assert_eq!(library.snapshot(), before);
+        let groups = summary(&app).await;
+        let name = json!({ "name": "Léa" });
+        for (group, name) in [(0, name), (1, json!({ "name": "Paul" }))] {
+            let path = format!("/api/faces/groups/{}/name", groups[group][0]);
+            assert_eq!(change(&app, "PUT", &path, name).await, 204);
+        }
+
+        app.choose(&library.path().join("Matthieu")).await;
+        app.wait_for_scan().await;
+        let status = app.json("/api/faces").await;
+        assert_eq!(status["counts"]["remaining"], 0);
+        // Paul is not in this folder, but his name is taken.
+        let numbers = [&groups[0][0], &groups[1][0]];
+        let expected = json!([[numbers[0], "Léa", 2], [numbers[1], "Paul", 0]]);
+        assert_eq!(summary(&app).await, expected);
+    }
+
+    #[tokio::test]
+    async fn without_any_analysis_there_is_no_group_and_nothing_is_written() {
         let app = TestApp::new();
         app.choose(&app.fixture.root).await;
         app.wait_for_scan().await;

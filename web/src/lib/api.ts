@@ -123,7 +123,7 @@ export interface Area {
 export interface FaceGroup {
   number: number
   name: string | null
-  /** 0 for someone who is no longer in any photo of the library. */
+  /** 0 for someone with a name who is only in other folders. */
   photos: number
   portrait: Portrait | null
 }

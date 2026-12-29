@@ -25,7 +25,8 @@ test('groups are split by what can be done with them', () => {
   const { named, toName, alone } = splitGroups(groups)
   const numbers = (groups: FaceGroup[]) => groups.map(({ number }) => number)
   // Someone with a name is never put away with the unknown, even alone.
-  assert.deepEqual(numbers(named), [2, 5])
+  // Paul is only in another folder.
+  assert.deepEqual(numbers(named), [2])
   assert.deepEqual(numbers(toName), [1, 3])
   assert.deepEqual(numbers(alone), [4])
 })

@@ -21,7 +21,7 @@ Regrouper les photos d'une même personne, donner un nom à chaque groupe et cor
 | Modèles | Dans `.local/models`, avec contrôle de leur empreinte | Dans Git : dépôt alourdi pour toujours |
 | Image analysée | L'original, réduit à 1 280 pixels pour trouver les visages | La miniature : 480 pixels, trop peu pour un groupe |
 | Lancement | À part du scan | Dans le scan : bien plus long |
-| Visages, noms et corrections | `.photo-journal/faces.sqlite` : ils suivent la bibliothèque | `.local/data` : noms perdus si on l'efface |
+| Visages, noms et corrections | Un seul fichier pour tous les dossiers, `.local/visages/faces.sqlite` : une photo analysée ou un nom donné dans un dossier est connu dans celui qui le contient | `.photo-journal` de chaque dossier, premier choix : tout était à refaire en passant d'un dossier à l'autre |
 | Lien avec la photo | Son contenu, pas son chemin : un déplacement ne perd rien | Son chemin |
 
 **Licence d'AuraFace, vérifiée** : Apache 2.0 autorise l'usage personnel et commercial, la modification et la redistribution, à condition de joindre la licence. Le fichier n'est pas celui d'InsightFace, qui porte le même nom : empreinte et taille différentes.
@@ -66,4 +66,4 @@ Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils
 - **Réunion de deux groupes** : définitive jusqu'à l'étape Corrections.
 - **Vidéos et photos HEIC** : non analysées.
 - **Photo modifiée** : son contenu change, elle est analysée comme une nouvelle photo.
-- **Sous-dossier ouvert comme bibliothèque** : il a ses propres noms.
+- **Sauvegarde** : `.local/visages` contient les noms, que rien ne peut recréer. À inclure dans les sauvegardes, et à copier pour changer d'ordinateur.

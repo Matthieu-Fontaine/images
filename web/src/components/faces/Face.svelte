@@ -3,7 +3,7 @@
   import { portraitUrl, type Portrait } from '../../lib/api'
   import Icon from '../layout/Icon.svelte'
 
-  /** Null for someone who is no longer in any photo. */
+  /** Null for someone who is only in other folders. */
   let { portrait }: { portrait: Portrait | null } = $props()
 
   let broken = $state('')

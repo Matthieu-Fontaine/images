@@ -1,5 +1,5 @@
 //! Finds the faces in photos and computes what tells people apart. Photos are
-//! only read; the results are kept in the library, beside the journal.
+//! only read; the results are kept in a file of the application.
 
 mod analysis;
 mod background;

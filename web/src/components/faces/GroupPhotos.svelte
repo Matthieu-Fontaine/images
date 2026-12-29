@@ -61,11 +61,9 @@
   <SizeSlider />
 </header>
 
-{#snippet empty()}
+{#snippet problem()}
   {#if error}
-    <p class="message error" role="alert">{error}</p>
-  {:else if loaded?.photos.length === 0}
-    <p class="message">Cette personne n'est sur aucune photo de la bibliothèque pour le moment.</p>
+    <p class="error" role="alert">{error}</p>
   {/if}
 {/snippet}
 
@@ -76,7 +74,7 @@
     revision={loaded?.version ?? 0}
     titleOf={(monday) => weekTitle(monday, currentYear)}
     load={async (monday) => weeks.find(({ key }) => key === monday)?.photos ?? []}
-    header={empty}
+    header={problem}
   />
 </div>
 
@@ -131,12 +129,9 @@
     min-height: 0;
   }
 
-  .message {
+  .error {
     margin: 3rem 0;
     text-align: center;
-  }
-
-  .error {
     color: var(--danger);
   }
 </style>

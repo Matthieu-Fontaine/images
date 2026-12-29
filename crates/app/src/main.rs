@@ -34,6 +34,7 @@ use crate::web::AppState;
 
 const DEFAULT_PORT: u16 = 8420;
 const DEFAULT_DATA_DIR: &str = ".local/data";
+const DEFAULT_FACES_DIR: &str = ".local/visages";
 
 const USAGE: &str = "commande inconnue. Utilisation :
   photo-app                  démarre l'interface web
@@ -83,7 +84,13 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     }
 
     println!("Interface disponible sur http://{address} (Ctrl+C pour arrêter)");
-    let state = AppState::new(store, Arc::clone(&scanner), faces::load_finder, &data_dir);
+    let state = AppState::new(
+        store,
+        Arc::clone(&scanner),
+        faces::load_finder,
+        &data_dir,
+        &faces_dir(&data_dir),
+    );
     let (importer, faces) = (state.importer(), state.faces());
     let router = web::router(state);
     axum::serve(listener, router)
@@ -122,6 +129,16 @@ fn prepare_data_dir() -> io::Result<PathBuf> {
         env::var_os("PHOTO_DATA_DIR").map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from);
     std::fs::create_dir_all(&data_dir)?;
     Ok(data_dir)
+}
+
+/// Where faces and names are kept: apart from the data that a scan can rebuild,
+/// which the user may delete without a second thought. A copy that runs with its
+/// own data must not touch the names of the one in use.
+fn faces_dir(data_dir: &Path) -> PathBuf {
+    match env::var_os("PHOTO_DATA_DIR") {
+        Some(_) => data_dir.join("visages"),
+        None => DEFAULT_FACES_DIR.into(),
+    }
 }
 
 /// Turns Ctrl+C into a request to stop cleanly.

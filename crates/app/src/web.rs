@@ -32,12 +32,13 @@ impl AppState {
         scanner: Arc<Scanner>,
         load_finder: LoadFinder,
         data_dir: &Path,
+        faces_dir: &Path,
     ) -> Self {
         Self {
             store: Arc::new(Mutex::new(store)),
             importer: Arc::new(Importer::new(data_dir, Arc::clone(&scanner))),
             scanner,
-            faces: Arc::new(FaceAnalyser::new(data_dir, load_finder)),
+            faces: Arc::new(FaceAnalyser::new(data_dir, faces_dir, load_finder)),
             thumbnails: Arc::new(ThumbnailCache::new(data_dir)),
             data_dir: data_dir.into(),
         }

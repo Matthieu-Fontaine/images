@@ -60,7 +60,8 @@ pub struct FaceGroup {
     pub name: Option<String>,
     /// Photos of the library. Identical copies count once.
     pub photos: usize,
-    /// `None` when no photo is left: only a named group is then kept.
+    /// `None` for someone who is only in other libraries: only their name matters
+    /// then, because it is taken.
     pub portrait: Option<Portrait>,
 }
 

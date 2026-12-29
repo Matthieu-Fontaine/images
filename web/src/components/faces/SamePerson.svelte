@@ -47,7 +47,7 @@
     {#each [group, other] as { number, portrait, photos } (number)}
       <div>
         <Face {portrait} />
-        <span>{count(photos, 'photo')}</span>
+        <span>{photos > 0 ? count(photos, 'photo') : 'Dans un autre dossier'}</span>
       </div>
     {/each}
   </div>

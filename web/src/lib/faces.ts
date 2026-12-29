@@ -13,13 +13,14 @@ const FIRST_GROUPS = 8
 /** Measured on an ordinary computer, with photos of 12 megapixels. */
 const SECONDS_PER_PHOTO = 0.35
 
-/** Each keeps the order of the list. */
+/** Each keeps the order of the list. Someone who is only in another folder is not
+    shown, but their name still counts in `sameName`. */
 export function splitGroups(groups: FaceGroup[]) {
   const others = groups.filter(({ name }) => name === null)
   return {
-    named: groups.filter(({ name }) => name !== null),
+    named: groups.filter(({ name, photos }) => name !== null && photos > 0),
     toName: others.filter(({ photos }) => photos > 1),
-    /** In a single photo: faces that look like no other. */
+    /** In a single photo of this folder. */
     alone: others.filter(({ photos }) => photos === 1),
   }
 }

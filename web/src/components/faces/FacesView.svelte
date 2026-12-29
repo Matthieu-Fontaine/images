@@ -59,7 +59,9 @@
   let opened = $state.raw<Photo | null>(null)
 
   const analysis = $derived(status?.analysis)
-  const opening = $derived(groups?.find(({ number }) => number === open))
+  const opening = $derived(groups?.find(({ number, photos }) => number === open && photos > 0))
+  /** Someone is in the photos of this folder: there may be only names of others. */
+  const known = $derived(groups?.some(({ photos }) => photos > 0) ?? false)
   const label = $derived(status ? analysisLabel(status) : '')
   /** Faces alone are not groups for the user. */
   const groupCount = $derived.by(() => {
@@ -67,7 +69,7 @@
     return named.length + toName.length
   })
   const summary = $derived(
-    status && groups?.length
+    status && known
       ? `${count(groupCount, 'groupe')} dans ${count(status.counts.analysed, 'photo analysée', 'photos analysées')}`
       : undefined,
   )
@@ -120,7 +122,7 @@
     groups = answer
     version++
     // Joined to another, or left without a photo.
-    if (!answer.some(({ number }) => number === open)) open = undefined
+    if (!answer.some(({ number, photos }) => number === open && photos > 0)) open = undefined
   }
 
   /** Runs a command, then shows its effect without waiting for the next poll. */
@@ -186,7 +188,7 @@
 </script>
 
 {#snippet before()}
-  {#if alert && (groups?.length || analysis?.state !== 'failed')}
+  {#if alert && (known || analysis?.state !== 'failed')}
     <p class="error" role="alert">{alert}</p>
   {/if}
   {#if status && (analysis?.state === 'running' || analysis?.state === 'grouping')}
@@ -195,7 +197,7 @@
       known={groupCount > 0}
       onstop={() => run(stopFaceAnalysis)}
     />
-  {:else if analysis?.state === 'missing_model' && groups?.length}
+  {:else if analysis?.state === 'missing_model' && known}
     <p class="error" role="alert">
       Il manque un fichier : {analysis.file}, à placer dans le dossier {analysis.folder}.
     </p>
@@ -277,7 +279,7 @@
     {#if commandError || error}
       <p class="error below" role="alert">{commandError || error}</p>
     {/if}
-  {:else if groups?.length}
+  {:else if groups && known}
     <ViewHeader title="Visages" text={summary}>
       {#if status && label && !isAnalysing(status.analysis)}
         <button class="primary" disabled={sending} onclick={start}>{label}</button>

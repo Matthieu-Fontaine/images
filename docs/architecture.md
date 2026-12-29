@@ -21,7 +21,7 @@ crates/app/    photo-app: everything that touches the outside world
   scan         inventory and processing; in the background, excluded by a move
   web          HTTP server: JSON API, protection, embedded interface
 web/           Svelte + TypeScript interface
-.local/        index, thumbnails, temporary files; ignored by Git
+.local/        index, thumbnails, models, names of faces, temporary files; ignored by Git
 ```
 
 `photo-app` depends on `photo-core`, never the reverse. `photo-core` does not declare any web, database or system crate, so the compiler rejects code that mixes them.
@@ -260,7 +260,7 @@ app/models           reads a model and checks that it is the expected one
 app/photo_analysis   goes through photos, for any recognition
 app/faces/detector   finds faces, with YuNet
 app/faces/recogniser describes a face with 512 numbers, with AuraFace
-app/faces/store      faces.sqlite, in the library
+app/faces/store      faces.sqlite, one for all the libraries
 app/faces/analysis   which photos remain, what became of them, then the groups
 app/faces/background runs it for the page, one at a time
 app/faces/groups     the groups as the page shows them
@@ -279,11 +279,11 @@ components/faces     the "Visages" tab, with lib/faces.ts
 - **Engine**: `rten` 0.24, entirely in Rust. Later versions need a more recent Rust than ours; on both models, 0.28 gave the same numbers at the same speed.
 - **For each photo**: read the original, check its hash, decode it upright, look for faces in a copy reduced to 1,280 pixels, then cut each face out of the full-size photo, turned upright. Faces under 40 pixels are left out.
 - **By content**: a photo moved, renamed or copied is not analysed again. An edited one is; the faces of its old version stay in the file and are no longer counted.
-- **`faces.sqlite`** is in `.photo-journal`, because names cannot be rebuilt. It is created by the first analysis, once the models are loaded. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared. Names would then have to be carried over to the new groups.
+- **`.local/visages/faces.sqlite`** serves every library. All it says is about the content of photos: one analysed in a folder is known in the folder around it, and a name given in one is there in the other. It is apart from `.local/data` because names cannot be rebuilt: it has to be backed up, and copied to another computer. It is created by the first analysis, once the models are loaded. Nothing is written in the library. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared. Names would then have to be carried over to the new groups.
 - **Library not reserved**: an analysis can take hours. Scans and moves go on meanwhile, because the place of each photo is asked for just before reading it. Photos that arrive during an analysis are left for the next one.
 - **Interruption**: each photo is saved in one transaction. The next analysis only does what is missing. A photo that fails, even by a crash of the model, is listed and tried again next time; an unreachable library stops everything.
 - **Opening the index** must not write when its format is up to date: the analysis is the first feature that opens it while a scan writes, and SQLite then refuses at once.
-- **Folders inside one another**: each library has its own faces.
+- **What the tab shows** is limited to the photos of the open library. Someone with a name who is only in others is sent without a photo: the page does not show them, but knows that the name is taken.
 
 ### Groups
 
@@ -299,7 +299,7 @@ Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000,
 
 ### Names
 
-- **A name belongs to a group number**, in the table `group_name`. No two groups have the same one, whatever the capital letters. It stays even when the group has no photo left in the library, and the tab then shows it with no photo.
+- **A name belongs to a group number**, in the table `group_name`. No two groups have the same one, whatever the capital letters. It stays even when no photo of the group is left.
 - **Two named groups are never joined by a computation**: only the user can say that two names are one person. When a named group is joined to another, the named number stays, even if it is newer. The number of a name is never given to another group.
 - **Union by name**: typing the name of another group asks whether it is the same person, then moves the faces of one to the other. It is definitive for now.
 - **Naming during a grouping**: `save_groups` refuses a result computed before the latest change made through another connection (`PRAGMA data_version`), and the grouping starts again. Rejected: refusing names meanwhile.
@@ -342,12 +342,13 @@ On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alo
 | Interface | Embedded in the executable | Separate files to deploy |
 | Reading a phone | `mtp-rs` | Calling Windows ourselves: `unsafe` code, and nothing for Linux; copying the phone to the disk first: twice the space |
 | Recognising faces | AuraFace, open to commercial use | Models of InsightFace: not open to it; SFace: lighter, but its training photos are not described |
+| Place of the faces and names | One file, in `.local/visages` | In `.photo-journal` of each library, the first choice: names followed the photos to another computer, but a folder and the one around it knew nothing of each other |
 | Portraits | Cut out of the original when shown | Kept in `.local/data`: more files to manage, for a tenth of a second each |
 | Running models | `rten` | `ort`: a C++ library to ship for each system |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
-A scan can rebuild everything in `.local/`, but not `.photo-journal`: without it the photos are safe, but the history is lost. A version of the application older than this journal refuses to open it.
+A scan can rebuild everything in `.local/data`, but neither `.photo-journal` nor `.local/visages`: without them the photos are safe, but the history or the names are lost. A version of the application older than this journal refuses to open it.
 
 ## Network
 
@@ -385,7 +386,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed` |
 | `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
-| `GET /api/faces/groups` | Groups, faces alone included, the largest first: `number`, `name`, number of photos, and `portrait` with the hash of a photo and the frame of the face |
+| `GET /api/faces/groups` | Groups of the library, faces alone included, the largest first, then names that are only in others: `number`, `name`, number of photos, and `portrait` with the hash of a photo and the frame of the face |
 | `GET /api/faces/groups/{number}` | Photos of a group, latest first, as in the gallery, with the `frames` of the person |
 | `PUT /api/faces/groups/{number}/name` `{"name":text}` | Names a group; an empty name takes it away. Refused if another group has it |
 | `POST /api/faces/groups/{number}/join` `{"into":number}` | Moves its faces to another group, which keeps its name |
@@ -490,6 +491,6 @@ cargo run -p photo-app                  # http://127.0.0.1:8420
 cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```
 
-`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces `.local/ffmpeg`. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
+`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, and faces then go to its `visages` folder; `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces `.local/ffmpeg`. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
 
 For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

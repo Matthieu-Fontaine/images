@@ -22,7 +22,7 @@ pub struct FaceCounts {
     pub faces: usize,
     /// Groups of at least two faces.
     pub groups: usize,
-    /// Faces that look like no other.
+    /// Faces of someone seen in a single photo.
     pub alone: usize,
     /// Faces not compared with the others yet.
     pub waiting: usize,
@@ -39,7 +39,7 @@ pub struct Report {
     pub stopped: bool,
 }
 
-/// `photos` are those of the library; `faces` is `None` if it was never analysed.
+/// `photos` are those of the library; `faces` is `None` before any analysis.
 pub fn counts(photos: &[blake3::Hash], faces: Option<&FaceStore>) -> FaceResult<FaceCounts> {
     let known = faces
         .map(FaceStore::analysed)
@@ -148,7 +148,7 @@ mod tests {
     /// Analyses what remains, asking to stop after `limit` photos.
     fn analyse_some(fixture: &Fixture, limit: usize) -> Report {
         let location = fixture.location();
-        let mut faces = FaceStore::open(location.root()).unwrap();
+        let mut faces = FaceStore::open(fixture.data.path()).unwrap();
         let photos = remaining(contents(fixture), &faces).unwrap();
         let stop = AtomicBool::new(false);
         analyse(
@@ -169,8 +169,7 @@ mod tests {
 
     /// `analysed`, `remaining` and `faces`, in this order.
     fn numbers(fixture: &Fixture) -> [usize; 3] {
-        let location = fixture.location();
-        let faces = FaceStore::open_existing(location.root()).unwrap();
+        let faces = FaceStore::open_existing(fixture.data.path()).unwrap();
         let counts = counts(&contents(fixture), faces.as_ref()).unwrap();
         [counts.analysed, counts.remaining, counts.faces]
     }
@@ -197,10 +196,7 @@ mod tests {
         assert_eq!(numbers(&fixture), [3, 0, 3]);
         assert_eq!(analyse_all(&fixture), Report::default());
 
-        // Only the file of the faces was added.
-        let mut after = fixture.library.snapshot();
-        after.retain(|(path, ..)| !path.ends_with(".photo-journal/faces.sqlite"));
-        assert_eq!(after, before);
+        assert_eq!(fixture.library.snapshot(), before);
     }
 
     #[test]
@@ -214,13 +210,13 @@ mod tests {
         analyse_all(&fixture);
         // `groups` and `alone`, in this order.
         let numbers = || {
-            let faces = FaceStore::open_existing(&fixture.root).unwrap();
+            let faces = FaceStore::open_existing(fixture.data.path()).unwrap();
             let counts = counts(&contents(&fixture), faces.as_ref()).unwrap();
             [counts.groups, counts.alone]
         };
         assert_eq!(numbers(), [0, 0]);
 
-        let mut faces = FaceStore::open(&fixture.root).unwrap();
+        let mut faces = FaceStore::open(fixture.data.path()).unwrap();
         assert!(!group(&mut faces, &AtomicBool::new(true)).unwrap());
         assert_eq!(numbers(), [0, 0]);
         assert!(group(&mut faces, &AtomicBool::new(false)).unwrap());
@@ -323,9 +319,7 @@ mod tests {
         fixture.root = fixture.library.path().join("photos");
         fixture.scan();
         let location = fixture.location();
-        // Kept elsewhere: Windows would not let an open file's folder move.
-        let elsewhere = crate::test_support::TestFolder::new();
-        let mut faces = FaceStore::open(elsewhere.path()).unwrap();
+        let mut faces = FaceStore::open(fixture.data.path()).unwrap();
         let photos = contents(&fixture);
         fixture.library.rename("photos", "unplugged");
 

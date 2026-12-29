@@ -560,7 +560,13 @@ mod tests {
             let data_dir = fixture.data.path();
             let scanner = Arc::new(Scanner::new(data_dir, || None));
             let store = Store::open(data_dir).unwrap();
-            let state = AppState::new(store, Arc::clone(&scanner), load_finder, data_dir);
+            let state = AppState::new(
+                store,
+                Arc::clone(&scanner),
+                load_finder,
+                data_dir,
+                &data_dir.join("visages"),
+            );
             Self {
                 importer: state.importer(),
                 router: super::super::router(state),

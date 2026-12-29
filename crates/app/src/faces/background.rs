@@ -54,6 +54,7 @@ fn failed(error: impl std::fmt::Display) -> AnalysisStatus {
 /// user can still scan and move photos.
 pub struct FaceAnalyser {
     data_dir: PathBuf,
+    faces_dir: PathBuf,
     load_finder: LoadFinder,
     status: Arc<Mutex<AnalysisStatus>>,
     stop: Arc<AtomicBool>,
@@ -61,14 +62,20 @@ pub struct FaceAnalyser {
 }
 
 impl FaceAnalyser {
-    pub fn new(data_dir: &Path, load_finder: LoadFinder) -> Self {
+    /// `faces_dir` is where faces and names are kept.
+    pub fn new(data_dir: &Path, faces_dir: &Path, load_finder: LoadFinder) -> Self {
         Self {
             data_dir: data_dir.to_owned(),
+            faces_dir: faces_dir.to_owned(),
             load_finder,
             status: Arc::default(),
             stop: Arc::default(),
             thread: Mutex::default(),
         }
+    }
+
+    pub fn faces_dir(&self) -> &Path {
+        &self.faces_dir
     }
 
     pub fn status(&self) -> AnalysisStatus {
@@ -96,12 +103,20 @@ impl FaceAnalyser {
         }
         self.stop.store(false, Ordering::Relaxed);
 
-        let (data_dir, load_finder) = (self.data_dir.clone(), self.load_finder);
+        let (data_dir, faces_dir) = (self.data_dir.clone(), self.faces_dir.clone());
+        let load_finder = self.load_finder;
         let (status, stop) = (Arc::clone(&self.status), Arc::clone(&self.stop));
         *current = Some(thread::spawn(move || {
             // Without this, a bug would leave the interface waiting for ever.
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                analyse_library(&location, &data_dir, load_finder, &stop, &status)
+                analyse_library(
+                    &location,
+                    &data_dir,
+                    &faces_dir,
+                    load_finder,
+                    &stop,
+                    &status,
+                )
             }));
             *lock(&status) = match result {
                 Ok(Ok(report)) => AnalysisStatus::Done { report },
@@ -134,11 +149,12 @@ impl FaceAnalyser {
 fn analyse_library(
     location: &Location,
     data_dir: &Path,
+    faces_dir: &Path,
     load_finder: LoadFinder,
     stop: &AtomicBool,
     status: &Mutex<AnalysisStatus>,
 ) -> Result<Report, AnalysisStatus> {
-    // First: without the models, nothing must be written in the library.
+    // First: without the models, nothing must be written.
     let finder = load_finder().map_err(|error| match error {
         ModelError::Missing { name, folder } => AnalysisStatus::MissingModel {
             file: name,
@@ -148,7 +164,7 @@ fn analyse_library(
     })?;
     // Its own connection: the interface keeps reading through another one.
     let store = Store::open(data_dir).map_err(failed)?;
-    let mut faces = FaceStore::open(location.root()).map_err(failed)?;
+    let mut faces = FaceStore::open(faces_dir).map_err(failed)?;
     let photos = store.photo_contents(location.root_name()).map_err(failed)?;
     let photos = analysis::remaining(photos, &faces).map_err(failed)?;
     let total = photos.len();

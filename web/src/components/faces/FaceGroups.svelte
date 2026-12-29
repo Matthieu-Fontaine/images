@@ -100,9 +100,7 @@
     <details bind:open={unfolded.alone}>
       <summary>
         <strong>{count(alone.length, 'visage seul', 'visages seuls')}</strong>
-        <span>
-          · {alone.length === 1 ? 'il ne ressemble' : 'ils ne ressemblent'} à aucun autre
-        </span>
+        <span>· {alone.length === 1 ? 'vu' : 'vus'} sur une seule photo</span>
       </summary>
       {#if unfolded.alone}
         <div class="alone">
