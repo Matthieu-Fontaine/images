@@ -195,7 +195,7 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     println!("Fichiers inchangés : {}", inventory.unchanged);
     println!("Fichiers modifiés  : {}", inventory.modified);
     println!("Fichiers nouveaux  : {}", inventory.new);
-    println!("Vidéos lues        : {}", videos.done);
+    println!("Vidéos traitées    : {}", videos.done);
     if without_ffmpeg > 0 {
         println!("Sans miniature     : {without_ffmpeg} vidéos, car FFmpeg est introuvable");
     }

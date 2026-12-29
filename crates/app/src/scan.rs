@@ -1,10 +1,12 @@
-//! Scan of a library: the inventory, the search for positions, the processing of
-//! pending photos, the reading of new videos, then their description by FFmpeg.
+//! Scan of a library: the inventory, the reuse of what other libraries know, the
+//! search for positions, the processing of pending photos, the reading of new
+//! videos, then their description by FFmpeg.
 
 mod background;
 mod details;
 mod positions;
 mod processing;
+mod reuse;
 mod videos;
 
 use std::io;
@@ -23,6 +25,7 @@ use crate::store::{Store, StoreError};
 use details::describe_videos;
 use positions::search_positions;
 use processing::{ProcessingSummary, process_pending};
+use reuse::reuse_other_libraries;
 use videos::{VideoProgress, process_videos};
 
 pub use background::{ScanStatus, Scanner};
@@ -196,14 +199,15 @@ pub fn run(
     let inventory = take_inventory(store, location, stop, &mut |found| {
         progress(Progress::Inventory { found });
     })?;
+    let reused = reuse_other_libraries(store, location, stop)?;
     let positions_remaining = search_positions(store, location, stop, &mut |finished, total| {
         progress(Progress::Positions { finished, total });
     })?;
-    let processing = process_pending(store, location, stop, &mut |finished, total| {
+    let mut processing = process_pending(store, location, stop, &mut |finished, total| {
         progress(Progress::Reading { finished, total });
     })?;
     // Last: the photos are few gigabytes, and must not wait behind the videos.
-    let videos = process_videos(store, location, stop, &mut |state| {
+    let mut videos = process_videos(store, location, stop, &mut |state| {
         let VideoProgress {
             finished,
             total,
@@ -217,6 +221,9 @@ pub fn run(
             bytes_total,
         });
     })?;
+    // For the user, a file is as new whether it had to be read or not.
+    processing.include(&reused.photos);
+    videos.include(&reused.videos);
     let (details_remaining, without_ffmpeg) = match reader {
         Some(reader) => {
             let remaining =

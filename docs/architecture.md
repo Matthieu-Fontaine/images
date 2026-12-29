@@ -33,21 +33,31 @@ web/           Svelte + TypeScript interface
 ## Scan
 
 1. **Inventory**: walk the folder. Files whose size and modification date have not changed are skipped; the others become pending. No file is opened. The whole inventory is one transaction: an interruption leaves the previous index intact.
-2. **Positions**: read the header of each photo whose position has never been looked for, in one thread, and save the answer, even "none". See [Positions](#positions).
-3. **Processing**: up to four threads each read a pending file once, compute its BLAKE3 hash, date and thumbnail. A single thread writes the results to the index, one by one.
+2. **Reuse**: take what another library already knows about the pending files, without opening them. See [Folders inside one another](#folders-inside-one-another).
+3. **Positions**: read the header of each photo whose position has never been looked for, in one thread, and save the answer, even "none". See [Positions](#positions).
+4. **Processing**: up to four threads each read a pending file once, compute its BLAKE3 hash, date and thumbnail. A single thread writes the results to the index, one by one.
    - A photo that cannot be decoded is marked `failed` and not retried until it changes. HEIC is in that case until step 7, which must set those rows back to `pending`.
    - A photo that cannot be read (locked, changed meanwhile) stays `pending` and is listed in `scan_issue`, which each inventory empties. If the library itself has become unreachable, the scan stops.
 
    - A JPEG file whose end is missing is processed, since its beginning is visible, but listed as incomplete. The decoder alone would hide it. Damage in the middle of a file is not detected.
-4. **Videos**: hashed one at a time, block by block, after the photos. Nothing is decoded: their date is that of the file. See [Videos](#videos).
-5. **Details of the videos**: date, duration and image of each video never looked at, one at a time, if FFmpeg is installed.
-6. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
+5. **Videos**: hashed one at a time, block by block, after the photos. Nothing is decoded: their date is that of the file. See [Videos](#videos).
+6. **Details of the videos**: date, duration and image of each video never looked at, one at a time, if FFmpeg is installed.
+7. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
 
 The date is the EXIF capture date, kept as the camera's local time. Without one, the file's modification date is used and marked as such.
 
 Deleting only the thumbnails is not repaired by a scan yet, since the index still says the photos are done; deleting all of `.local/data` is.
 
 A scan starts when the application opens, when a folder is chosen, and on request. A requested stop (Ctrl+C) lets the photos being read finish. After an interruption, even a crash, the inventory runs again, and only the files still pending are processed. The application's own data folder is always excluded.
+
+### Folders inside one another
+
+Each folder that is opened is a library of its own, with its own rows and its own journal. Opening `D:\Photos`, then `D:\Photos\2019`, gives two libraries that share files. `scan/reuse` avoids reading these files twice, whichever folder was opened first.
+
+- **Same file**: same full path, size and modification date, which is already how an inventory decides that a file has not changed. Libraries that do not contain one another are never compared.
+- **What is taken**: hash, date, dimensions, position, details of a video, or the reason why the file cannot be decoded. It is saved like the result of a reading, so a file moved from the other library is recognised as moved.
+- **Missing thumbnail**: a photo is read again. For a video, only FFmpeg looks at it again.
+- **Rejected**: showing the inner folder as a filter of the outer library. There would be one row per file, but the gallery, the duplicates, the import and the history would all have to change.
 
 ## Positions
 

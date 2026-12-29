@@ -5,6 +5,7 @@ mod gallery;
 mod imports;
 mod moves;
 mod positions;
+mod reuse;
 mod videos;
 
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use photo_core::inventory::FileStamp;
 use photo_core::media_kind::MediaKind;
 use photo_core::moves::choose_origin;
 use photo_core::relative_path::RelativePath;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use serde::Serialize;
 
@@ -26,6 +27,7 @@ pub use gallery::{FileCounts, FolderGroup, GalleryPhoto, Group};
 pub use imports::KnownFile;
 pub use moves::PhotoPlace;
 pub use positions::{MapPhoto, Place, PositionCounts};
+pub use reuse::ReadResult;
 pub use videos::{UncheckedVideo, VideoDetails};
 
 /// Applied in order, once each. A migration that has been released is never
@@ -128,16 +130,7 @@ impl Store {
              FROM photo JOIN library ON library.id = library_id
              WHERE root = ?1 AND kind = 'photo' AND missing = 1 AND status = 'done'",
         )?;
-        let rows = statement.query_map([root], |row| {
-            let taken: Option<String> = row.get(1)?;
-            let details = PhotoDetails {
-                taken: taken.as_deref().and_then(CaptureDate::from_iso),
-                width: row.get(2)?,
-                height: row.get(3)?,
-                incomplete: row.get(4)?,
-            };
-            Ok((row.get(0)?, details))
-        })?;
+        let rows = statement.query_map([root], |row| Ok((row.get(0)?, photo_details(row, 1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -153,9 +146,22 @@ impl Store {
         hash: &blake3::Hash,
         details: Option<&PhotoDetails>,
     ) -> Result<Saved> {
-        let hash = hash.to_hex();
         // All or nothing: a move must never leave two rows, or none.
         let transaction = self.connection.unchecked_transaction()?;
+        let (_, saved) = self.record_done(photo, hash, details)?;
+        transaction.commit()?;
+        Ok(saved)
+    }
+
+    /// Same, inside the transaction of the caller. Also returns the row the file
+    /// has in the end.
+    fn record_done(
+        &self,
+        photo: &PendingFile,
+        hash: &blake3::Hash,
+        details: Option<&PhotoDetails>,
+    ) -> Result<(i64, Saved)> {
+        let hash = hash.to_hex();
         let is_new = self.never_processed(photo.id)?;
         let origin = choose_origin(&photo.path, &self.missing_twins(photo.id, &hash)?);
         if let Some(origin) = origin {
@@ -180,6 +186,7 @@ impl Store {
 
         // Without a camera date, SQLite converts the file's date to local time.
         let keeps_date = origin.is_some() && details.is_none();
+        let id = origin.unwrap_or(photo.id);
         self.connection
             .prepare_cached(
                 "UPDATE photo SET
@@ -202,7 +209,7 @@ impl Store {
                  WHERE id = ?1",
             )?
             .execute(params![
-                origin.unwrap_or(photo.id),
+                id,
                 hash.as_str(),
                 details.and_then(|details| details.taken.as_ref().map(CaptureDate::as_str)),
                 details.map(|details| details.width),
@@ -210,12 +217,12 @@ impl Store {
                 details.is_some_and(|details| details.incomplete),
                 keeps_date
             ])?;
-        transaction.commit()?;
-        Ok(match origin {
+        let saved = match origin {
             Some(_) => Saved::Moved,
             None if is_new => Saved::Added,
             None => Saved::Modified,
-        })
+        };
+        Ok((id, saved))
     }
 
     /// Never processed means neither dated nor in error.
@@ -347,6 +354,18 @@ fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Photo => "photo",
         MediaKind::Video => "video",
     }
+}
+
+/// Reads the capture date, width, height and incompleteness of a photo, from four
+/// columns in this order. The date must be null unless it comes from the camera.
+fn photo_details(row: &Row<'_>, first: usize) -> rusqlite::Result<PhotoDetails> {
+    let taken: Option<String> = row.get(first)?;
+    Ok(PhotoDetails {
+        taken: taken.as_deref().and_then(CaptureDate::from_iso),
+        width: row.get(first + 1)?,
+        height: row.get(first + 2)?,
+        incomplete: row.get(first + 3)?,
+    })
 }
 
 fn stored_path(path: String) -> Result<RelativePath> {
