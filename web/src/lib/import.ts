@@ -18,6 +18,8 @@ export const withSource = (sources: string[], path: string) =>
 
 export function analysisStep(progress: ImportProgress): string {
   switch (progress.step) {
+    case 'connecting':
+      return 'Connexion au téléphone'
     case 'library':
       return `Vérification de la bibliothèque : ${count(progress.found, 'fichier')}`
     case 'listing':
@@ -57,6 +59,18 @@ export function ignoredFiles(ignored: IgnoredFiles[]): string {
 
 export const ignoredCount = (ignored: IgnoredFiles[]) =>
   ignored.reduce((sum, { count }) => sum + count, 0)
+
+/** What Android keeps for itself. Empty if there is nothing. */
+export function setAside({ thumbnail_folders, trashed }: ImportSummary): string {
+  const parts = []
+  if (thumbnail_folders > 0) {
+    parts.push(count(thumbnail_folders, 'dossier de miniatures', 'dossiers de miniatures'))
+  }
+  if (trashed > 0) {
+    parts.push(count(trashed, 'fichier de la corbeille', 'fichiers de la corbeille'))
+  }
+  return parts.join(' et ')
+}
 
 /** Whether something in the sources is still not in the library. */
 export const isComplete = (report: ImportReport) =>

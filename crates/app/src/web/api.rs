@@ -45,6 +45,8 @@ pub fn router(state: AppState) -> Router {
         .route("/moves/check", post(moves::check))
         .route("/import", get(import::status).delete(import::forget))
         .route("/import/analysis", post(import::analyse))
+        .route("/import/phones", get(import::phones))
+        .route("/import/phones/analysis", post(import::analyse_phone))
         .route("/import/copy", post(import::copy))
         .route("/import/stop", post(import::stop))
         .route("/history", get(moves::history))
@@ -512,6 +514,7 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+    use crate::import::Importer;
     use crate::scan::Scanner;
     use crate::scan::tests::Fixture;
     use crate::test_support::TestPhoto;
@@ -520,6 +523,7 @@ mod tests {
     pub struct TestApp {
         router: Router,
         pub scanner: Arc<Scanner>,
+        pub importer: Arc<Importer>,
         // Last, so that the index is closed before its folder is deleted.
         pub fixture: Fixture,
     }
@@ -532,6 +536,7 @@ mod tests {
             let store = Store::open(data_dir).unwrap();
             let state = AppState::new(store, Arc::clone(&scanner), data_dir);
             Self {
+                importer: state.importer(),
                 router: super::super::router(state),
                 scanner,
                 fixture,

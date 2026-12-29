@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import type { ImportReport, ImportSummary } from './api.ts'
-import { analysisStep, ignoredFiles, importTab, isComplete, isImporting, tallied, withSource } from './import.ts'
+import { analysisStep, ignoredFiles, importTab, isComplete, isImporting, setAside, tallied, withSource } from './import.ts'
 
 const copying = (bytes_done: number, bytes_total: number) =>
   ({ state: 'copying', progress: { finished: 0, total: 1, bytes_done, bytes_total } }) as const
@@ -25,7 +25,16 @@ test('a source is added once', () => {
   assert.deepEqual(withSource(['E:\\'], 'E:\\'), ['E:\\'])
 })
 
+test('what Android keeps for itself is named', () => {
+  const left = (thumbnail_folders: number, trashed: number) =>
+    setAside({ thumbnail_folders, trashed } as ImportSummary)
+  assert.equal(left(0, 0), '')
+  assert.equal(left(1, 0), '1 dossier de miniatures')
+  assert.equal(left(3, 12), '3 dossiers de miniatures et 12 fichiers de la corbeille')
+})
+
 test('steps of the analysis', () => {
+  assert.equal(analysisStep({ step: 'connecting' }), 'Connexion au téléphone')
   assert.equal(
     analysisStep({ step: 'listing', found: 2 }),
     'Recherche dans les sources : 2 fichiers trouvés',
@@ -43,6 +52,9 @@ test('photos and videos are counted apart', () => {
     videos: { ...tally, new: 3, present: 1 },
     bytes_to_copy: 0,
     ignored: [],
+    thumbnail_folders: 0,
+    trashed: 0,
+    folders: [],
     problems: [],
   }
   assert.equal(tallied(summary, 'new'), '12 photos et 3 vidéos')

@@ -1,12 +1,14 @@
 //! Finds what is new in the sources. Reads only: neither the sources nor the
 //! files of the library are changed.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use photo_core::android::{Leftover, leftover};
 use photo_core::import::must_compare;
 use photo_core::inventory::FileStamp;
 use photo_core::media_kind::MediaKind;
@@ -16,6 +18,7 @@ use serde::Serialize;
 use super::source::{Source, described_folder};
 use super::sources::Sources;
 use crate::originals::{self, Found, IssueReason};
+use crate::phone::PhoneError;
 use crate::scan::{self, Location, ScanError};
 use crate::store::{KnownFile, Store, StoreError};
 
@@ -26,6 +29,8 @@ pub enum AnalysisError {
     #[error("{place} est devenu inaccessible ({source})")]
     Unreachable { place: String, source: io::Error },
     #[error(transparent)]
+    Phone(#[from] PhoneError),
+    #[error(transparent)]
     Inventory(ScanError),
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -35,6 +40,8 @@ pub enum AnalysisError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
 pub enum Progress {
+    /// Opening the phone.
+    Connecting,
     /// Making sure the index matches the library.
     Library { found: usize },
     /// Listing the sources. The total is not known yet.
@@ -68,6 +75,11 @@ pub struct Analysis {
     /// Kinds of the files identical to a new one, elsewhere in the sources.
     repeated: Vec<MediaKind>,
     ignored: BTreeMap<String, usize>,
+    /// Folders of thumbnails made by Android, with the position of their source.
+    thumbnails: HashSet<(usize, String)>,
+    /// Photos and videos that the user has put in the trash of the phone.
+    trashed: usize,
+    folders: Vec<NewInFolder>,
     problems: Vec<SourceProblem>,
 }
 
@@ -79,6 +91,11 @@ pub struct Summary {
     pub bytes_to_copy: u64,
     /// Files that are neither photos nor videos, most numerous first.
     pub ignored: Vec<Ignored>,
+    /// Left out on purpose: see [`Leftover`].
+    pub thumbnail_folders: usize,
+    pub trashed: usize,
+    /// Where the new files are, the fullest folder first.
+    pub folders: Vec<NewInFolder>,
     /// Files and folders that could not be read, hence not imported.
     pub problems: Vec<SourceProblem>,
 }
@@ -95,6 +112,14 @@ pub struct Ignored {
     /// Empty for files without one.
     pub extension: String,
     pub count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewInFolder {
+    /// Whole path, since there can be several sources.
+    pub folder: String,
+    pub photos: usize,
+    pub videos: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -123,14 +148,37 @@ impl Analysis {
             })
             .collect();
         // This sort keeps the alphabetical order between equal numbers.
-        ignored.sort_by_key(|ignored| std::cmp::Reverse(ignored.count));
+        ignored.sort_by_key(|ignored| Reverse(ignored.count));
         Summary {
             photos: tally(MediaKind::Photo),
             videos: tally(MediaKind::Video),
             bytes_to_copy: self.new.iter().map(|file| file.stamp.size).sum(),
             ignored,
+            thumbnail_folders: self.thumbnails.len(),
+            trashed: self.trashed,
+            folders: self.folders.clone(),
             problems: self.problems.clone(),
         }
+    }
+
+    /// Notes what Android left there. `false` for anything else.
+    fn set_aside(&mut self, source: usize, path: &RelativePath) -> bool {
+        let mut folder = RelativePath::default();
+        for name in path.segments() {
+            folder = folder.foreign_child(name).unwrap_or(folder);
+            match leftover(name) {
+                Some(Leftover::Thumbnails) => {
+                    self.thumbnails.insert((source, folder.to_string()));
+                    return true;
+                }
+                Some(Leftover::Trashed) => {
+                    self.trashed += 1;
+                    return true;
+                }
+                None => {}
+            }
+        }
+        false
     }
 
     fn report(&mut self, source: &dyn Source, path: &str, reason: &IssueReason) {
@@ -202,9 +250,18 @@ pub fn analyse(
                 bytes_total,
             });
         };
-        let hash = hash_blocks(stop, &mut each, |block| {
-            source.read_blocks(&file.path, block)
-        });
+        let known = source.known_hash(&file.path, file.stamp);
+        let hash = if known.is_some() {
+            Ok(known)
+        } else {
+            let hash = hash_blocks(stop, &mut each, |block| {
+                source.read_blocks(&file.path, block)
+            });
+            if let Ok(Some(hash)) = &hash {
+                source.remember(&file.path, file.stamp, hash);
+            }
+            hash
+        };
         match hash {
             Ok(None) => return Err(AnalysisError::Stopped),
             Ok(Some(hash)) => {
@@ -216,6 +273,8 @@ pub fn analyse(
                     analysis.repeated.push(file.kind);
                 }
             }
+            // A phone gives up what it was doing when asked to stop.
+            Err(_) if stop.load(Ordering::Relaxed) => return Err(AnalysisError::Stopped),
             Err(reason) => {
                 // One bad file is normal; an unplugged disk must stop everything.
                 check(source)?;
@@ -232,7 +291,30 @@ pub fn analyse(
             bytes_total,
         });
     }
+    analysis.folders = count_by_folder(sources, &analysis.new);
     Ok(analysis)
+}
+
+fn count_by_folder(sources: &Sources, new: &[SourceFile]) -> Vec<NewInFolder> {
+    let mut counts: BTreeMap<(usize, &str), (usize, usize)> = BTreeMap::new();
+    for file in new {
+        let (photos, videos) = counts.entry((file.source, file.path.folder())).or_default();
+        match file.kind {
+            MediaKind::Photo => *photos += 1,
+            MediaKind::Video => *videos += 1,
+        }
+    }
+    let mut folders: Vec<_> = counts
+        .into_iter()
+        .map(|((source, folder), (photos, videos))| NewInFolder {
+            folder: sources.get(source).shown_file(folder),
+            photos,
+            videos,
+        })
+        .collect();
+    // This sort keeps the alphabetical order between equal numbers.
+    folders.sort_by_key(|folder| Reverse(folder.photos + folder.videos));
+    folders
 }
 
 /// Photos and videos of all the sources, always in the same order: of several
@@ -250,6 +332,11 @@ fn list(
                 return Err(AnalysisError::Stopped);
             }
             match found {
+                Found::Folder(path) => {
+                    analysis.set_aside(index, &path);
+                    progress(Progress::Listing { found: files.len() });
+                }
+                Found::Media { path, .. } if analysis.set_aside(index, &path) => {}
                 Found::Media { path, stamp, .. } if stamp.size == 0 => {
                     analysis.report(source, path.as_str(), &IssueReason::Empty);
                 }
@@ -444,6 +531,38 @@ mod tests {
 
         let after = [&fixture.library, &usb, &card].map(TestFolder::snapshot);
         assert_eq!(after, before);
+    }
+
+    #[test]
+    fn what_android_leaves_is_set_aside_and_the_rest_counted_by_folder() {
+        let mut fixture = Fixture::new(&[]);
+        let usb = TestFolder::new();
+        for path in [
+            "Pictures/.thumbnails/1.jpg",
+            "Pictures/.thumbnails/2.jpg",
+            "Movies/.thumbnails/1.jpg",
+            "DCIM/Camera/.trashed-1769000000-old.jpg",
+            "DCIM/Camera/a.jpg",
+            "DCIM/Camera/film.mp4",
+            "WhatsApp/.Statuses/b.jpg",
+        ] {
+            usb.write(path, path.as_bytes());
+        }
+        let analysis = run(&mut fixture, &[&usb]);
+        assert_eq!(
+            new_paths(&analysis),
+            [
+                (0, "DCIM/Camera/a.jpg"),
+                (0, "DCIM/Camera/film.mp4"),
+                (0, "WhatsApp/.Statuses/b.jpg")
+            ]
+        );
+        let summary = analysis.summary();
+        assert_eq!((summary.thumbnail_folders, summary.trashed), (2, 1));
+        let folders = summary.folders.iter();
+        let counts: Vec<_> = folders.map(|new| (new.photos, new.videos)).collect();
+        assert_eq!(counts, [(1, 1), (1, 0)]);
+        assert!(summary.folders[0].folder.ends_with("Camera"));
     }
 
     /// The source may be erased afterwards: a photo that has left the library

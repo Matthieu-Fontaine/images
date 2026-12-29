@@ -107,6 +107,13 @@ pub fn copy_all(
                 }
             }
             Err(error) => {
+                // A phone gives up what it was doing when asked to stop, which
+                // must not look like a failure.
+                let error = if stop.load(Ordering::Relaxed) {
+                    CopyError::Stopped
+                } else {
+                    error
+                };
                 // Without the library, nothing can be written, even in the journal.
                 originals::check_root(root).map_err(ImportError::Unreachable)?;
                 if let Some(reason) = reason_to_stop(&error, source) {
@@ -154,7 +161,12 @@ fn reason_to_stop(error: &CopyError, source: &dyn Source) -> Option<String> {
 
 fn plan(folder: &RelativePath, sources: &Sources, new: &[SourceFile]) -> Vec<PlannedCopy> {
     let files: Vec<_> = new.iter().map(|file| (file.source, &file.path)).collect();
-    destinations(folder, &sources.names(), &files)
+    let names = sources.names();
+    let folder = match names.as_slice() {
+        [name] if sources.get(0).always_named() => folder.portable_child(name),
+        _ => folder.clone(),
+    };
+    destinations(&folder, &names, &files)
         .into_iter()
         .zip(new)
         .map(|(destination, file)| PlannedCopy {

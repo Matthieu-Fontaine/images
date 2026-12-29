@@ -1,9 +1,10 @@
 //! These tests try to lose, truncate or overwrite a file, in temporary folders
 //! only.
 
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use photo_core::inventory::{FileStamp, JOURNAL_FOLDER};
@@ -307,6 +308,8 @@ fn an_unplugged_source_stops_the_import() {
 struct Memory {
     files: Vec<(&'static str, &'static [u8])>,
     unplugged: Arc<AtomicBool>,
+    /// Files already read, which must not be read again.
+    read: Arc<Mutex<HashMap<String, blake3::Hash>>>,
 }
 
 impl Memory {
@@ -368,7 +371,17 @@ impl Source for Memory {
         path: &RelativePath,
         each: &mut dyn FnMut(&[u8]) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, IssueReason> {
+        let known = self.read.lock().unwrap().contains_key(path.as_str());
+        assert!(!known, "{path} is read twice");
         Ok(each(self.content(path)?))
+    }
+
+    fn known_hash(&self, path: &RelativePath, _stamp: FileStamp) -> Option<blake3::Hash> {
+        self.read.lock().unwrap().get(path.as_str()).copied()
+    }
+
+    fn remember(&self, path: &RelativePath, _stamp: FileStamp, hash: &blake3::Hash) {
+        self.read.lock().unwrap().insert(path.to_string(), *hash);
     }
 }
 
@@ -377,15 +390,17 @@ impl Source for Memory {
 fn a_source_does_not_have_to_be_a_folder() {
     let mut import = Import::new(&["content.jpg"], &["replaced below.jpg"]);
     let unplugged = Arc::new(AtomicBool::new(false));
-    import.sources = Sources::for_test(vec![Box::new(Memory {
+    import.sources = Sources::device(Memory {
         files: vec![
             // What the library already holds, under another name.
             ("DCIM/known.jpg", b"content"),
             ("DCIM/a.jpg", b"first"),
-            ("DCIM/b.jpg", b"other"),
+            // Of a size met nowhere else: not read before the copy.
+            ("DCIM/b.jpg", b"the other"),
         ],
         unplugged: Arc::clone(&unplugged),
-    })]);
+        read: Arc::default(),
+    });
     import.analyse();
     assert_eq!(import.new_paths(), ["DCIM/a.jpg", "DCIM/b.jpg"]);
 
@@ -404,7 +419,8 @@ fn a_source_does_not_have_to_be_a_folder() {
     assert_eq!(content, b"first");
     assert_eq!(*date, Memory::stamp(b"first").modified());
 
-    // Plugged in again: only what is missing is left.
+    // Plugged in again: only what is missing is left. What the analysis or the
+    // copy has read is not read again: the source would refuse.
     unplugged.store(false, Ordering::Relaxed);
     import.analyse();
     assert_eq!(import.new_paths(), ["DCIM/b.jpg"]);

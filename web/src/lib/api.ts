@@ -275,12 +275,29 @@ export interface ImportTally {
   repeated: number
 }
 
+export interface NewInFolder {
+  folder: string
+  photos: number
+  videos: number
+}
+
+/** A phone plugged into the computer that runs the application. */
+export interface PluggedPhone {
+  id: string
+  name: string
+}
+
 export interface ImportSummary {
   photos: ImportTally
   videos: ImportTally
   bytes_to_copy: number
   /** Neither photos nor videos, most numerous first. */
   ignored: IgnoredFiles[]
+  /** Left on the phone on purpose: folders of thumbnails, and files of its trash. */
+  thumbnail_folders: number
+  trashed: number
+  /** Where the new files are, the fullest folder first. */
+  folders: NewInFolder[]
   /** Whole paths, here and below. */
   problems: Problem[]
 }
@@ -304,6 +321,7 @@ export interface ImportReport {
 }
 
 export type ImportProgress =
+  | { step: 'connecting' }
   | { step: 'library'; found: number }
   | { step: 'listing'; found: number }
   | {
@@ -409,6 +427,9 @@ export const getImport = () => get<ImportStatus>('/import')
 /** Changes nothing: says what is new in these folders. */
 export const analyseSources = (sources: string[]) => send('POST', '/import/analysis', { sources })
 /** Copies what the latest analysis found new. */
+export const getPhones = () => get<PluggedPhone[]>('/import/phones')
+/** Looks for what is new on this phone. Copies nothing. */
+export const analysePhone = (phone: string) => send('POST', '/import/phones/analysis', { phone })
 export const startCopy = () => send('POST', '/import/copy')
 export const stopImport = () => send('POST', '/import/stop')
 /** Closes the latest result. */

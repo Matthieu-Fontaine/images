@@ -280,7 +280,7 @@ pub fn take_inventory(
                 }
                 progress(summary.seen());
             }
-            Found::Other { .. } => {}
+            Found::Other { .. } | Found::Folder(_) => {}
             Found::Issue(issue) => {
                 writer.keep_unverified(&issue.path)?;
                 writer.save_issue(&issue.path, &issue.reason.to_string())?;

@@ -74,6 +74,7 @@ pub fn copy(
     // What is copied is what the analysis saw.
     source.check_unchanged(&file.path, file.stamp)?;
     let hash = write_draft(root, source, file, stop, each)?;
+    source.remember(&file.path, file.stamp, &hash);
     // The system may answer from its memory rather than from the disk: this
     // finds a faulty copy, not every faulty disk.
     match hash_file(root, &draft_path(), stop, each).map_err(CopyError::Source)? {

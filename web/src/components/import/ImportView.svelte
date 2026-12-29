@@ -1,8 +1,9 @@
-<!-- Brings photos and videos of other folders into the library: choice of the
+<!-- Brings photos and videos of a phone or of other folders into the library: choice of the
      sources, summary to confirm, copy, result. The page asks for the state of the
      import, so that it goes on when another tab is open. -->
 <script lang="ts">
   import {
+    analysePhone,
     analyseSources,
     forgetImport,
     startCopy,
@@ -12,6 +13,7 @@
   import { analysisStep } from '../../lib/import'
   import { countOf, fileSize } from '../../lib/text'
   import ImportResult from './ImportResult.svelte'
+  import PhoneChoice from './PhoneChoice.svelte'
   import ImportSummary from './ImportSummary.svelte'
   import SourceChoice from './SourceChoice.svelte'
 
@@ -64,6 +66,8 @@
   {/if}
 
   {#if status.state === 'idle'}
+    <PhoneChoice {busy} onanalyse={(phone) => run(() => analysePhone(phone))} />
+    <h2>Un dossier</h2>
     <SourceChoice bind:sources {busy} onanalyse={() => run(() => analyseSources(sources))} />
   {:else if status.state === 'analysing'}
     <p role="status">{analysisStep(status.progress)}</p>
@@ -90,7 +94,7 @@
     <progress max={status.progress.bytes_total} value={status.progress.bytes_done} aria-label="Copie"></progress>
     <p>
       Chaque copie est relue et comparée à l'original. Vous pouvez regarder vos photos pendant ce
-      temps, mais ne débranchez pas la source.
+      temps, mais ne débranchez pas la source. Un téléphone doit rester déverrouillé.
     </p>
     <footer><button disabled={sending} onclick={() => run(stopImport)}>Arrêter</button></footer>
   {:else if status.state === 'done'}
@@ -124,6 +128,11 @@
 
   h1 {
     margin: 0 0 0.75rem;
+  }
+
+  h2 {
+    margin: 1.5rem 0 0.5rem;
+    font-size: 1.1rem;
   }
 
   p {

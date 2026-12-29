@@ -5,6 +5,7 @@
 //! mode: `clippy.toml` refuses those functions everywhere, without exception.
 
 mod clock;
+mod memory;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -12,9 +13,13 @@ use std::future::Future;
 use std::io;
 use std::ops::ControlFlow;
 use std::path::Path;
-use std::time::Duration;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use mtp_rs::{ByteRange, DEFAULT_CANCEL_TIMEOUT, MtpDevice, ObjectHandle, ObjectInfo, Storage};
+use photo_core::android::leftover;
 use photo_core::inventory::FileStamp;
 use photo_core::media_kind::MediaKind;
 use photo_core::portable_name::numbered_name;
@@ -25,6 +30,7 @@ use tokio::time::timeout;
 use crate::import::Source;
 use crate::originals::{Found, Issue, IssueReason};
 use clock::LocalClock;
+use memory::Memory;
 
 /// How long to wait for one answer. A folder of thousands of photos took 40
 /// seconds on a real phone. Windows sometimes blocks for minutes: giving up then
@@ -33,6 +39,13 @@ const PATIENCE: Duration = Duration::from_secs(120);
 
 /// Same, only to know whether the phone is still there.
 const SHORT_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long a request already sent may still take once the user wants to stop.
+/// Leaving a phone in the middle of an answer can block it.
+const LAST_CHANCE: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5_000 });
+
+/// How often to look whether the user wants to stop.
+const TICK: Duration = Duration::from_millis(200);
 
 /// Why a phone cannot be used.
 #[derive(Debug, thiserror::Error)]
@@ -53,18 +66,44 @@ pub struct Plugged {
     pub location: u64,
     /// Given by the manufacturer. The same whatever the port.
     pub serial: Option<String>,
+    /// As the USB port gives it: the phone itself knows more, once open.
+    brand: Option<String>,
+}
+
+impl Plugged {
+    /// Recognises it from one request of the page to the next.
+    pub fn id(&self) -> String {
+        match &self.serial {
+            Some(serial) => serial.clone(),
+            None => format!("port-{}", self.location),
+        }
+    }
+
+    pub fn name(&self) -> String {
+        let brand = tidy_brand(self.brand.as_deref().unwrap_or_default());
+        format!("Téléphone {brand}").trim_end().to_owned()
+    }
 }
 
 /// The phones plugged into this computer.
 pub fn plugged() -> Result<Vec<Plugged>, PhoneError> {
+    // A Linux without any USB port, like a virtual machine, has no phone. The
+    // library would call it an error.
+    if cfg!(target_os = "linux") && !Path::new("/sys/bus/usb/devices").exists() {
+        return Ok(Vec::new());
+    }
     let devices = MtpDevice::list_devices().map_err(described_error)?;
-    Ok(devices
-        .into_iter()
-        .map(|device| Plugged {
+    Ok(devices.into_iter().map(Plugged::from).collect())
+}
+
+impl From<mtp_rs::MtpDeviceInfo> for Plugged {
+    fn from(device: mtp_rs::MtpDeviceInfo) -> Self {
+        Self {
             location: device.location_id,
             serial: device.serial_number,
-        })
-        .collect())
+            brand: device.manufacturer,
+        }
+    }
 }
 
 /// An open phone, seen as a source of an import.
@@ -74,8 +113,11 @@ pub struct Phone {
     device: MtpDevice,
     /// `mtp-rs` is asynchronous and the import is not: this runs one request
     /// after the other, in the thread that asks.
-    runtime: Runtime,
+    runtime: Requests,
     clock: LocalClock,
+    /// Absent if the phone has no serial number, or if its file cannot be opened:
+    /// everything is then read again.
+    memory: Option<Memory>,
     /// What the listing found. A phone knows its files by number, not by path.
     known: RefCell<HashMap<String, KnownObject>>,
     /// Set once it has stopped answering. Asking again would mean waiting again.
@@ -97,20 +139,34 @@ struct KnownObject {
 }
 
 impl Phone {
-    pub fn open(plugged: &Plugged) -> Result<Self, PhoneError> {
-        Self::open_with(MtpDevice::open_by_location(plugged.location))
+    /// Setting `stop` gives up the request being answered. The phone cannot be
+    /// used after that.
+    pub fn open(
+        plugged: &Plugged,
+        data_dir: &Path,
+        stop: Arc<AtomicBool>,
+    ) -> Result<Self, PhoneError> {
+        let memory = plugged.serial.as_deref();
+        let memory = memory.and_then(|serial| Memory::open(data_dir, serial).ok());
+        Self::open_with(MtpDevice::open_by_location(plugged.location), memory, stop)
     }
 
     /// Lets the tests open a phone that does not exist.
     fn open_with(
         opening: impl Future<Output = Result<MtpDevice, mtp_rs::Error>>,
+        memory: Option<Memory>,
+        stop: Arc<AtomicBool>,
     ) -> Result<Self, PhoneError> {
-        let runtime = Builder::new_current_thread().enable_time().build()?;
-        let device = answer(&runtime, PATIENCE, opening).map_err(|error| match error {
-            Failure::Refused(mtp_rs::Error::NoDevice) => PhoneError::NotFound,
-            error => PhoneError::Failed(error.into()),
-        })?;
-        let storages = answer(&runtime, PATIENCE, device.storages()).map_err(io::Error::from)?;
+        let runtime = Requests::new(stop)?;
+        let device = runtime
+            .answer(PATIENCE, opening)
+            .map_err(|error| match error {
+                Failure::Refused(mtp_rs::Error::NoDevice) => PhoneError::NotFound,
+                error => PhoneError::Failed(error.into()),
+            })?;
+        let storages = runtime
+            .answer(PATIENCE, device.storages())
+            .map_err(io::Error::from)?;
         if storages.is_empty() {
             return Err(PhoneError::NotAllowed);
         }
@@ -121,6 +177,7 @@ impl Phone {
             clock: LocalClock::new().map_err(io::Error::other)?,
             device,
             runtime,
+            memory,
             known: RefCell::default(),
             lost: Cell::new(false),
         })
@@ -135,7 +192,7 @@ impl Phone {
         if self.lost.get() {
             return Err(Failure::Silent.into());
         }
-        answer(&self.runtime, patience, request).map_err(|failure| {
+        self.runtime.answer(patience, request).map_err(|failure| {
             if failure.is_final() {
                 self.lost.set(true);
             }
@@ -197,6 +254,11 @@ impl Phone {
                 continue;
             };
             if object.is_folder() {
+                found.push(Found::Folder(path.clone()));
+                // Thousands of files, slow to list for nothing.
+                if leftover(&object.filename).is_some() {
+                    continue;
+                }
                 folders.push(PhoneFolder {
                     storage: folder.storage,
                     handle: Some(object.handle),
@@ -236,11 +298,19 @@ impl Source for Phone {
         self.name.clone()
     }
 
+    /// Two phones imported the same day stay easy to tell apart.
+    fn always_named(&self) -> bool {
+        true
+    }
+
     fn shown(&self) -> String {
         self.name.clone()
     }
 
     fn shown_file(&self, path: &str) -> String {
+        if path.is_empty() {
+            return self.name.clone();
+        }
         format!("{} : {path}", self.name)
     }
 
@@ -315,6 +385,17 @@ impl Source for Phone {
             Err(IssueReason::ChangedWhileReading)
         }
     }
+
+    fn known_hash(&self, path: &RelativePath, stamp: FileStamp) -> Option<blake3::Hash> {
+        self.memory.as_ref()?.hash(path, stamp)
+    }
+
+    fn remember(&self, path: &RelativePath, stamp: FileStamp, hash: &blake3::Hash) {
+        if let Some(memory) = &self.memory {
+            // At worst, this file is read again next time.
+            let _ = memory.remember(path, stamp, hash);
+        }
+    }
 }
 
 struct PhoneFolder {
@@ -350,6 +431,8 @@ enum Failure {
     Refused(mtp_rs::Error),
     /// No answer in time.
     Silent,
+    /// The user wants to stop.
+    Stopped,
 }
 
 impl Failure {
@@ -358,7 +441,9 @@ impl Failure {
         use mtp_rs::Error::{DeviceReset, Disconnected, NoDevice, Timeout};
         matches!(
             self,
-            Self::Silent | Self::Refused(Disconnected | DeviceReset | NoDevice | Timeout)
+            Self::Silent
+                | Self::Stopped
+                | Self::Refused(Disconnected | DeviceReset | NoDevice | Timeout)
         )
     }
 }
@@ -368,6 +453,7 @@ impl From<Failure> for io::Error {
         use mtp_rs::Error;
         let error = match failure {
             Failure::Silent => return Self::other("il ne répond plus"),
+            Failure::Stopped => return Self::other("lecture arrêtée"),
             Failure::Refused(error) => error,
         };
         match error {
@@ -391,42 +477,92 @@ fn described_error(error: mtp_rs::Error) -> io::Error {
     Failure::Refused(error).into()
 }
 
-fn answer<T>(
-    runtime: &Runtime,
-    patience: Duration,
-    request: impl Future<Output = Result<T, mtp_rs::Error>>,
-) -> Result<T, Failure> {
-    // The timer has to be created inside the runtime, hence the block.
-    runtime
-        .block_on(async { timeout(patience, request).await })
-        .map_err(|_| Failure::Silent)?
-        .map_err(Failure::Refused)
+/// Sends requests one after the other, and waits for each answer.
+struct Requests {
+    /// Only absent while being dropped.
+    runtime: Option<Runtime>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Requests {
+    fn new(stop: Arc<AtomicBool>) -> io::Result<Self> {
+        let runtime = Builder::new_current_thread().enable_time().build()?;
+        Ok(Self {
+            runtime: Some(runtime),
+            stop,
+        })
+    }
+
+    fn answer<T>(
+        &self,
+        patience: Duration,
+        request: impl Future<Output = Result<T, mtp_rs::Error>>,
+    ) -> Result<T, Failure> {
+        let Some(runtime) = &self.runtime else {
+            return Err(Failure::Stopped);
+        };
+        runtime.block_on(async {
+            let mut request = pin!(request);
+            let start = Instant::now();
+            let mut stopped = None;
+            loop {
+                if let Ok(answer) = timeout(TICK, &mut request).await {
+                    return answer.map_err(Failure::Refused);
+                }
+                if self.stop.load(Ordering::Relaxed)
+                    && stopped.get_or_insert_with(Instant::now).elapsed() >= LAST_CHANCE
+                {
+                    return Err(Failure::Stopped);
+                }
+                if start.elapsed() >= patience {
+                    return Err(Failure::Silent);
+                }
+            }
+        })
+    }
+}
+
+impl Drop for Requests {
+    /// The web server can drop a phone from its own asynchronous code, where
+    /// waiting for the end of another runtime is forbidden and would panic.
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            runtime.shutdown_background();
+        }
+    }
 }
 
 /// "samsung" and "SM-S911B" give "Samsung SM-S911B".
 fn phone_name(manufacturer: &str, model: &str) -> String {
-    let mut letters = manufacturer.trim().chars();
-    let manufacturer: String = letters
-        .next()
-        .into_iter()
-        .flat_map(char::to_uppercase)
-        .chain(letters)
-        .collect();
-    let model = model.trim();
+    let (brand, model) = (tidy_brand(manufacturer), model.trim());
     // Some phones repeat their brand in their model.
-    let name = if model
-        .to_lowercase()
-        .starts_with(&manufacturer.to_lowercase())
-    {
+    let name = if model.to_lowercase().starts_with(&brand.to_lowercase()) {
         model.to_owned()
     } else {
-        format!("{manufacturer} {model}").trim().to_owned()
+        format!("{brand} {model}").trim().to_owned()
     };
     if name.is_empty() {
         "Téléphone".to_owned()
     } else {
         name
     }
+}
+
+/// "samsung" and "SAMSUNG" give "Samsung", but "LG" stays.
+fn tidy_brand(brand: &str) -> String {
+    let brand = brand.trim();
+    let mut letters = brand.chars();
+    let Some(first) = letters.next() else {
+        return String::new();
+    };
+    let rest = letters.as_str();
+    let is_shouted = brand.chars().count() > 3 && !brand.chars().any(char::is_lowercase);
+    let rest = if is_shouted {
+        rest.to_lowercase()
+    } else {
+        rest.to_owned()
+    };
+    first.to_uppercase().chain(rest.chars()).collect()
 }
 
 /// A phone with a memory card has two storages, which can hold the same paths.

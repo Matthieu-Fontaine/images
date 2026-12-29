@@ -19,6 +19,11 @@ pub trait Source: Send {
     /// What to call it in the library, when a folder is made for it.
     fn name(&self) -> String;
 
+    /// Whether that folder is made even when there is no other source.
+    fn always_named(&self) -> bool {
+        false
+    }
+
     /// How the user knows it, in a list.
     fn shown(&self) -> String;
 
@@ -45,6 +50,15 @@ pub trait Source: Send {
         path: &RelativePath,
         each: &mut dyn FnMut(&[u8]) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, IssueReason>;
+
+    /// The content of a file already read during another import, if this source
+    /// remembers it and the file has not changed since.
+    fn known_hash(&self, _path: &RelativePath, _stamp: FileStamp) -> Option<blake3::Hash> {
+        None
+    }
+
+    /// Called once a file has been read to its end.
+    fn remember(&self, _path: &RelativePath, _stamp: FileStamp, _hash: &blake3::Hash) {}
 }
 
 /// A folder of the computer: hard disk, USB stick, memory card.

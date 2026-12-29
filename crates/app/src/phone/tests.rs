@@ -1,7 +1,7 @@
 //! These tests use the virtual phone of `mtp-rs`: the real protocol, but the
 //! files are those of a temporary folder. No real phone is ever opened.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::AtomicU32;
 
 use mtp_rs::virtual_device::{VirtualDeviceConfig, VirtualStorageConfig, force_operation_wedge};
 
@@ -11,6 +11,10 @@ use crate::test_support::TestFolder;
 struct VirtualPhone {
     serial: String,
     phone: Phone,
+}
+
+fn never() -> Arc<AtomicBool> {
+    Arc::new(AtomicBool::new(false))
 }
 
 fn open(storages: &[(&str, &TestFolder)]) -> VirtualPhone {
@@ -33,7 +37,8 @@ fn open(storages: &[(&str, &TestFolder)]) -> VirtualPhone {
         dates_include_offset: true,
         ..Default::default()
     };
-    let phone = Phone::open_with(MtpDevice::builder().open_virtual(config)).unwrap();
+    let opening = MtpDevice::builder().open_virtual(config);
+    let phone = Phone::open_with(opening, None, never()).unwrap();
     VirtualPhone { serial, phone }
 }
 
@@ -182,10 +187,69 @@ fn a_phone_that_stopped_answering_is_not_asked_again() {
 
 #[test]
 fn a_silent_phone_is_abandoned() {
-    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    let requests = Requests::new(never()).unwrap();
     let silence = std::future::pending::<Result<(), mtp_rs::Error>>();
-    let failure = answer(&runtime, Duration::from_millis(10), silence).unwrap_err();
-    assert!(failure.is_final());
+    let failure = requests.answer(Duration::from_millis(10), silence);
+    assert!(matches!(failure, Err(Failure::Silent)));
+}
+
+/// Without waiting for the two minutes a phone is given to answer.
+#[test]
+fn the_user_can_stop_while_the_phone_does_not_answer() {
+    let requests = Requests::new(Arc::new(AtomicBool::new(true))).unwrap();
+    let silence = std::future::pending::<Result<(), mtp_rs::Error>>();
+    let failure = requests.answer(Duration::from_secs(3_600), silence);
+    assert!(matches!(failure, Err(Failure::Stopped)));
+    // An answer that is there is still taken.
+    let answer = requests.answer(PATIENCE, async { Ok(1) });
+    assert!(matches!(answer, Ok(1)));
+}
+
+#[test]
+fn folders_of_thumbnails_are_not_opened() {
+    let folder = TestFolder::new();
+    folder.write("Pictures/.thumbnails/1.jpg", b"small");
+    folder.write("Pictures/a.jpg", b"photo");
+    let phone = open(&[("Internal storage", &folder)]).phone;
+    let paths: Vec<_> = media(&phone).into_iter().map(|(path, _)| path).collect();
+    assert_eq!(paths, ["Pictures/a.jpg"]);
+    let mut folders: Vec<_> = phone
+        .files()
+        .filter_map(|found| match found {
+            Found::Folder(path) => Some(path.to_string()),
+            _ => None,
+        })
+        .collect();
+    folders.sort();
+    assert_eq!(folders, ["Pictures", "Pictures/.thumbnails"]);
+}
+
+#[test]
+fn what_was_read_is_remembered_for_each_phone_until_it_changes() {
+    let data = TestFolder::new();
+    let memory = |phone| Memory::open(data.path(), phone).unwrap();
+    let (file, hash) = (path("DCIM/a.jpg"), blake3::hash(b"photo"));
+    let stamp = |size, modified_ns| FileStamp { size, modified_ns };
+    memory("one")
+        .remember(&file, stamp(5, 1_000), &hash)
+        .unwrap();
+
+    // Opened again, as after a restart.
+    assert_eq!(memory("one").hash(&file, stamp(5, 1_000)), Some(hash));
+    assert_eq!(memory("other").hash(&file, stamp(5, 1_000)), None);
+    assert_eq!(memory("one").hash(&file, stamp(6, 1_000)), None);
+    assert_eq!(memory("one").hash(&file, stamp(5, 2_000)), None);
+    assert_eq!(
+        memory("one").hash(&path("DCIM/b.jpg"), stamp(5, 1_000)),
+        None
+    );
+
+    let edited = blake3::hash(b"edited");
+    memory("one")
+        .remember(&file, stamp(6, 2_000), &edited)
+        .unwrap();
+    assert_eq!(memory("one").hash(&file, stamp(6, 2_000)), Some(edited));
+    assert_eq!(memory("one").hash(&file, stamp(5, 1_000)), None);
 }
 
 #[test]
@@ -193,4 +257,17 @@ fn phones_have_a_readable_name() {
     assert_eq!(phone_name("samsung", "SM-S911B"), "Samsung SM-S911B");
     assert_eq!(phone_name("Xiaomi", "Xiaomi 14"), "Xiaomi 14");
     assert_eq!(phone_name("", " "), "Téléphone");
+    // Before it is open, only the USB port speaks for it.
+    let name = |brand: Option<&str>| {
+        let plugged = Plugged {
+            location: 7,
+            serial: None,
+            brand: brand.map(str::to_owned),
+        };
+        assert_eq!(plugged.id(), "port-7");
+        plugged.name()
+    };
+    assert_eq!(name(Some("SAMSUNG")), "Téléphone Samsung");
+    assert_eq!(name(Some("LG")), "Téléphone LG");
+    assert_eq!(name(None), "Téléphone");
 }

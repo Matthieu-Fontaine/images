@@ -69,10 +69,10 @@ impl Sources {
         Ok(Self(sources.collect()))
     }
 
-    /// Places that are not folders, to try the import on them.
-    #[cfg(test)]
-    pub fn for_test(sources: Vec<Box<dyn Source>>) -> Self {
-        Self(sources)
+    /// A single place that is not a folder of this computer, so it cannot contain
+    /// the library.
+    pub fn device(source: impl Source + 'static) -> Self {
+        Self(vec![Box::new(source)])
     }
 
     /// `index` is that of [`SourceFile`](super::analysis::SourceFile).
