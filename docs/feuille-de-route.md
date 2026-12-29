@@ -11,7 +11,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Rangement](#rangement) | Terminée le 28 décembre 2026 |
 | [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
 | [Vidéos](#vidéos) | Terminée le 29 décembre 2026 : [plan](plan-videos.md) |
-| [Importation](#importation) | Prochaine |
+| [Importation](#importation) | En cours : [plan](plan-importation.md) |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
