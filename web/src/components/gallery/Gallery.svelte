@@ -63,8 +63,10 @@
   const LOADING_DELAY_MS = 60
   const MAX_LOADED_GROUPS = 200
   const SIDE_PADDING = 24
+  /** Thumbnails on each side of the opened photo. */
+  const STRIP = 9
 
-  let viewport: HTMLElement
+  let viewport: HTMLElement | undefined
   let width = $state(0)
   let height = $state(0)
   let headerHeight = $state(0)
@@ -104,7 +106,7 @@
   /** Brings a group to the top of the screen. */
   export function show(key: string) {
     const section = layout.sections.find(({ group }) => group.key === key)
-    if (section) viewport.scrollTop = headerHeight + section.top
+    if (section && viewport) viewport.scrollTop = headerHeight + section.top
   }
 
   // Once, when the size of the window and the groups are known.
@@ -114,7 +116,7 @@
     // The page receives the height of the gallery just before.
     void tick().then(() => {
       if (first !== undefined) show(first)
-      scrollTop = viewport.scrollTop
+      scrollTop = viewport?.scrollTop ?? 0
       started = true
     })
   })
@@ -168,7 +170,7 @@
     if (!previous || position <= 0) return
     const before = previous.sections[sectionAt(previous, position)]
     const after = layout.sections.find(({ group }) => group.key === before?.group.key)
-    if (before && after && after.top !== before.top) {
+    if (viewport && before && after && after.top !== before.top) {
       viewport.scrollTop += after.top - before.top
     }
   })
@@ -216,6 +218,8 @@
   /** Closes the viewer, with the last photo seen visible in the gallery. */
   function close() {
     const key = opened?.key
+    // Closed by going to another screen, which has already replaced this one.
+    if (!viewport) return
     const section = layout.sections.find(({ group }) => group.key === key)
     if (place && section && place.index >= 0) {
       const photo = placeOf(section, place.index)
@@ -270,6 +274,8 @@
     nearby={[place.photos[place.index + 1], place.photos[place.index - 1]]}
     onprevious={hasPrevious ? () => step(-1) : undefined}
     onnext={hasNext ? () => step(1) : undefined}
+    strip={place.photos.slice(Math.max(0, place.index - STRIP), place.index + STRIP + 1)}
+    onpick={(photo) => opened && (opened = { key: opened.key, photo })}
     onclose={close}
   />
 {/if}
@@ -289,7 +295,8 @@
 
   .gallery {
     position: relative;
-    margin: 0 24px;
+    /* Below, room for a bar that floats over the last photos. */
+    margin: 0 24px 5rem;
   }
 
   p {

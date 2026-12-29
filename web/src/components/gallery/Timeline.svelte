@@ -28,12 +28,21 @@
 
   let weeks = $state.raw<Week[] | null>(null)
   let kind = $state<Kind>('all')
+  /** Where the user was before choosing a kind, whose weeks can be far away. */
+  let weekBefore: string | undefined
   let gallery = $state<Gallery>()
   const shown = $derived(weeksOf(weeks ?? [], kind))
   /** The week may have left the list, after a move or with another kind. */
   const current = $derived(shown.find(({ key }) => week !== undefined && key <= week) ?? shown[0])
   const month = $derived(current && monthOf(current.key))
   let error = $state('')
+
+  function choose(value: Kind) {
+    if (value === kind) return
+    if (kind === 'all') weekBefore = week
+    else if (value === 'all') week = weekBefore
+    kind = value
+  }
 
   $effect(() => {
     // Read only so that this runs again when they change.
@@ -72,7 +81,7 @@
     <SizeSlider />
     <div class="kinds" role="group" aria-label="Afficher">
       {#each KINDS as [value, name] (value)}
-        <button aria-pressed={kind === value} onclick={() => (kind = value)}>{name}</button>
+        <button aria-pressed={kind === value} onclick={() => choose(value)}>{name}</button>
       {/each}
     </div>
   </ViewHeader>

@@ -137,8 +137,10 @@
 
   .details button {
     min-height: 2.25rem;
+    padding: 0.25rem 0.5rem;
     background: var(--border);
     font-size: 0.88rem;
+    white-space: nowrap;
   }
 
   /* The menu is too narrow for text: the tooltips still say it. */

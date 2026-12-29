@@ -20,8 +20,8 @@ use super::AppState;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{
-    Duplicates, FileCounts, FolderGroup, GalleryPhoto, Group, MapPhoto, PhotoCopy, PositionCounts,
-    Problem, Store, StoreError,
+    Duplicates, FileCounts, FolderGroup, GalleryPhoto, Group, MapPhoto, PhotoCopy, Place,
+    PositionCounts, Problem, Store, StoreError,
 };
 
 pub fn router(state: AppState) -> Router {
@@ -39,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/problems", get(problems))
         .route("/duplicates", get(duplicates))
         .route("/duplicates/{hash}", get(copies))
+        .route("/files/{hash}", get(file_details))
         .route("/library-folders", get(moves::library_folders))
         .route("/moves", post(moves::move_photos))
         .route("/moves/check", post(moves::check))
@@ -317,6 +318,33 @@ async fn copies(
         return Err(not_found());
     }
     Ok(copies)
+}
+
+/// What the viewer tells about a file besides what the gallery already knows.
+#[derive(Serialize)]
+struct FileDetails {
+    /// Every file with this content, itself included.
+    copies: Vec<PhotoCopy>,
+    place: Option<Place>,
+}
+
+async fn file_details(
+    State(state): State<AppState>,
+    UrlPath(hash): UrlPath<String>,
+) -> ApiResult<FileDetails> {
+    let not_found = || ApiError::new(StatusCode::NOT_FOUND, "Fichier introuvable.");
+    let hash = blake3::Hash::from_hex(&hash).map_err(|_| not_found())?;
+    let details = query(state, move |store, root| {
+        Ok(FileDetails {
+            copies: store.copies(root, &hash)?,
+            place: store.place_taken(root, &hash)?,
+        })
+    })
+    .await?;
+    if details.copies.is_empty() {
+        return Err(not_found());
+    }
+    Ok(details)
 }
 
 /// Exactly one of the two must be given.
@@ -716,6 +744,33 @@ mod tests {
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
         }
         assert_eq!(app.fixture.library.snapshot(), before);
+    }
+
+    #[tokio::test]
+    async fn the_viewer_learns_about_copies_and_place() {
+        let app = TestApp::new();
+        let located = TestPhoto::new(60, 40).position(48.5, -4.25).jpeg();
+        let plain = TestPhoto::new(61, 40).jpeg();
+        app.fixture.library.write("a.jpg", &located);
+        app.fixture.library.write("Été/b.jpg", &located);
+        app.fixture.library.write("plain.jpg", &plain);
+        assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);
+        app.wait_for_scan().await;
+
+        let details = |content: &[u8]| format!("/api/files/{}", blake3::hash(content).to_hex());
+        let answer = app.json(&details(&located)).await;
+        assert_eq!(answer["copies"].as_array().unwrap().len(), 2);
+        assert_eq!(answer["copies"][1]["path"], "Été/b.jpg");
+        let place = json!({ "latitude": 48.5, "longitude": -4.25 });
+        assert_eq!(answer["place"], place);
+
+        let answer = app.json(&details(&plain)).await;
+        assert_eq!(answer["copies"][0]["size"], plain.len());
+        assert_eq!(answer["place"], Value::Null);
+        for path in [details(b"unknown"), "/api/files/abc".to_owned()] {
+            let response = app.send("GET", &path, None).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+        }
     }
 
     #[tokio::test]

@@ -16,9 +16,11 @@
     startScan,
     stopScan,
     type ImportStatus,
+    type Place,
     type Status,
   } from './lib/api'
   import { importTab, isImporting } from './lib/import'
+  import { setNavigation } from './lib/navigation'
   import { folderName } from './lib/text'
 
   const POLL_WHILE_BUSY_MS = 1_000
@@ -34,6 +36,8 @@
   /** The map is loaded on first use, then only hidden: it is slow to build, and
       the user finds it again as they left it. */
   let mapOpened = $state(false)
+  /** Shown by the map; a new object for each request. */
+  let mapPlace = $state.raw<Place | null>(null)
   let choosing = $state(false)
   let importStatus = $state.raw<ImportStatus>({ state: 'idle' })
   /** Folders chosen in the "Importer" tab. */
@@ -106,6 +110,20 @@
     if (target === 'map') mapOpened = true
   }
 
+  function showFolder(path: string) {
+    openFolder = path
+    openView('folders')
+  }
+
+  setNavigation({
+    openFolder: showFolder,
+    openMap(place) {
+      mapPlace = { ...place }
+      openView('map')
+    },
+    openDuplicates: () => openView('duplicates'),
+  })
+
   function chosen() {
     choosing = false
     view = 'timeline'
@@ -113,6 +131,7 @@
     openFolder = ''
     importSources = []
     mapOpened = false
+    mapPlace = null
     mustReload = true
     void refresh()
   }
@@ -172,10 +191,7 @@
                 bind:sources={importSources}
                 {scanning}
                 onrefresh={refresh}
-                onopenfolder={(path) => {
-                  openFolder = path
-                  view = 'folders'
-                }}
+                onopenfolder={showFolder}
               />
             {:else if view === 'history'}
               <History
@@ -195,6 +211,7 @@
                     positions={library.positions}
                     {revision}
                     active={view === 'map'}
+                    place={mapPlace}
                   />
                 {:catch}
                   <p class="alert" role="alert">La carte n'a pas pu être chargée. Rechargez la page.</p>
@@ -217,7 +234,9 @@
 
   main {
     position: relative;
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-height: 0;
   }
 

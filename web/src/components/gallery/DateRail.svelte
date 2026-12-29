@@ -119,7 +119,7 @@
     height: 2px;
     margin-top: -1px;
     border-radius: 2px;
-    background: var(--surface-strong);
+    background: #596364;
   }
 
   .rail:hover .tick {

@@ -116,6 +116,19 @@ export interface MapPhoto {
   longitude: number
 }
 
+/** In decimal degrees. */
+export interface Place {
+  latitude: number
+  longitude: number
+}
+
+/** What the viewer shows besides the photo. */
+export interface FileDetails {
+  /** Every file with this content, itself included. */
+  copies: PhotoCopy[]
+  place: Place | null
+}
+
 export interface Problem {
   path: string
   reason: string
@@ -370,6 +383,7 @@ export const getPhotosOfMap = (photos: number[]) => post<Photo[]>('/map/photos',
 export const getProblems = () => get<Problem[]>('/problems')
 export const getDuplicates = () => get<Duplicates>('/duplicates')
 export const getCopies = (hash: string) => get<PhotoCopy[]>(`/duplicates/${hash}`)
+export const getFileDetails = (hash: string) => get<FileDetails>(`/files/${hash}`)
 export const getDiskFolders = (path: string | null) =>
   get<DiskFolders>(path === null ? '/disk-folders' : `/disk-folders?path=${encodeURIComponent(path)}`)
 

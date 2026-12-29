@@ -17,6 +17,11 @@
   --veil: rgb(8 10 11 / 0.72);
 }
 
+* {
+  scrollbar-color: var(--surface-strong) transparent;
+  scrollbar-width: thin;
+}
+
 html,
 body,
 #app {

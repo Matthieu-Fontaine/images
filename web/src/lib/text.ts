@@ -5,6 +5,8 @@ const MONTHS = [
   'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
 ]
 
+const DAYS = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi']
+
 // UTC everywhere: these are calendar dates, which the time zone of the computer
 // must not shift by a day.
 const day = (date: Date) => (date.getUTCDate() === 1 ? '1er' : `${date.getUTCDate()}`)
@@ -31,6 +33,12 @@ export function weekTitle(monday: string, currentYear: number): string {
 export function monthTitle({ year, month }: { year: number; month: number }): string {
   const name = MONTHS[month] ?? ''
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year}`
+}
+
+/** `2019-07-14T10:30:00` gives "Dimanche 14 juillet 2019". */
+export function fullDate(taken: string): string {
+  const date = new Date(`${taken}Z`)
+  return `${DAYS[date.getUTCDay()]} ${day(date)} ${month(date)} ${date.getUTCFullYear()}`
 }
 
 /** `2019-07-14T10:30:00` gives "14 juillet 2019 à 10:30". */

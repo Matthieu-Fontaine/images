@@ -25,7 +25,7 @@ pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{FileCounts, FolderGroup, GalleryPhoto, Group};
 pub use imports::KnownFile;
 pub use moves::PhotoPlace;
-pub use positions::{MapPhoto, PositionCounts};
+pub use positions::{MapPhoto, Place, PositionCounts};
 pub use videos::{UncheckedVideo, VideoDetails};
 
 /// Applied in order, once each. A migration that has been released is never

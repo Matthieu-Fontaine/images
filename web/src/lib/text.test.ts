@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { contents, count, countOf, dateAndTime, duration, fileName, fileSize, folderOf, localDateAndTime, monthTitle, quoted, weekTitle } from './text.ts'
+import { contents, count, countOf, dateAndTime, duration, fileName, fileSize, folderOf, fullDate, localDateAndTime, monthTitle, quoted, weekTitle } from './text.ts'
 
 test('week titles only say what is useful', () => {
   assert.equal(weekTitle('2025-07-14', 2026), '14 au 20 juillet 2025')
@@ -14,6 +14,7 @@ test('week titles only say what is useful', () => {
 
 test('dates are shown as the camera recorded them', () => {
   assert.equal(dateAndTime('2019-07-14T00:05:09'), '14 juillet 2019 à 00:05')
+  assert.equal(fullDate('2019-07-14T00:05:09'), 'Dimanche 14 juillet 2019')
 })
 
 test('moments are shown in local time', () => {

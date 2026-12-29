@@ -2,7 +2,7 @@
 
 use photo_core::position::Position;
 use photo_core::relative_path::RelativePath;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use serde::Serialize;
 
 use super::{Result, Store, stored_path};
@@ -24,6 +24,13 @@ pub struct MapPhoto {
     /// Names the thumbnail.
     pub hash: String,
     /// In decimal degrees, as is the longitude.
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+/// Where a photo was taken, in decimal degrees.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Place {
     pub latitude: f64,
     pub longitude: f64,
 }
@@ -94,6 +101,27 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Place of the photo with this content, if it is on the map.
+    pub fn place_taken(&self, root: &str, hash: &blake3::Hash) -> Result<Option<Place>> {
+        // Identical copies have the same position, but the search may not have
+        // reached all of them.
+        Ok(self
+            .connection
+            .prepare_cached(
+                "SELECT latitude, longitude FROM photo
+                 WHERE library_id = (SELECT id FROM library WHERE root = ?1) AND hash = ?2
+                   AND latitude IS NOT NULL AND status = 'done' AND missing = 0
+                 LIMIT 1",
+            )?
+            .query_row([root, hash.to_hex().as_str()], |row| {
+                Ok(Place {
+                    latitude: row.get(0)?,
+                    longitude: row.get(1)?,
+                })
+            })
+            .optional()?)
     }
 
     pub fn position_counts(&self, root: &str) -> Result<PositionCounts> {
