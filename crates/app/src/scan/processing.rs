@@ -40,6 +40,14 @@ impl ProcessingSummary {
             Saved::Moved => self.moved += 1,
         }
     }
+
+    /// Adds the files that were settled without being read.
+    pub fn include(&mut self, reused: &Self) {
+        self.done += reused.done;
+        self.moved += reused.moved;
+        self.modified += reused.modified;
+        self.failed += reused.failed;
+    }
 }
 
 enum Outcome {

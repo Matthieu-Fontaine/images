@@ -190,6 +190,33 @@ mod tests {
     }
 
     #[test]
+    fn a_video_described_in_another_library_is_asked_again_only_without_its_image() {
+        let mut fixture = Fixture::new(&["one/a.mp4", "one/two/a.mp4"]);
+        fixture.scan();
+        let reader = FakeReader::default();
+        describe(&fixture, &reader, false);
+        assert_eq!(reader.asked.borrow().len(), 2);
+
+        fixture.root = fixture.library.path().join("one");
+        fixture.scan();
+        describe(&fixture, &reader, false);
+        assert_eq!(reader.asked.borrow().len(), 2);
+        let video = shown(&fixture).remove(0);
+        assert_eq!(video.taken_at, "2021-07-14T10:30:00");
+        assert_eq!(video.duration_ms, Some(65_000));
+        assert!(!video.date_is_estimated && video.has_thumbnail);
+
+        // Its hash is still known: only FFmpeg has to look at it.
+        fixture.data.remove_folder("thumbnails");
+        fixture.root = fixture.library.path().join("one/two");
+        fixture.scan();
+        assert!(!shown(&fixture)[0].has_thumbnail);
+        describe(&fixture, &reader, false);
+        assert_eq!(reader.asked.borrow().len(), 3);
+        assert!(shown(&fixture)[0].has_thumbnail);
+    }
+
+    #[test]
     fn what_is_not_done_is_left_for_the_next_scan() {
         let mut fixture = Fixture::new(&["a.mp4"]);
         fixture.library.write("b.mp4", b"another");

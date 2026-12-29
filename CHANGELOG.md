@@ -2,6 +2,11 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Correctif : dossier déjà lu - 2026-12-29
+
+### Corrigé
+- Ouvrir un sous-dossier d'un dossier déjà analysé, ou le dossier qui le contient, ne relit plus les fichiers déjà connus et inchangés. Avant, tout était relu.
+
 ## Déplacement en plein écran - 2026-12-29
 
 ### À savoir
