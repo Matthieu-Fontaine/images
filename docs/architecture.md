@@ -251,7 +251,7 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 
 ## Faces
 
-*See [plan-visages.md](plan-visages.md). Names, corrections and the screen are not written yet: only the requests below exist.*
+*See [plan-visages.md](plan-visages.md). Taking a face out of a group and undoing a union are not written yet.*
 
 ```
 core/face            geometry: distinct faces, frames, alignment
@@ -263,7 +263,9 @@ app/faces/recogniser describes a face with 512 numbers, with AuraFace
 app/faces/store      faces.sqlite, in the library
 app/faces/analysis   which photos remain, what became of them, then the groups
 app/faces/background runs it for the page, one at a time
+app/faces/groups     the groups as the page shows them
 app/web/api/faces    requests
+components/faces     the "Visages" tab, with lib/faces.ts
 ```
 
 - **Models**: two ONNX files in `.local/models`, never downloaded by the application, whose BLAKE3 hash must be the one written in the code. The hash matters: InsightFace has another model, closed to commercial use, under the same name as AuraFace.
@@ -277,7 +279,7 @@ app/web/api/faces    requests
 - **Engine**: `rten` 0.24, entirely in Rust. Later versions need a more recent Rust than ours; on both models, 0.28 gave the same numbers at the same speed.
 - **For each photo**: read the original, check its hash, decode it upright, look for faces in a copy reduced to 1,280 pixels, then cut each face out of the full-size photo, turned upright. Faces under 40 pixels are left out.
 - **By content**: a photo moved, renamed or copied is not analysed again. An edited one is; the faces of its old version stay in the file and are no longer counted.
-- **`faces.sqlite`** is in `.photo-journal`, because the names to come cannot be rebuilt. It is created by the first analysis, once the models are loaded. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared.
+- **`faces.sqlite`** is in `.photo-journal`, because names cannot be rebuilt. It is created by the first analysis, once the models are loaded. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared. Names would then have to be carried over to the new groups.
 - **Library not reserved**: an analysis can take hours. Scans and moves go on meanwhile, because the place of each photo is asked for just before reading it. Photos that arrive during an analysis are left for the next one.
 - **Interruption**: each photo is saved in one transaction. The next analysis only does what is missing. A photo that fails, even by a crash of the model, is listed and tried again next time; an unreachable library stops everything.
 - **Opening the index** must not write when its format is up to date: the analysis is the first feature that opens it while a scan writes, and SQLite then refuses at once.
@@ -294,6 +296,20 @@ Once every photo is analysed, faces that look alike get the same `group_number`.
 - **Stopped analysis**: not grouped. The next one that reaches the end does it, even if no photo was left.
 
 Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000, then 0.1 s to add 100. The time grows a little faster than the square of the number: expect several minutes for 50,000, once.
+
+### Names
+
+- **A name belongs to a group number**, in the table `group_name`. No two groups have the same one, whatever the capital letters. It stays even when the group has no photo left in the library, and the tab then shows it with no photo.
+- **Two named groups are never joined by a computation**: only the user can say that two names are one person. When a named group is joined to another, the named number stays, even if it is newer. The number of a name is never given to another group.
+- **Union by name**: typing the name of another group asks whether it is the same person, then moves the faces of one to the other. It is definitive for now.
+- **Naming during a grouping**: `save_groups` refuses a result computed before the latest change made through another connection (`PRAGMA data_version`), and the grouping starts again. Rejected: refusing names meanwhile.
+
+### Tab
+
+- **Portraits** are cut out of the original at each request and kept by the browser only. A thumbnail is too coarse: someone at the back of a group would be ten pixels wide. The address holds the content of the photo and the frame, so what it gives never changes. The portrait of a group is a face seen clearly and large enough.
+- **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded.
+- **Photos of a person** are asked for at once and arranged by week in the page. Identical copies are shown once, unlike in the timeline: the question is who is on the photo, not where the files are.
+- **The page follows an analysis** only while the tab is open; the analysis itself goes on.
 
 ### Trial
 
@@ -326,6 +342,7 @@ On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alo
 | Interface | Embedded in the executable | Separate files to deploy |
 | Reading a phone | `mtp-rs` | Calling Windows ourselves: `unsafe` code, and nothing for Linux; copying the phone to the disk first: twice the space |
 | Recognising faces | AuraFace, open to commercial use | Models of InsightFace: not open to it; SFace: lighter, but its training photos are not described |
+| Portraits | Cut out of the original when shown | Kept in `.local/data`: more files to manage, for a tenth of a second each |
 | Running models | `rten` | `ort`: a C++ library to ship for each system |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
@@ -365,9 +382,14 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
-| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, or `failed`, for example without the models |
+| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed` |
 | `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
+| `GET /api/faces/groups` | Groups, faces alone included, the largest first: `number`, `name`, number of photos, and `portrait` with the hash of a photo and the frame of the face |
+| `GET /api/faces/groups/{number}` | Photos of a group, latest first, as in the gallery, with the `frames` of the person |
+| `PUT /api/faces/groups/{number}/name` `{"name":text}` | Names a group; an empty name takes it away. Refused if another group has it |
+| `POST /api/faces/groups/{number}/join` `{"into":number}` | Moves its faces to another group, which keeps its name |
+| `GET /api/faces/portraits/{hash}?left=&top=&width=&height=` | Square picture of a face, cut out of the original. The frame is in shares of the sides of the upright photo |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |
 | `GET /api/history/{id}` | Photos of one move |
