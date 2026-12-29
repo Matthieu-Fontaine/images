@@ -2,7 +2,7 @@
 
 Par fonctionnalité, la plus récente en premier.
 
-## Déplacement en plein écran - en cours d'essai
+## Déplacement en plein écran - 2026-12-29
 
 ### À savoir
 - Le lien est dans le panneau d'informations : s'il est masqué, le rouvrir avec le bouton « i ».

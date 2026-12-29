@@ -14,7 +14,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Importation](#importation) | Terminée le 29 décembre 2026 : [plan](plan-importation.md) |
 | [Refonte de l'interface](#refonte-de-linterface) | Terminée le 29 décembre 2026 |
 | [Sélection dans la Chronologie](#sélection-dans-la-chronologie) | Terminée le 29 décembre 2026 |
-| [Déplacement en plein écran](#déplacement-en-plein-écran) | À valider, branche `deplacement-plein-ecran` |
+| [Déplacement en plein écran](#déplacement-en-plein-écran) | Terminée le 29 décembre 2026 |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
@@ -79,10 +79,10 @@ S'appuie sur Rangement et sur la refonte de l'interface.
 - [x] Je peux annuler, et chaque fichier revient dans son dossier d'origine.
 
 ## Déplacement en plein écran
-S'appuie sur Rangement et sur la refonte de l'interface. À cocher après essai.
-- [ ] Je déplace la photo ou la vidéo affichée, avec la même confirmation que d'habitude.
-- [ ] Dans un dossier, la suivante s'affiche et je peux continuer à trier.
-- [ ] Je peux annuler sans quitter le plein écran.
+S'appuie sur Rangement et sur la refonte de l'interface.
+- [x] Je déplace la photo ou la vidéo affichée, avec la même confirmation que d'habitude.
+- [x] Dans un dossier, la suivante s'affiche et je peux continuer à trier.
+- [x] Je peux annuler sans quitter le plein écran.
 
 ## Importation depuis le téléphone
 Téléphone Android (Samsung) branché en USB au PC, plus tard l'option devra fonctionner meme est sur le Raspberry Pi (s'appuie sur Importation).
