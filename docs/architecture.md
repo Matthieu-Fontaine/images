@@ -251,16 +251,17 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 
 ## Faces
 
-*See [plan-visages.md](plan-visages.md). Grouping, names and the screen are not written yet: only the requests below exist.*
+*See [plan-visages.md](plan-visages.md). Names, corrections and the screen are not written yet: only the requests below exist.*
 
 ```
 core/face            geometry: distinct faces, frames, alignment
+core/face_grouping   which faces look like the same person
 app/models           reads a model and checks that it is the expected one
 app/photo_analysis   goes through photos, for any recognition
 app/faces/detector   finds faces, with YuNet
 app/faces/recogniser describes a face with 512 numbers, with AuraFace
 app/faces/store      faces.sqlite, in the library
-app/faces/analysis   which photos remain, and what became of them
+app/faces/analysis   which photos remain, what became of them, then the groups
 app/faces/background runs it for the page, one at a time
 app/web/api/faces    requests
 ```
@@ -282,7 +283,21 @@ app/web/api/faces    requests
 - **Opening the index** must not write when its format is up to date: the analysis is the first feature that opens it while a scan writes, and SQLite then refuses at once.
 - **Folders inside one another**: each library has its own faces.
 
-Measured on the development PC with 85 real photos: 128 faces, about 0.35 s per photo, 511 MB of memory at most, and 23 MB once finished.
+### Groups
+
+Once every photo is analysed, faces that look alike get the same `group_number`. It says "probably the same person"; it is not a name.
+
+- **Rule**: two groups are as close as their faces are on average, and the two closest are joined until none reach 0.32. Rejected: joining through a single close pair, which chains different people together.
+- **Never within a photo**: two faces of one photo stay apart, even through a third. Someone who is twice in a photo (mirror, collage) has to be joined by hand.
+- **Without the table of all pairs**, which would take gigabytes for 50,000 faces: the average between two groups comes from the sums of their descriptions. `group_faces` goes from each group to its closest until two are the closest of each other ("nearest-neighbour chain"). A test checks that this gives the same groups as the plain method.
+- **New faces join what exists**: earlier groups keep their faces and the older number, so nothing the user has seen is shuffled. The price is that the result can depend on the order of the analyses.
+- **Stopped analysis**: not grouped. The next one that reaches the end does it, even if no photo was left.
+
+Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000, then 0.1 s to add 100. The time grows a little faster than the square of the number: expect several minutes for 50,000, once.
+
+### Trial
+
+On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alone, about 0.35 s per photo, 511 MB of memory at most, and 23 MB once finished.
 
 ## Decisions
 
@@ -350,8 +365,8 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
-| `GET /api/faces` | Photos analysed and remaining, number of faces, and state of the analysis: `idle`, `running` with its progress, `done` with the report, or `failed`, for example without the models |
-| `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet. Refused if an analysis is running |
+| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, or `failed`, for example without the models |
+| `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |

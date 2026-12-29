@@ -55,13 +55,14 @@ Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils
 ## Étapes
 - [x] 1. **Essai** : modèles, moteur, durée.
 - [x] 2. **Analyse** : visages, empreintes, enregistrement, arrêt et reprise.
-- [ ] 3. **Regroupement**.
+- [x] 3. **Regroupement** : seuil 0,32, jamais deux visages d'une même photo. Les nouveaux visages rejoignent les groupes existants.
 - [ ] 4. **Interface** : groupes, noms, photos d'une personne.
 - [ ] 5. **Corrections**, avec annulation.
 - [ ] 6. **Plein écran** : personnes présentes sur la photo.
 
 ## Limites
 - **Enfants** : une même personne à des âges éloignés formera sans doute plusieurs groupes, à fusionner. Pas mesuré.
+- **Miroirs et montages** : une personne présente deux fois sur une photo est à réunir à la main.
 - **Vidéos et photos HEIC** : non analysées.
 - **Photo modifiée** : son contenu change, elle est analysée comme une nouvelle photo.
 - **Sous-dossier ouvert comme bibliothèque** : il a ses propres noms.
