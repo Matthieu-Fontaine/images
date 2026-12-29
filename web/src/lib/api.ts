@@ -8,11 +8,21 @@ export interface Status {
 
 export interface Library {
   root: string
-  photos: number
-  videos: number
+  photos: FileCounts
+  videos: FileCounts
   missing: number
   problems: number
   positions: Positions
+}
+
+/** Files of one kind present on the disk. */
+export interface FileCounts {
+  /** Read, and usable by the application. */
+  ready: number
+  /** Waiting to be read by the scan. */
+  unread: number
+  /** Read, but damaged or in a format that is not supported. */
+  failed: number
 }
 
 /** Numbers of photos. */
@@ -36,8 +46,15 @@ export type Progress =
       bytes_total: number
     }
 
+/** What a scan brought, for one kind of files. */
+export interface Changes {
+  added: number
+  modified: number
+  moved: number
+}
+
 export type ScanEnd =
-  | { outcome: 'completed'; added: number; modified: number; moved: number }
+  | { outcome: 'completed'; photos: Changes; videos: Changes }
   | { outcome: 'interrupted' }
   | { outcome: 'failed'; message: string }
 

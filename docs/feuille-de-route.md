@@ -15,6 +15,8 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | À faire, juste après l'importation |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
+Ce qui est remis à plus tard, hors de ces fonctionnalités, est dans [À régler plus tard](#à-régler-plus-tard).
+
 **Aucune suppression.** L'application ne propose ni suppression ni corbeille, pour qu'une erreur ne puisse pas faire perdre de photos. Le plan d'une corbeille, étudié puis écarté, reste dans l'historique Git (`git show fini-doublons~1:docs/plan-0.2.md`).
 
 ## Bibliothèque
@@ -48,7 +50,7 @@ Affichage seul.
 
 ## Vidéos
 - [ ] Les vidéos apparaissent dans la galerie et peuvent se lire.
-- [ ] Les vidéos identiques sont détectées (s'appuie sur Doublons).
+- [x] Les vidéos identiques sont détectées (s'appuie sur Doublons).
 
 ## Importation
 Depuis des dossiers ordinaires : disque dur, clé USB, carte SD (s'appuie sur Vidéos).
@@ -91,3 +93,25 @@ Pouvoir selectionner un fichier dans chronologie
 - [ ] La bibliothèque déplacée de Windows vers le Pi est reconnue.
 
 Pour le moment, les fonctionnalités sont conçues et essayées sur PC, sans prendre particulièrement en compte le Raspberry Pi. Ce qu'il faudra revoir pour les vidéos est dans [leur plan](plan-videos.md#à-revoir-pour-le-raspberry-pi).
+
+## À régler plus tard
+Liste des points mis de côté, à compléter au fil du travail. Rien n'est commencé, et chaque point sera discuté avant.
+
+### Vidéos
+- [ ] **Anciens formats** (avi, mpg, wmv, mov MJPEG, H.263 ; 430 vidéos) : le navigateur ne les lit pas. Conversion temporaire, sans toucher aux originaux : à décider.
+- [ ] **HEVC** (710 vidéos) : vérifier que le navigateur du PC les lit.
+- [ ] **Structure inhabituelle ou abîmée** (17 vidéos) : à regarder au cas par cas.
+- [ ] **Carte** : y ajouter les vidéos qui ont une position, environ 950.
+- [ ] **Heure de tournage** : souvent notée en UTC, elle peut être décalée pour une vidéo tournée à l'étranger.
+
+### Photos
+- [ ] **HEIC** (environ 930 photos) : les afficher.
+- [ ] **Autres formats** (22 GIF, 3 DNG, 2 WebP, 1 BMP) : l'application les ignore. Les prendre en compte, ou non.
+- [ ] **Miniatures effacées** : un scan ne les refait pas si l'index existe encore.
+
+### Bibliothèque
+- [ ] **Fichiers introuvables** : 164 restent comptés, dont 163 images de l'ancien dossier `Films`. Pouvoir les oublier, sans toucher au disque.
+- [ ] **Dossier `D:\Films`** : hors de la bibliothèque, donc ignoré. À exclure si la bibliothèque devient tout le disque.
+
+### Raspberry Pi
+- [ ] Revoir les choix faits pour le PC : [liste pour les vidéos](plan-videos.md#à-revoir-pour-le-raspberry-pi), et affichage de la carte.

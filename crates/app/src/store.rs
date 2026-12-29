@@ -20,7 +20,7 @@ use serde::Serialize;
 use crate::media::PhotoDetails;
 
 pub use duplicates::{Duplicates, PhotoCopy};
-pub use gallery::{FolderGroup, GalleryPhoto, Group};
+pub use gallery::{FileCounts, FolderGroup, GalleryPhoto, Group};
 pub use moves::PhotoPlace;
 pub use positions::{MapPhoto, PositionCounts};
 
@@ -58,7 +58,10 @@ pub struct PendingFile {
 /// What became of a processed file in the index.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Saved {
-    InPlace,
+    /// Never read before.
+    Added,
+    /// Its content has changed since it was last read.
+    Modified,
     /// It was a missing file: it has been moved or renamed.
     Moved,
 }
@@ -146,6 +149,7 @@ impl Store {
         let hash = hash.to_hex();
         // All or nothing: a move must never leave two rows, or none.
         let transaction = self.connection.unchecked_transaction()?;
+        let is_new = self.never_processed(photo.id)?;
         let origin = choose_origin(&photo.path, &self.missing_twins(photo.id, &hash)?);
         if let Some(origin) = origin {
             self.connection
@@ -196,14 +200,23 @@ impl Store {
         transaction.commit()?;
         Ok(match origin {
             Some(_) => Saved::Moved,
-            None => Saved::InPlace,
+            None if is_new => Saved::Added,
+            None => Saved::Modified,
         })
+    }
+
+    /// Never processed means neither dated nor in error.
+    fn never_processed(&self, id: i64) -> Result<bool> {
+        Ok(self
+            .connection
+            .prepare_cached("SELECT taken_at IS NULL AND error IS NULL FROM photo WHERE id = ?1")?
+            .query_row([id], |row| row.get(0))?)
     }
 
     /// Missing photos with this content, provided that photo `id` is new. A photo
     /// already known at this path keeps its own identity when its content changes.
     fn missing_twins(&self, id: i64, hash: &str) -> Result<Vec<(i64, RelativePath)>> {
-        // Never processed means neither dated nor in error.
+        // The same condition as in never_processed.
         let mut statement = self.connection.prepare_cached(
             "SELECT twin.id, twin.path
              FROM photo AS new JOIN photo AS twin ON twin.library_id = new.library_id

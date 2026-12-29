@@ -13,6 +13,8 @@ Par fonctionnalité, la plus récente en premier.
 - L'onglet Doublons compare aussi les vidéos.
 - Une vidéo déplacée ou renommée dans l'explorateur est reconnue.
 - La progression du scan indique la quantité de vidéos déjà lue.
+- En haut de la page, le nombre de photos et de vidéos est affiché avec le total présent sur le disque. Une info-bulle explique la différence.
+- Le résultat du dernier scan distingue les photos et les vidéos ajoutées, modifiées ou déplacées. Il est juste aussi après une reprise.
 
 ## Correctif : dossiers en attente de lecture - 2026-12-28
 

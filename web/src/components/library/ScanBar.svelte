@@ -2,6 +2,7 @@
      failure can be long: the page shows it in its own banner. -->
 <script lang="ts">
   import type { Status } from '../../lib/api'
+  import { scanSummary } from '../../lib/scan'
   import { count, fileSize } from '../../lib/text'
 
   interface Props {
@@ -22,16 +23,6 @@
     }
     const label = progress.phase === 'positions' ? 'Recherche des positions' : 'Lecture des photos'
     return { label, value: progress.finished, max: progress.total }
-  })
-
-  const result = $derived.by(() => {
-    if (last?.outcome !== 'completed') return ''
-    const changes = [
-      last.added > 0 && count(last.added, 'nouveau', 'nouveaux'),
-      last.modified > 0 && count(last.modified, 'modifié'),
-      last.moved > 0 && count(last.moved, 'déplacé'),
-    ].filter(Boolean)
-    return changes.length > 0 ? `Fichiers : ${changes.join(', ')}` : 'Bibliothèque à jour'
   })
 </script>
 
@@ -62,7 +53,7 @@
       {:else if last?.outcome === 'interrupted'}
         Scan interrompu : il reprendra où il s'est arrêté
       {:else}
-        {result}
+        {scanSummary(last)}
       {/if}
     </span>
     <button onclick={onstart}>

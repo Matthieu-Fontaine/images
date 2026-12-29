@@ -532,7 +532,8 @@ mod tests {
     }
 
     fn nothing_new() -> Value {
-        json!({ "outcome": "completed", "added": 0, "modified": 0, "moved": 0 })
+        let none = json!({ "added": 0, "modified": 0, "moved": 0 });
+        json!({ "outcome": "completed", "photos": none, "videos": none })
     }
 
     #[tokio::test]

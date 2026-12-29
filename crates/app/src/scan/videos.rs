@@ -11,7 +11,7 @@ use photo_core::media_kind::MediaKind;
 use super::processing::ProcessingSummary;
 use super::{Location, ScanError};
 use crate::originals;
-use crate::store::{Saved, Store};
+use crate::store::Store;
 
 /// How far the reading of the videos has got. Their sizes differ too much for
 /// their number alone to tell how long is left.
@@ -66,10 +66,7 @@ pub fn process_videos(
                 summary.failed += 1;
             }
             Ok(ControlFlow::Continue(())) => {
-                if store.save_done(video, &hasher.finalize(), None)? == Saved::Moved {
-                    summary.moved += 1;
-                }
-                summary.done += 1;
+                summary.count_saved(&store.save_done(video, &hasher.finalize(), None)?);
             }
             Err(reason) => {
                 // One bad file is normal; an unplugged disk must stop the scan.

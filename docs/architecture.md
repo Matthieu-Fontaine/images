@@ -78,6 +78,7 @@ Measured on the development PC with 35,000 located photos: first circles after 2
 - **Index**: videos are rows of the `photo` table, told apart by `kind`. What is missing, moved or identical follows the same rules.
 - **Reading**: `originals::read_blocks`, 1 MB at a time, because a video can weigh more than the memory. A stop takes effect inside a video, which is then read again from its beginning.
 - **Progress**: in bytes, since a single video can weigh as much as a thousand others.
+- **Counts**: `Store::file_counts` sorts the files present on the disk, photos and videos apart, into ready, unread and failed. The page shows the first out of the sum of the three, and `lib/totals.ts` explains the difference. What a scan added is counted from what it read, not from its inventory: a scan that completes an interrupted one finds nothing new on the disk.
 - **Empty files**: reported as problems. They are all identical, and would otherwise form a group of duplicates.
 
 Measured with two generated videos of 1.5 GB just written, so probably still in the system's cache: 3 GB in 2.4 s and 11 MB of memory. On a real disk, the disk sets the pace.
@@ -183,7 +184,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 
 | Request | Purpose |
 |---|---|
-| `GET /api/status` | Library, counts (including photos with a position), scan progress and result of the latest scan |
+| `GET /api/status` | Library, counts of photos and videos (ready, unread, failed; photos with a position), scan progress, and what the latest scan added, modified or found moved |
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
