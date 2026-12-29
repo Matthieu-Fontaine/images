@@ -8,9 +8,11 @@ use std::thread::{self, JoinHandle};
 
 use serde::Serialize;
 
-use super::analysis::{Analysis, AnalysisError, Progress, Summary, analyse};
+use super::analysis::{
+    Analysis, AnalysisError, Ignored, Progress, SourceProblem, Summary, analyse,
+};
 use super::copy::{CopyProgress, Report, copy_all};
-use super::sources::Sources;
+use super::sources::{Sources, shown};
 use crate::scan::{Location, Scanner};
 use crate::store::Store;
 
@@ -25,6 +27,8 @@ pub enum ImportStatus {
     },
     /// Waiting for the user to decide.
     Ready {
+        /// What was compared: the page may have been opened since.
+        sources: Vec<String>,
         summary: Summary,
     },
     Copying {
@@ -33,6 +37,10 @@ pub enum ImportStatus {
     /// Finished, or stopped before the end: the report says so.
     Done {
         report: Report,
+        /// What the analysis had left out. Repeated here because the user may
+        /// now erase the source.
+        ignored: Vec<Ignored>,
+        problems: Vec<SourceProblem>,
     },
     Failed {
         message: String,
@@ -112,6 +120,11 @@ impl Importer {
             let end = match result {
                 Ok(Ok(analysis)) => State {
                     status: ImportStatus::Ready {
+                        sources: sources
+                            .folders()
+                            .iter()
+                            .map(|folder| shown(folder))
+                            .collect(),
                         summary: analysis.summary(),
                     },
                     prepared: Some(Prepared {
@@ -171,10 +184,19 @@ impl Importer {
                 )
             }));
             let end = match result {
-                Ok(Ok(report)) => State {
-                    status: ImportStatus::Done { report },
-                    prepared: None,
-                },
+                Ok(Ok(report)) => {
+                    let Summary {
+                        ignored, problems, ..
+                    } = prepared.analysis.summary();
+                    State {
+                        status: ImportStatus::Done {
+                            report,
+                            ignored,
+                            problems,
+                        },
+                        prepared: None,
+                    }
+                }
                 Ok(Err(error)) => failed(error.to_string()),
                 Err(_) => failed("erreur interne pendant la copie".to_owned()),
             };
@@ -193,10 +215,17 @@ impl Importer {
         self.stop.store(true, Ordering::Relaxed);
     }
 
-    /// Drops a result that no longer applies. The caller must have reserved the
-    /// library, so that nothing is running.
+    /// Drops the latest result, because the user has seen it or because it no
+    /// longer applies. Changes nothing while something is running.
     pub fn forget(&self) {
-        *lock(&self.state) = State::default();
+        let mut state = lock(&self.state);
+        let running = matches!(
+            state.status,
+            ImportStatus::Analysing { .. } | ImportStatus::Copying { .. }
+        );
+        if !running {
+            *state = State::default();
+        }
     }
 
     /// Stops what is running and waits for its end.

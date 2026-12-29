@@ -42,7 +42,7 @@ pub fn router(state: AppState) -> Router {
         .route("/library-folders", get(moves::library_folders))
         .route("/moves", post(moves::move_photos))
         .route("/moves/check", post(moves::check))
-        .route("/import", get(import::status))
+        .route("/import", get(import::status).delete(import::forget))
         .route("/import/analysis", post(import::analyse))
         .route("/import/copy", post(import::copy))
         .route("/import/stop", post(import::stop))

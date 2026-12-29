@@ -65,6 +65,12 @@ pub async fn stop(State(state): State<AppState>) -> StatusCode {
     StatusCode::ACCEPTED
 }
 
+/// Closes the latest result. No file is concerned.
+pub async fn forget(State(state): State<AppState>) -> StatusCode {
+    state.importer.forget();
+    StatusCode::NO_CONTENT
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -92,6 +98,8 @@ mod tests {
         let usb = TestFolder::new();
         usb.write("known.jpg", &known);
         usb.write("new.jpg", &TestPhoto::new(90, 40).jpeg());
+        usb.write("a.gif", b"gif");
+        usb.write("empty.jpg", b"");
         let request = json!({ "sources": [usb.path()] });
         let start = || app.send("POST", "/api/import/analysis", Some(request.clone()));
 
@@ -106,6 +114,15 @@ mod tests {
         assert_eq!(status["state"], "ready", "{status}");
         let photos = json!({ "new": 1, "present": 1, "repeated": 0 });
         assert_eq!(status["summary"]["photos"], photos);
+        assert_eq!(status["sources"].as_array().unwrap().len(), 1);
+
+        // Closed without copying: there is nothing left to confirm.
+        let closed = app.send("DELETE", "/api/import", None).await;
+        assert_eq!(closed.status(), StatusCode::NO_CONTENT);
+        let refused = app.send("POST", "/api/import/copy", None).await;
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        assert_eq!(start().await.status(), StatusCode::ACCEPTED);
+        assert_eq!(wait(&app).await["state"], "ready");
 
         // Confirmed: copied, then scanned without asking. It serves only once.
         let copy = || app.send("POST", "/api/import/copy", None);
@@ -113,6 +130,9 @@ mod tests {
         let status = wait(&app).await;
         assert_eq!(status["state"], "done", "{status}");
         assert_eq!(status["report"]["photos"], 1);
+        // Still on the source only: said again, before the user erases it.
+        assert_eq!(status["ignored"][0]["extension"], "gif");
+        assert_eq!(status["problems"].as_array().unwrap().len(), 1);
         app.wait_for_scan().await;
         let library = app.json("/api/status").await;
         assert_eq!(library["library"]["photos"]["ready"], 2);

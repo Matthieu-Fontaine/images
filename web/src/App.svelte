@@ -4,27 +4,41 @@
   import DuplicateList from './components/duplicates/DuplicateList.svelte'
   import FolderPicker from './components/library/FolderPicker.svelte'
   import FolderView from './components/folders/FolderView.svelte'
+  import ImportView from './components/import/ImportView.svelte'
   import History from './components/moves/History.svelte'
   import ProblemList from './components/library/ProblemList.svelte'
   import ScanBar from './components/library/ScanBar.svelte'
   import Timeline from './components/gallery/Timeline.svelte'
-  import { getStatus, startScan, stopScan, type Status } from './lib/api'
+  import {
+    getImport,
+    getStatus,
+    startScan,
+    stopScan,
+    type ImportStatus,
+    type Status,
+  } from './lib/api'
+  import { importTab, isImporting } from './lib/import'
   import { positionSummary } from './lib/positions'
   import { count } from './lib/text'
   import { missingReason, totalOf } from './lib/totals'
 
-  const POLL_DURING_SCAN_MS = 1_000
+  const POLL_WHILE_BUSY_MS = 1_000
   const POLL_AT_REST_MS = 5_000
 
   let status = $state.raw<Status | null>(null)
   let error = $state('')
-  let view = $state<'timeline' | 'folders' | 'map' | 'duplicates' | 'history' | 'problems'>('timeline')
+  let view = $state<
+    'timeline' | 'folders' | 'map' | 'duplicates' | 'import' | 'history' | 'problems'
+  >('timeline')
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
   /** The map is loaded on first use, then only hidden: it is slow to build, and
       the user finds it again as they left it. */
   let mapOpened = $state(false)
   let choosing = $state(false)
+  let importStatus = $state.raw<ImportStatus>({ state: 'idle' })
+  /** Folders chosen in the "Importer" tab. */
+  let importSources = $state.raw<string[]>([])
   /** Incremented when photos already loaded may be out of date. */
   let revision = $state(0)
 
@@ -36,6 +50,9 @@
       ? status.scan.last.message
       : '',
   )
+  /** The library is used by a scan or an import: nothing else can start. */
+  const scanning = $derived(status != null && status.scan.progress !== null)
+  const inUse = $derived(scanning || isImporting(importStatus))
   let mustReload = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -46,11 +63,11 @@
 
   async function refresh() {
     try {
-      const latest = await getStatus()
-      const scanning = latest.scan.progress !== null
-      status = latest
+      // In this order: a copy that has just ended has already started its scan.
+      importStatus = await getImport()
+      status = await getStatus()
       error = ''
-      if (scanning) {
+      if (inUse) {
         mustReload = true
       } else if (mustReload) {
         mustReload = false
@@ -63,7 +80,7 @@
     }
     // Cleared again: a click may have started another refresh meanwhile.
     clearTimeout(timer)
-    timer = setTimeout(refresh, status?.scan.progress ? POLL_DURING_SCAN_MS : POLL_AT_REST_MS)
+    timer = setTimeout(refresh, inUse ? POLL_WHILE_BUSY_MS : POLL_AT_REST_MS)
   }
 
   /** Runs a command, then shows its effect without waiting for the next poll. */
@@ -92,6 +109,7 @@
     choosing = false
     view = 'timeline'
     openFolder = ''
+    importSources = []
     mapOpened = false
     mustReload = true
     void refresh()
@@ -146,6 +164,13 @@
         </button>
         <button
           class="tab"
+          aria-current={view === 'import' ? 'page' : undefined}
+          onclick={() => (view = 'import')}
+        >
+          {importTab(importStatus)}
+        </button>
+        <button
+          class="tab"
           aria-current={view === 'history' ? 'page' : undefined}
           onclick={() => (view = 'history')}
         >
@@ -171,7 +196,7 @@
         </span>
         <span class="positions" title="Les photos HEIC ou abîmées ne peuvent pas être affichées">{positionSummary(library.positions)}</span>
         <button
-          disabled={status.scan.progress !== null}
+          disabled={inUse}
           title="Choisir un autre dossier"
           onclick={() => (choosing = true)}
         >
@@ -180,6 +205,7 @@
       </div>
       <ScanBar
         scan={status.scan}
+        busy={inUse}
         onstart={() => run(startScan)}
         onstop={() => run(stopScan)}
       />
@@ -202,10 +228,21 @@
           />
         {:else if view === 'duplicates'}
           <DuplicateList scan={status.scan} {revision} />
+        {:else if view === 'import'}
+          <ImportView
+            status={importStatus}
+            bind:sources={importSources}
+            {scanning}
+            onrefresh={refresh}
+            onopenfolder={(path) => {
+              openFolder = path
+              view = 'folders'
+            }}
+          />
         {:else if view === 'history'}
           <History
             {revision}
-            scanning={status.scan.progress !== null}
+            scanning={inUse}
             onchanged={photosChanged}
           />
         {:else if view === 'problems'}

@@ -108,6 +108,7 @@ Liste des points mis de côté, à compléter au fil du travail. Rien n'est comm
 ### Photos
 - [ ] **HEIC** (environ 930 photos) : les afficher.
 - [ ] **Autres formats** (22 GIF, 3 DNG, 2 WebP, 1 BMP) : l'application les ignore. Les prendre en compte, ou non.
+- [ ] **« Miniature absente » passagère** : vue une fois dans la Chronologie pendant un essai d'importation, alors que les miniatures existaient. Pas reproduite, cause inconnue.
 - [ ] **Miniatures effacées** : un scan ne les refait pas si l'index existe encore.
 
 ### Bibliothèque
