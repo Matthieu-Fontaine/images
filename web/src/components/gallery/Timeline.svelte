@@ -22,21 +22,12 @@
     /** Selected photos, of any week; undefined when the user is not selecting.
         Kept by the page too: a long selection must survive a look elsewhere. */
     selected: ReadonlySet<number> | undefined
-    /** Name of the library's own folder. */
-    rootName: string
-    /** Nothing can move during a scan. */
-    scanning: boolean
-    /** Called when photos have changed place. */
-    onchanged: () => void
   }
   let {
     fileCount,
     revision,
     week = $bindable(),
     selected = $bindable(),
-    rootName,
-    scanning,
-    onchanged,
   }: Props = $props()
 
   const navigation = getNavigation()
@@ -153,11 +144,8 @@
       {/key}
       <MoveControls
         selected={selected && [...selected]}
-        {rootName}
-        {scanning}
         onstop={stopSelecting}
         onopenfolder={navigation.openFolder}
-        {onchanged}
       />
     </div>
     {#if month}

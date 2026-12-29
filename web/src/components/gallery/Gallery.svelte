@@ -80,6 +80,9 @@
   let loaded = $state.raw(new Map<string, LoadedGroup>())
   const loading = new Map<string, Promise<Photo[]>>()
 
+  /** Shown by the viewer. */
+  let opened = $state.raw<{ key: string; photo: Photo } | null>(null)
+
   const shaped = $derived(
     groups.every(({ shapes }) => shapes)
       ? groups
@@ -126,13 +129,17 @@
   })
 
   $effect(() => {
-    const wanted = visible.filter(({ group }) => {
+    const shown = visible.map(({ group }) => group)
+    // The viewer may have gone far from what is on screen behind it.
+    const watched = groups.find(({ key }) => key === opened?.key)
+    if (watched && !shown.some(({ key }) => key === watched.key)) shown.push(watched)
+    const wanted = shown.filter((group) => {
       const known = loaded.get(group.key)
       return known === undefined || known.count !== group.count || known.revision !== revision
     })
     const timer = setTimeout(() => {
       // The error is displayed by loadGroup.
-      for (const { group } of wanted) loadGroup(group).catch(() => {})
+      for (const group of wanted) loadGroup(group).catch(() => {})
     }, LOADING_DELAY_MS)
     return () => clearTimeout(timer)
   })
@@ -181,8 +188,6 @@
 
   const photosOf = ({ group }: Section) => loaded.get(group.key)?.photos
 
-  let opened = $state.raw<{ key: string; photo: Photo } | null>(null)
-
   /** Position of the opened photo among those currently known. */
   const place = $derived.by(() => {
     if (!opened) return null
@@ -199,6 +204,21 @@
     place !== null &&
       (place.index < place.photos.length - 1 || place.group < groups.length - 1),
   )
+
+  let lastIndex = 0
+  // A photo that has left its group, once moved, gives way to the one that took
+  // its place, so that a folder can be sorted without leaving the viewer.
+  $effect(() => {
+    if (!opened || !place) return
+    if (place.index >= 0) {
+      lastIndex = place.index
+      return
+    }
+    const group = loaded.get(opened.key)
+    if (!group) return
+    const photo = group.photos[Math.min(lastIndex, group.photos.length - 1)]
+    opened = photo ? { key: opened.key, photo } : null
+  })
 
   /** Goes to the next (1) or previous (-1) photo, across groups. */
   async function step(direction: 1 | -1) {
@@ -277,7 +297,7 @@
 
 {#if opened && place}
   <PhotoViewer
-    photo={opened.photo}
+    photo={place.photos[place.index] ?? opened.photo}
     nearby={[place.photos[place.index + 1], place.photos[place.index - 1]]}
     onprevious={hasPrevious ? () => step(-1) : undefined}
     onnext={hasNext ? () => step(1) : undefined}

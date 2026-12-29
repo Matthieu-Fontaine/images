@@ -1,7 +1,8 @@
-<!-- What can be done with the selected photos: the floating bar, the move and its
-     undo. Shared by the screens where photos can be selected. -->
+<!-- The floating bar, the move and its undo. Shared by the screens where photos can
+     be selected, and by the viewer, which moves the photo it shows. -->
 <script lang="ts">
   import type { MoveResult, UndoResult } from '../../lib/api'
+  import { getArranging } from '../../lib/arranging'
   import { count, quoted } from '../../lib/text'
   import MoveDialog from './MoveDialog.svelte'
   import SelectionBar from './SelectionBar.svelte'
@@ -9,36 +10,40 @@
 
   interface Props {
     /** Undefined when the user is not selecting. */
-    selected: number[] | undefined
+    selected?: number[] | undefined
     /** The only folder where they can be; undefined if there may be several. */
     source?: string | undefined
-    /** Name of the library's own folder. */
-    rootName: string
-    /** Nothing can move during a scan. */
-    scanning: boolean
     /** Selects everything; undefined if it already is, absent if not offered. */
     onall?: (() => void) | undefined
     /** Ends the selection. */
-    onstop: () => void
+    onstop?: () => void
     onopenfolder: (path: string) => void
-    /** Called when photos have changed place. */
-    onchanged: () => void
   }
-  let { selected, source, rootName, scanning, onstop, onopenfolder, onchanged, ...rest }: Props =
-    $props()
+  let { selected, source, onstop, onopenfolder, ...rest }: Props = $props()
 
-  let moving = $state(false)
+  const arranging = getArranging()
+
+  interface Move {
+    photos: number[]
+    source: string | undefined
+    /** Folder shown first. */
+    start?: string | undefined
+  }
+
+  /** What the user is choosing a folder for. */
+  let moving = $state.raw<Move | null>(null)
   /** Kept apart from the latest move, which is forgotten once undone. */
   let undoing = $state.raw<{ operation: number; photos: number } | null>(null)
-  /** Latest move, which can be undone at once. */
-  let result = $state.raw<MoveResult | null>(null)
-  /** What was just done, until something else is. */
-  let message = $state('')
 
-  /** Hides what was just done. */
-  export function forget() {
-    result = null
-    message = ''
+  const latest = $derived(arranging.latest)
+
+  /** Asks where to move a photo that is not selected, but shown. */
+  export function moveOne(id: number, folder: string) {
+    moving = { photos: [id], source: folder, start: arranging.lastFolder }
+  }
+
+  function forget() {
+    arranging.latest = null
   }
 
   $effect(() => {
@@ -48,27 +53,36 @@
   function moved(answer: MoveResult) {
     if (answer.moved.length > 0) {
       const photos = count(answer.moved.length, 'fichier déplacé', 'fichiers déplacés')
-      message = `${photos} vers ${quoted(answer.folder || rootName)}`
-      result = answer
+      arranging.latest = {
+        message: `${photos} vers ${quoted(answer.folder || arranging.rootName)}`,
+        undo:
+          answer.operation === null
+            ? null
+            : { operation: answer.operation, photos: answer.moved.length },
+        folder: answer.folder,
+      }
+      arranging.lastFolder = answer.folder
     }
-    onstop()
-    onchanged()
-  }
-
-  function startUndoing() {
-    if (result?.operation == null) return
-    undoing = { operation: result.operation, photos: result.moved.length }
+    onstop?.()
+    arranging.photosChanged()
   }
 
   function undone(answer: UndoResult) {
-    result = null
-    message = count(answer.moved.length, 'fichier remis à sa place', 'fichiers remis à leur place')
-    onchanged()
+    arranging.latest = {
+      message: count(
+        answer.moved.length,
+        'fichier remis à sa place',
+        'fichiers remis à leur place',
+      ),
+      undo: null,
+      folder: null,
+    }
+    arranging.photosChanged()
   }
 
   function onkeydown(event: KeyboardEvent) {
     // An open dialog uses Escape for itself.
-    if (event.key === 'Escape' && selected && !moving) onstop()
+    if (event.key === 'Escape' && selected && !moving) onstop?.()
   }
 </script>
 
@@ -76,30 +90,31 @@
 
 <SelectionBar
   selected={selected?.length}
-  {scanning}
+  scanning={arranging.scanning}
   {...rest}
-  onmove={() => (moving = true)}
-  oncancel={onstop}
-  {message}
-  onopen={result ? () => onopenfolder(result?.folder ?? '') : undefined}
-  onundo={result ? startUndoing : undefined}
+  onmove={() => (moving = { photos: selected ?? [], source })}
+  oncancel={() => onstop?.()}
+  message={latest?.message ?? ''}
+  onopen={latest && latest.folder !== null
+    ? () => onopenfolder(latest.folder ?? '')
+    : undefined}
+  onundo={latest?.undo ? () => (undoing = latest.undo) : undefined}
   onhide={forget}
 />
 {#if moving}
   <MoveDialog
-    photos={selected ?? []}
-    {source}
-    {rootName}
+    {...moving}
+    rootName={arranging.rootName}
     onmoved={moved}
-    oninterrupted={onchanged}
-    onclose={() => (moving = false)}
+    oninterrupted={arranging.photosChanged}
+    onclose={() => (moving = null)}
   />
 {/if}
 {#if undoing}
   <UndoDialog
     {...undoing}
     onundone={undone}
-    oninterrupted={onchanged}
+    oninterrupted={arranging.photosChanged}
     onclose={() => (undoing = null)}
   />
 {/if}

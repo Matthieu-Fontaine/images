@@ -186,6 +186,19 @@
     }
   }
 
+  // The photo shown may have been moved: its folder must follow.
+  $effect(() => {
+    void revision
+    const id = untrack(() => opened?.id)
+    if (id === undefined) return
+    getPhotosOfMap([id]).then(
+      ([photo]) => {
+        if (photo && opened?.id === photo.id) opened = photo
+      },
+      () => {},
+    )
+  })
+
   /** Zooms until the group splits, or lists photos that nothing separates. */
   async function openCluster({ id, photos: size }: Cluster, center: LngLat) {
     const source = map?.getSource<GeoJSONSource>(PHOTOS)
