@@ -1,4 +1,4 @@
-//! Runs the analysis in the background for the web interface.
+//! Runs the analysis, then the copy, in the background for the web interface.
 
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use std::thread::{self, JoinHandle};
 use serde::Serialize;
 
 use super::analysis::{Analysis, AnalysisError, Progress, Summary, analyse};
+use super::copy::{CopyProgress, Report, copy_all};
 use super::sources::Sources;
 use crate::scan::{Location, Scanner};
 use crate::store::Store;
@@ -26,16 +27,45 @@ pub enum ImportStatus {
     Ready {
         summary: Summary,
     },
+    Copying {
+        progress: CopyProgress,
+    },
+    /// Finished, or stopped before the end: the report says so.
+    Done {
+        report: Report,
+    },
     Failed {
         message: String,
     },
+}
+
+/// What the user is about to confirm.
+struct Prepared {
+    location: Location,
+    sources: Sources,
+    analysis: Analysis,
+}
+
+#[derive(Default)]
+struct State {
+    status: ImportStatus,
+    /// Present when the status is `Ready`.
+    prepared: Option<Prepared>,
+}
+
+/// Why a copy does not start.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotStarted {
+    Busy,
+    /// No analysis, or nothing new in it.
+    NothingToCopy,
 }
 
 pub struct Importer {
     data_dir: PathBuf,
     /// Lends the library: a scan or a move cannot run at the same time.
     scanner: Arc<Scanner>,
-    status: Arc<Mutex<ImportStatus>>,
+    state: Arc<Mutex<State>>,
     stop: Arc<AtomicBool>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -45,14 +75,14 @@ impl Importer {
         Self {
             data_dir: data_dir.to_owned(),
             scanner,
-            status: Arc::default(),
+            state: Arc::default(),
             stop: Arc::default(),
             thread: Mutex::default(),
         }
     }
 
     pub fn status(&self) -> ImportStatus {
-        lock(&self.status).clone()
+        lock(&self.state).status.clone()
     }
 
     /// Starts comparing in another thread. Returns `false`, and does nothing, if
@@ -62,48 +92,114 @@ impl Importer {
             return false;
         };
         self.stop.store(false, Ordering::Relaxed);
-        *lock(&self.status) = ImportStatus::Analysing {
-            progress: Progress::Library { found: 0 },
+        *lock(&self.state) = State {
+            status: ImportStatus::Analysing {
+                progress: Progress::Library { found: 0 },
+            },
+            prepared: None,
         };
 
         let data_dir = self.data_dir.clone();
-        let (status, stop) = (Arc::clone(&self.status), Arc::clone(&self.stop));
+        let (state, stop) = (Arc::clone(&self.state), Arc::clone(&self.stop));
         let thread = thread::spawn(move || {
-            let mut show = |progress| *lock(&status) = ImportStatus::Analysing { progress };
+            let mut show = |progress| lock(&state).status = ImportStatus::Analysing { progress };
             // Without this, a bug would leave the interface waiting for ever.
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
                 // Its own connection: the interface keeps reading through another.
                 let mut store = Store::open(&data_dir)?;
                 analyse(&mut store, &location, &sources, &stop, &mut show)
             }));
-            let end = result.map_or_else(
-                |_| ImportStatus::Failed {
-                    message: "erreur interne pendant l'analyse".to_owned(),
+            let end = match result {
+                Ok(Ok(analysis)) => State {
+                    status: ImportStatus::Ready {
+                        summary: analysis.summary(),
+                    },
+                    prepared: Some(Prepared {
+                        location,
+                        sources,
+                        analysis,
+                    }),
                 },
-                describe,
-            );
+                Ok(Err(AnalysisError::Stopped)) => State::default(),
+                Ok(Err(error)) => failed(error.to_string()),
+                Err(_) => failed("erreur interne pendant l'analyse".to_owned()),
+            };
             // Released first, but under the lock: whoever sees that the analysis
             // has ended can start something else at once.
-            let mut status = lock(&status);
+            let mut state = lock(&state);
             drop(reservation);
-            *status = end;
+            *state = end;
         });
         *lock(&self.thread) = Some(thread);
         true
     }
 
-    /// Asks the running analysis, if any, to stop. Returns at once.
+    /// Copies what the latest analysis found new, in another thread, then starts
+    /// a scan to show it. An analysis serves only once.
+    pub fn start_copy(&self) -> Result<(), NotStarted> {
+        let reservation = self.scanner.reserve().ok_or(NotStarted::Busy)?;
+        let prepared = {
+            let mut state = lock(&self.state);
+            let prepared = state
+                .prepared
+                .take_if(|prepared| !prepared.analysis.new.is_empty())
+                .ok_or(NotStarted::NothingToCopy)?;
+            state.status = ImportStatus::Copying {
+                progress: CopyProgress {
+                    finished: 0,
+                    total: prepared.analysis.new.len(),
+                    bytes_done: 0,
+                    bytes_total: prepared.analysis.summary().bytes_to_copy,
+                },
+            };
+            prepared
+        };
+        self.stop.store(false, Ordering::Relaxed);
+
+        let (state, stop) = (Arc::clone(&self.state), Arc::clone(&self.stop));
+        let scanner = Arc::clone(&self.scanner);
+        let thread = thread::spawn(move || {
+            let mut show = |progress| lock(&state).status = ImportStatus::Copying { progress };
+            let root = prepared.location.root();
+            let result = panic::catch_unwind(AssertUnwindSafe(|| {
+                copy_all(
+                    root,
+                    &prepared.sources,
+                    &prepared.analysis.new,
+                    &stop,
+                    &mut show,
+                )
+            }));
+            let end = match result {
+                Ok(Ok(report)) => State {
+                    status: ImportStatus::Done { report },
+                    prepared: None,
+                },
+                Ok(Err(error)) => failed(error.to_string()),
+                Err(_) => failed("erreur interne pendant la copie".to_owned()),
+            };
+            // Even after a failure, files may have been copied. The page that
+            // sees the end of the copy also sees that a scan has started.
+            let mut state = lock(&state);
+            scanner.start_reserved(reservation, root.to_owned());
+            *state = end;
+        });
+        *lock(&self.thread) = Some(thread);
+        Ok(())
+    }
+
+    /// Asks the running analysis or copy, if any, to stop. Returns at once.
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::Relaxed);
     }
 
     /// Drops a result that no longer applies. The caller must have reserved the
-    /// library, so that no analysis is running.
+    /// library, so that nothing is running.
     pub fn forget(&self) {
-        *lock(&self.status) = ImportStatus::Idle;
+        *lock(&self.state) = State::default();
     }
 
-    /// Stops the running analysis and waits for its end.
+    /// Stops what is running and waits for its end.
     pub fn shut_down(&self) {
         self.request_stop();
         if let Some(thread) = lock(&self.thread).take() {
@@ -113,15 +209,10 @@ impl Importer {
     }
 }
 
-fn describe(result: Result<Analysis, AnalysisError>) -> ImportStatus {
-    match result {
-        Ok(analysis) => ImportStatus::Ready {
-            summary: analysis.summary(),
-        },
-        Err(AnalysisError::Stopped) => ImportStatus::Idle,
-        Err(error) => ImportStatus::Failed {
-            message: error.to_string(),
-        },
+fn failed(message: String) -> State {
+    State {
+        status: ImportStatus::Failed { message },
+        prepared: None,
     }
 }
 

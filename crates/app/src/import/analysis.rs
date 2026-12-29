@@ -328,7 +328,7 @@ fn read_missing_hashes(
 
 /// `None` if `stop` was set before the end. Calls `each` with the length of
 /// every block read.
-fn hash_file(
+pub fn hash_file(
     root: &Path,
     path: &RelativePath,
     stop: &AtomicBool,

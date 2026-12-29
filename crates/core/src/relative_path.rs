@@ -3,11 +3,13 @@
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
+use crate::portable_name::portable_version;
+
 /// A path relative to the library root, always separated by `/`.
 ///
 /// Storing this form instead of an absolute Windows path is what will let the
-/// library move to another disk or to Linux.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// library move to another disk or to Linux. Empty, it is the root itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RelativePath(String);
 
 impl RelativePath {
@@ -52,11 +54,28 @@ impl RelativePath {
         })
     }
 
+    /// Same, for a name that comes from another disk: adapted if one of the
+    /// systems would refuse it.
+    pub fn portable_child(&self, name: &str) -> Self {
+        let name = portable_version(name);
+        Self(if self.0.is_empty() {
+            name
+        } else {
+            format!("{}/{name}", self.0)
+        })
+    }
+
     /// Full path of the file on this system.
     pub fn under(&self, root: &Path) -> PathBuf {
         let mut native = root.to_owned();
         native.extend(self.segments());
         native
+    }
+
+    /// A path of another system, that this one may not be able to name.
+    #[cfg(test)]
+    pub fn from_segments_for_test(names: &[String]) -> Self {
+        Self(names.join("/"))
     }
 
     pub fn as_str(&self) -> &str {

@@ -11,6 +11,7 @@ use serde::Serialize;
 
 use crate::arrange;
 use crate::ffmpeg::VideoReader;
+use crate::import;
 use crate::scan::processing::ProcessingSummary;
 use crate::scan::{self, Location, Progress, ScanError, ScanSummary};
 use crate::store::Store;
@@ -116,9 +117,18 @@ impl Scanner {
     /// Starts scanning in another thread. Returns `false`, and does nothing, if
     /// the library is already in use.
     pub fn start(&self, root: PathBuf) -> bool {
-        let Some(reservation) = self.reserve() else {
-            return false;
-        };
+        match self.reserve() {
+            Some(reservation) => {
+                self.start_reserved(reservation, root);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Same, for an operation that needs a scan just after it: nothing can take
+    /// the library in between.
+    pub fn start_reserved(&self, reservation: Reservation, root: PathBuf) {
         lock(&self.status).progress = Some(Progress::Inventory { found: 0 });
         self.stop.store(false, Ordering::Relaxed);
 
@@ -142,7 +152,6 @@ impl Scanner {
             };
         });
         *lock(&self.thread) = Some(thread);
-        true
     }
 
     /// Asks the running scan, if any, to stop. Returns at once.
@@ -174,9 +183,12 @@ fn scan_library(
         let reader = find_reader();
         let summary = scan::run(&mut store, &location, reader.as_deref(), stop, &mut show)?;
         // The scan has found the photos wherever they are. This only completes
-        // the history of moves, so an error is reported without failing the scan.
-        if let Err(error) = arrange::recover(root) {
-            store.save_issue(location.root_name(), JOURNAL_FOLDER, &error.to_string())?;
+        // the journal, so an error is reported without failing the scan.
+        let recovered = arrange::recover(root)
+            .map_err(|error| error.to_string())
+            .and_then(|_| import::recover(root).map_err(|error| error.to_string()));
+        if let Err(error) = recovered {
+            store.save_issue(location.root_name(), JOURNAL_FOLDER, &error)?;
         }
         Ok(summary)
     });

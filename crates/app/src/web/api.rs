@@ -44,6 +44,7 @@ pub fn router(state: AppState) -> Router {
         .route("/moves/check", post(moves::check))
         .route("/import", get(import::status))
         .route("/import/analysis", post(import::analyse))
+        .route("/import/copy", post(import::copy))
         .route("/import/stop", post(import::stop))
         .route("/history", get(moves::history))
         .route("/history/{id}", get(moves::operation))

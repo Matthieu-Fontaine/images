@@ -91,6 +91,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
             println!("Arrêt en cours...");
         })
         .await?;
+    // First, because it starts a scan when it has copied something.
     importer.shut_down();
     scanner.shut_down();
     Ok(())

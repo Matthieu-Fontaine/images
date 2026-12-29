@@ -1,4 +1,4 @@
-//! Requests that prepare an import.
+//! Requests that prepare an import, then make it.
 
 use std::path::PathBuf;
 
@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 
 use super::{ApiError, blocking, location};
-use crate::import::{ImportStatus, SourceError, Sources};
+use crate::import::{ImportStatus, NotStarted, SourceError, Sources};
 use crate::web::AppState;
 
 impl From<SourceError> for ApiError {
@@ -20,7 +20,7 @@ impl From<SourceError> for ApiError {
     }
 }
 
-/// Polled by the interface while an analysis is running.
+/// Polled by the interface while an analysis or a copy is running.
 pub async fn status(State(state): State<AppState>) -> Json<ImportStatus> {
     Json(state.importer.status())
 }
@@ -47,6 +47,19 @@ pub async fn analyse(
     .await
 }
 
+/// Copies what the latest analysis found new. The user has seen its summary, and
+/// confirms it.
+pub async fn copy(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
+    match state.importer.start_copy() {
+        Ok(()) => Ok(StatusCode::ACCEPTED),
+        Err(NotStarted::Busy) => Err(ApiError::busy()),
+        Err(NotStarted::NothingToCopy) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "Il n'y a rien à importer. Relancez l'analyse.",
+        )),
+    }
+}
+
 pub async fn stop(State(state): State<AppState>) -> StatusCode {
     state.importer.request_stop();
     StatusCode::ACCEPTED
@@ -60,10 +73,11 @@ mod tests {
     use super::*;
     use crate::test_support::{TestFolder, TestPhoto};
 
-    async fn wait_for_analysis(app: &TestApp) -> Value {
+    /// Waits for the end of an analysis or of a copy.
+    async fn wait(app: &TestApp) -> Value {
         loop {
             let status = app.json("/api/import").await;
-            if status["state"] != "analysing" {
+            if status["state"] != "analysing" && status["state"] != "copying" {
                 return status;
             }
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -88,10 +102,21 @@ mod tests {
         assert_eq!(app.json("/api/import").await, json!({ "state": "idle" }));
 
         assert_eq!(start().await.status(), StatusCode::ACCEPTED);
-        let status = wait_for_analysis(&app).await;
+        let status = wait(&app).await;
         assert_eq!(status["state"], "ready", "{status}");
         let photos = json!({ "new": 1, "present": 1, "repeated": 0 });
         assert_eq!(status["summary"]["photos"], photos);
+
+        // Confirmed: copied, then scanned without asking. It serves only once.
+        let copy = || app.send("POST", "/api/import/copy", None);
+        assert_eq!(copy().await.status(), StatusCode::ACCEPTED);
+        let status = wait(&app).await;
+        assert_eq!(status["state"], "done", "{status}");
+        assert_eq!(status["report"]["photos"], 1);
+        app.wait_for_scan().await;
+        let library = app.json("/api/status").await;
+        assert_eq!(library["library"]["photos"]["ready"], 2);
+        assert_eq!(copy().await.status(), StatusCode::CONFLICT);
 
         // The library is free again, and choosing it forgets the result.
         assert_eq!(app.choose(&app.fixture.root).await, StatusCode::ACCEPTED);

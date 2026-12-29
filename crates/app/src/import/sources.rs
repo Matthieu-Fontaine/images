@@ -70,6 +70,24 @@ impl Sources {
     pub fn folders(&self) -> &[PathBuf] {
         &self.0
     }
+
+    /// What to call each of them in the library.
+    pub fn names(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|folder| match folder.file_name() {
+                Some(name) => name.to_string_lossy().into_owned(),
+                // A whole disk, whose letter Windows does not give as a name.
+                None => {
+                    let letter: String = shown(folder)
+                        .chars()
+                        .filter(|character| character.is_alphanumeric())
+                        .collect();
+                    format!("Disque {letter}").trim_end().to_owned()
+                }
+            })
+            .collect()
+    }
 }
 
 fn nested<'a>(one: &'a Path, other: &'a Path) -> Option<(&'a Path, &'a Path)> {

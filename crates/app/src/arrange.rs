@@ -5,9 +5,9 @@
 //! which photos were concerned, and the disk where they are.
 
 mod destination;
-mod files;
+pub mod files;
 mod history;
-mod journal;
+pub mod journal;
 
 use std::io;
 use std::path::Path;
