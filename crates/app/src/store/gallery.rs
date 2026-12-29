@@ -20,7 +20,8 @@ pub struct GalleryPhoto {
     pub taken_at: String,
     /// The camera recorded no date: this one comes from the file.
     pub date_is_estimated: bool,
-    /// Unknown for a video: the browser finds it by itself.
+    /// As shown, once turned upright. Unknown for a video: the browser finds it
+    /// by itself.
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub incomplete: bool,
@@ -51,6 +52,8 @@ pub struct FolderGroup {
     pub unread: u32,
     /// Videos among all of them, read or not.
     pub videos: u32,
+    /// Hash of the latest file with a thumbnail, to illustrate the folder.
+    pub cover: Option<String>,
 }
 
 /// A week, with the number of photos and videos in it.
@@ -61,6 +64,10 @@ pub struct Group {
     pub count: u32,
     /// Videos among them.
     pub videos: u32,
+    /// Width of each file for a height of 100, in the order of
+    /// [`Store::photos_of_week`]; 0 for a video, whose shape is unknown. The
+    /// interface needs them to place every photo before loading any.
+    pub shapes: Vec<u32>,
 }
 
 impl Store {
@@ -113,19 +120,31 @@ impl Store {
     /// Weeks that contain photos or videos, most recent first.
     pub fn weeks(&self, root: &str) -> Result<Vec<Group>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT week, count(*), count(*) FILTER (WHERE kind = 'video') FROM photo
+            "SELECT week, kind = 'video', width, height FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND status = 'done' AND missing = 0
-             GROUP BY week ORDER BY week DESC",
+             ORDER BY week DESC, taken_at DESC, path",
         )?;
-        let rows = statement.query_map([root], |row| {
-            Ok(Group {
-                key: row.get(0)?,
-                count: row.get(1)?,
-                videos: row.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows = statement.query([root])?;
+        let mut weeks: Vec<Group> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let week = row.get_ref(0)?.as_str().map_err(rusqlite::Error::from)?;
+            // The rows of one week follow one another.
+            if weeks.last().is_none_or(|last| last.key != week) {
+                weeks.push(Group {
+                    key: week.to_owned(),
+                    count: 0,
+                    videos: 0,
+                    shapes: Vec::new(),
+                });
+            }
+            if let Some(last) = weeks.last_mut() {
+                last.count += 1;
+                last.videos += u32::from(row.get::<_, bool>(1)?);
+                last.shapes.push(shape(row.get(2)?, row.get(3)?));
+            }
+        }
+        Ok(weeks)
     }
 
     /// Folders that directly contain photos or videos, read or not, in
@@ -137,7 +156,12 @@ impl Store {
             "SELECT folder,
                     count(*) FILTER (WHERE status = 'done'),
                     count(*) FILTER (WHERE status = 'pending'),
-                    count(*) FILTER (WHERE kind = 'video')
+                    count(*) FILTER (WHERE kind = 'video'),
+                    -- The date takes 19 characters: the greatest text is the
+                    -- latest file, and what follows its date is its hash.
+                    substr(max(taken_at || hash) FILTER (
+                        WHERE status = 'done' AND (kind = 'photo' OR has_thumbnail)
+                    ), 20)
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND status IN ('done', 'pending') AND missing = 0
@@ -149,6 +173,7 @@ impl Store {
                 count: row.get(1)?,
                 unread: row.get(2)?,
                 videos: row.get(3)?,
+                cover: row.get(4)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -249,6 +274,17 @@ impl Store {
     }
 }
 
+/// Width for a height of 100, or 0 if a side is unknown.
+fn shape(width: Option<u32>, height: Option<u32>) -> u32 {
+    match (width, height) {
+        (Some(width), Some(height)) if height > 0 => {
+            // At least 1, so that a very narrow photo is not taken for a video.
+            (width.saturating_mul(100) / height).max(1)
+        }
+        _ => 0,
+    }
+}
+
 fn gallery_photo(row: &Row) -> rusqlite::Result<GalleryPhoto> {
     let is_video = row.get::<_, String>("kind")? == "video";
     Ok(GalleryPhoto {
@@ -278,7 +314,27 @@ mod tests {
             key: key.to_owned(),
             count,
             videos: 0,
+            shapes: Vec::new(),
         }
+    }
+
+    /// Weeks without the shapes, which have their own test.
+    fn weeks(fixture: &Fixture, root: &str) -> Vec<Group> {
+        let mut weeks = fixture.store.weeks(root).unwrap();
+        for week in &mut weeks {
+            assert_eq!(week.shapes.len(), week.count as usize);
+            week.shapes.clear();
+        }
+        weeks
+    }
+
+    /// Folders without the covers, which have their own test.
+    fn folders(fixture: &Fixture, root: &str) -> Vec<FolderGroup> {
+        let mut folders = fixture.store.folders(root).unwrap();
+        for folder in &mut folders {
+            folder.cover = None;
+        }
+        folders
     }
 
     fn folder(key: &str, count: u32, unread: u32) -> FolderGroup {
@@ -287,6 +343,7 @@ mod tests {
             count,
             unread,
             videos: 0,
+            cover: None,
         }
     }
 
@@ -311,7 +368,7 @@ mod tests {
             ("new-year.jpg", "2020:01:01 00:00:00"),
         ]);
         assert_eq!(
-            fixture.store.weeks(&root).unwrap(),
+            weeks(&fixture, &root),
             [
                 group("2019-12-30", 1),
                 group("2019-07-15", 2),
@@ -324,6 +381,59 @@ mod tests {
     }
 
     #[test]
+    fn weeks_give_the_shape_of_each_file_in_the_order_they_are_shown() {
+        let mut fixture = Fixture::new(&[]);
+        for (path, width, height, date) in [
+            ("tall.jpg", 20, 40, "2019:07:15 08:00:00"),
+            ("wide.jpg", 60, 40, "2019:07:16 08:00:00"),
+        ] {
+            let photo = TestPhoto::new(width, height).taken(date).jpeg();
+            fixture.library.write(path, &photo);
+        }
+        fixture.library.write("film.mp4", b"video");
+        // 17 July 2019, the day after the latest photo.
+        fixture.library.set_modified("film.mp4", 1_563_364_800);
+        fixture.scan();
+        let root = fixture.location().root_name().to_owned();
+
+        assert_eq!(fixture.store.weeks(&root).unwrap()[0].shapes, [0, 150, 50]);
+        let photos = fixture.store.photos_of_week(&root, "2019-07-15").unwrap();
+        let shapes: Vec<_> = photos
+            .iter()
+            .map(|photo| shape(photo.width, photo.height))
+            .collect();
+        assert_eq!(shapes, [0, 150, 50]);
+    }
+
+    #[test]
+    fn a_shape_is_never_mistaken_for_an_unknown_one() {
+        assert_eq!(shape(Some(4000), Some(3000)), 133);
+        assert_eq!(shape(Some(1), Some(1000)), 1);
+        assert_eq!(shape(Some(10), Some(0)), 0);
+        assert_eq!(shape(None, None), 0);
+    }
+
+    #[test]
+    fn a_folder_is_illustrated_by_its_latest_photo() {
+        let (mut fixture, root) = scanned(&[
+            ("Papa/old.jpg", "2019:07:14 12:00:00"),
+            ("Papa/new.jpg", "2020:01:01 12:00:00"),
+        ]);
+        // Later than both, but it has no image to show.
+        fixture.library.write("Papa/film.mp4", b"video");
+        fixture.library.write("Films/film.mp4", b"another video");
+        fixture.scan();
+        let covers: Vec<_> = fixture
+            .store
+            .folders(&root)
+            .unwrap()
+            .into_iter()
+            .map(|folder| folder.cover)
+            .collect();
+        assert_eq!(covers, [None, fixture.store.photo("Papa/new.jpg").hash]);
+    }
+
+    #[test]
     fn folders_follow_the_paths() {
         let date = "2019:07:14 12:00:00";
         let (fixture, root) = scanned(&[
@@ -333,7 +443,7 @@ mod tests {
             ("Été 2019/plage/c.jpg", date),
         ]);
         assert_eq!(
-            fixture.store.folders(&root).unwrap(),
+            folders(&fixture, &root),
             [
                 folder("", 1, 0),
                 folder("Été 2019", 2, 0),
@@ -349,7 +459,6 @@ mod tests {
     fn folders_appear_before_their_photos_are_read() {
         let date = "2019:07:14 12:00:00";
         let (mut fixture, root) = scanned(&[("Famille/a.jpg", date)]);
-        let folders = |fixture: &Fixture| fixture.store.folders(&root).unwrap();
         for (index, path) in ["Famille/b.jpg", "Papa/c.jpg", "Papa/d.jpg"]
             .iter()
             .enumerate()
@@ -365,16 +474,16 @@ mod tests {
             folder("Famille", 1, 1),
             folder("Papa", 0, 2),
         ];
-        assert_eq!(folders(&fixture), found);
+        assert_eq!(folders(&fixture, &root), found);
 
         // Once read, a photo that cannot be shown is a problem, not a wait.
         fixture.scan();
         let read = [folder("Famille", 2, 0), folder("Papa", 2, 0)];
-        assert_eq!(folders(&fixture), read);
+        assert_eq!(folders(&fixture, &root), read);
 
         fixture.library.rename("Papa/c.jpg", "Papa/c.away");
         fixture.inventory().unwrap();
-        assert_eq!(folders(&fixture)[1], folder("Papa", 1, 0));
+        assert_eq!(folders(&fixture, &root)[1], folder("Papa", 1, 0));
     }
 
     #[test]
@@ -388,15 +497,15 @@ mod tests {
             videos: 1,
             ..folder("Papa", count, unread)
         };
-        assert_eq!(fixture.store.folders(&root).unwrap(), [folder(1, 1)]);
+        assert_eq!(folders(&fixture, &root), [folder(1, 1)]);
 
         fixture.scan();
-        assert_eq!(fixture.store.folders(&root).unwrap(), [folder(2, 0)]);
+        assert_eq!(folders(&fixture, &root), [folder(2, 0)]);
         let week = Group {
             videos: 1,
             ..group("2019-07-15", 2)
         };
-        assert_eq!(fixture.store.weeks(&root).unwrap(), [week]);
+        assert_eq!(weeks(&fixture, &root), [week]);
         let shown = |photos: Vec<GalleryPhoto>| -> Vec<_> {
             photos
                 .into_iter()
@@ -448,10 +557,7 @@ mod tests {
         fixture.library.rename("b.jpg", "b.away");
         fixture.scan();
         assert_eq!(fixture.store.file_counts(&root).unwrap().0.ready, 1);
-        assert_eq!(
-            fixture.store.weeks(&root).unwrap(),
-            [group("2019-07-08", 1)]
-        );
+        assert_eq!(weeks(&fixture, &root), [group("2019-07-08", 1)]);
     }
 
     #[test]

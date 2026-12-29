@@ -65,7 +65,7 @@ export type ScanEnd =
   | { outcome: 'interrupted' }
   | { outcome: 'failed'; message: string }
 
-/** A week, named by its Monday. */
+/** Files shown together. */
 export interface Group {
   key: string
   /** Photos and videos. */
@@ -74,11 +74,20 @@ export interface Group {
   videos: number
 }
 
+/** A week, named by its Monday. */
+export interface Week extends Group {
+  /** Width of each file for a height of 100, in the order of the photos of the
+      week; 0 for a video, whose shape is not known. */
+  shapes: number[]
+}
+
 /** A folder that directly contains photos or videos, named by its path. */
 export interface FolderGroup extends Group {
   /** Files found on the disk, but not read yet by the scan. `videos` includes
       those that are videos. */
   unread: number
+  /** Hash of the latest file that has a thumbnail. */
+  cover: string | null
 }
 
 /** A photo or a video. */
@@ -349,7 +358,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const getStatus = () => get<Status>('/status')
-export const getWeeks = () => get<Group[]>('/weeks')
+export const getWeeks = () => get<Week[]>('/weeks')
 export const getPhotosOfWeek = (monday: string) =>
   get<Photo[]>(`/photos?week=${encodeURIComponent(monday)}`)
 export const getFolders = () => get<FolderGroup[]>('/folders')

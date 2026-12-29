@@ -1,13 +1,12 @@
 <!-- One group of the gallery: its title, and the rows of photos on screen. -->
 <script lang="ts">
   import type { Photo } from '../../lib/api'
-  import { GAP, TITLE_HEIGHT, visibleRows, type Layout, type Section } from '../../lib/layout'
+  import { GAP, TITLE_HEIGHT, visibleRows, type Section } from '../../lib/layout'
   import { contents } from '../../lib/text'
   import PhotoTile from './PhotoTile.svelte'
 
   interface Props {
     title: string
-    layout: Layout
     section: Section
     /** Part of the gallery to draw. */
     top: number
@@ -18,73 +17,86 @@
     selected?: ReadonlySet<number> | undefined
     onpick: (photo: Photo, event: MouseEvent) => void
   }
-  let { title, layout, section, top, bottom, photos, selected, onpick }: Props = $props()
+  let { title, section, top, bottom, photos, selected, onpick }: Props = $props()
 
-  const rows = $derived(visibleRows(layout, section, top, bottom))
+  const rows = $derived(
+    visibleRows(section, top, bottom).map(({ start, top, height, widths }) => ({
+      start,
+      top,
+      height,
+      // Empty until the photos are loaded.
+      tiles: widths.map((width, index) => ({ width, photo: photos?.[start + index] })),
+    })),
+  )
+  const number = $derived(contents(section.group.count, section.group.videos))
 </script>
 
-<section style:top="{section.top}px" style:height="{section.height}px">
-  <h2 style:height="{TITLE_HEIGHT}px">
-    {title}
-    <small>{contents(section.group.count, section.group.videos)}</small>
+<section
+  style:top="{section.top}px"
+  style:left="{section.left}px"
+  style:width="{section.width}px"
+  style:height="{section.height}px"
+>
+  <h2 style:height="{TITLE_HEIGHT}px" title="{title} : {number}">
+    <span>{title}</span>
+    <small>{number}</small>
   </h2>
-  <div
-    class="rows"
-    style:top="{rows.top}px"
-    style:gap="{GAP}px"
-    style:grid-template-columns="repeat({layout.columns}, {layout.tile}px)"
-    style:grid-auto-rows="{layout.tile}px"
-  >
-    {#if photos}
-      {#each photos.slice(rows.start, rows.end) as photo (photo.id)}
-        <PhotoTile
-          {photo}
-          selected={selected?.has(photo.id)}
-          onclick={(event) => onpick(photo, event)}
-        />
+  {#each rows as row (row.start)}
+    <div class="row" style:top="{row.top}px" style:gap="{GAP}px">
+      {#each row.tiles as { width, photo }, index (photo?.id ?? -index)}
+        {#if photo}
+          <PhotoTile
+            {photo}
+            {width}
+            height={row.height}
+            selected={selected?.has(photo.id)}
+            onclick={(event) => onpick(photo, event)}
+          />
+        {:else}
+          <div class="placeholder" style:width="{width}px" style:height="{row.height}px"></div>
+        {/if}
       {/each}
-    {:else}
-      {#each { length: rows.end - rows.start }}
-        <div class="placeholder"></div>
-      {/each}
-    {/if}
-  </div>
+    </div>
+  {/each}
 </section>
 
 <style>
   section {
     position: absolute;
-    left: 0;
-    right: 0;
   }
 
   h2 {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 2;
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.6rem;
     box-sizing: border-box;
     margin: 0;
+    overflow: hidden;
     background: var(--background);
-    font-size: 1.05rem;
+    font-size: 1rem;
     font-weight: 600;
+    white-space: nowrap;
   }
 
   small {
+    overflow: hidden;
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.88rem;
     font-weight: 400;
+    text-overflow: ellipsis;
   }
 
-  .rows {
+  .row {
     position: absolute;
-    display: grid;
+    display: flex;
   }
 
   .placeholder {
-    border-radius: 4px;
+    flex: none;
+    border-radius: 6px;
     background: var(--surface);
   }
 </style>

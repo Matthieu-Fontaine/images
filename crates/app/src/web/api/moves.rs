@@ -550,11 +550,14 @@ mod tests {
             json!({ "folder": "Noël/2020", "operation": 1, "moved": [a, b], "refused": [] });
         assert_eq!(result, expected);
 
-        let folders = json!([
-            { "key": "", "count": 1, "unread": 0, "videos": 0 },
-            { "key": "Noël/2020", "count": 2, "unread": 0, "videos": 0 }
-        ]);
-        assert_eq!(app.json("/api/folders").await, folders);
+        let folders = app.json("/api/folders").await;
+        let counts: Vec<_> = folders
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|folder| (folder["key"].as_str().unwrap(), folder["count"].as_u64()))
+            .collect();
+        assert_eq!(counts, [("", Some(1)), ("Noël/2020", Some(2))]);
         assert_eq!(id(&app, "Noël/2020/a.jpg"), a);
         let moved = std::fs::read(app.fixture.root.join("Noël/2020/a.jpg")).unwrap();
         assert_eq!(moved, content);

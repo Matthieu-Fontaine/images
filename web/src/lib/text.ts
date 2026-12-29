@@ -10,8 +10,11 @@ const MONTHS = [
 const day = (date: Date) => (date.getUTCDate() === 1 ? '1er' : `${date.getUTCDate()}`)
 const month = (date: Date) => MONTHS[date.getUTCMonth()]
 
-/** `2025-07-14` gives "Semaine du 14 au 20 juillet 2025". */
-export function weekTitle(monday: string): string {
+/**
+ * `2025-07-14` gives "14 au 20 juillet 2025". The current year goes without
+ * saying.
+ */
+export function weekTitle(monday: string, currentYear: number): string {
   const start = new Date(`${monday}T00:00:00Z`)
   const end = new Date(start)
   end.setUTCDate(end.getUTCDate() + 6)
@@ -20,7 +23,14 @@ export function weekTitle(monday: string): string {
   let from = day(start)
   if (start.getUTCMonth() !== end.getUTCMonth()) from += ` ${month(start)}`
   if (start.getUTCFullYear() !== end.getUTCFullYear()) from += ` ${start.getUTCFullYear()}`
-  return `Semaine du ${from} au ${day(end)} ${month(end)} ${end.getUTCFullYear()}`
+  const year = end.getUTCFullYear() === currentYear ? '' : ` ${end.getUTCFullYear()}`
+  return `${from} au ${day(end)} ${month(end)}${year}`
+}
+
+/** `{ year: 2026, month: 6 }` gives "Juillet 2026": months start from 0. */
+export function monthTitle({ year, month }: { year: number; month: number }): string {
+  const name = MONTHS[month] ?? ''
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${year}`
 }
 
 /** `2019-07-14T10:30:00` gives "14 juillet 2019 à 10:30". */

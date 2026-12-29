@@ -624,16 +624,21 @@ mod tests {
         assert_eq!(status["scan"]["progress"], Value::Null);
         assert_eq!(status["scan"]["last"]["outcome"], "completed");
 
-        let week = json!({ "key": "2019-07-08", "count": 1, "videos": 0 });
         let weeks = app.json("/api/weeks").await;
         // The video is in the week of its file: the current one.
-        assert_eq!((weeks.as_array().unwrap().len(), &weeks[1]), (2, &week));
-        let folder = json!([{ "key": "Été", "count": 2, "unread": 0, "videos": 1 }]);
-        assert_eq!(app.json("/api/folders").await, folder);
+        assert_eq!(weeks.as_array().unwrap().len(), 2);
+        assert_eq!(weeks[0]["shapes"], json!([0]));
+        assert_eq!(weeks[1]["key"], "2019-07-08");
+        assert_eq!(weeks[1]["count"], 1);
+        assert_eq!(weeks[1]["shapes"].as_array().unwrap().len(), 1);
         assert_eq!(app.json("/api/problems").await[0]["path"], "broken.jpg");
 
         let by_week = app.json("/api/photos?week=2019-07-08").await;
         let by_folder = app.json("/api/photos?folder=%C3%89t%C3%A9").await;
+        let folder = json!([{
+            "key": "Été", "count": 2, "unread": 0, "videos": 1, "cover": by_week[0]["hash"],
+        }]);
+        assert_eq!(app.json("/api/folders").await, folder);
         assert_eq!(by_folder[0]["is_video"], true);
         assert_eq!(by_week[0], by_folder[1]);
         assert_eq!(by_week[0]["path"], "Été/a.jpg");
