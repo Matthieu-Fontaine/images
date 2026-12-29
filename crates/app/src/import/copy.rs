@@ -36,6 +36,8 @@ pub enum ImportError {
 /// How far the copy has got.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CopyProgress {
+    /// Where the files arrive, from the root. Absent until the first file.
+    pub folder: Option<String>,
     pub finished: usize,
     pub total: usize,
     /// A block counts for half once copied, and entirely once read again.
@@ -102,6 +104,7 @@ pub fn copy_all(
                 bytes_read += length;
                 let checking = bytes_read > size;
                 progress(CopyProgress {
+                    folder: Some(folder.to_string()),
                     finished: index,
                     total: new.len(),
                     bytes_done: bytes_before + bytes_read / 2,
@@ -150,6 +153,7 @@ pub fn copy_all(
         // Exact again, even if the file could not be copied to its end.
         bytes_before += file.stamp.size;
         progress(CopyProgress {
+            folder: Some(folder.to_string()),
             finished: index + 1,
             total: new.len(),
             bytes_done: bytes_before,

@@ -352,6 +352,8 @@ export type ImportProgress =
     }
 
 export interface CopyProgress {
+  /** Where the files arrive, from the root of the library; null at the start. */
+  folder: string | null
   finished: number
   total: number
   bytes_done: number

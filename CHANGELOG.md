@@ -14,6 +14,7 @@ Par fonctionnalité, la plus récente en premier.
 - Rien ne peut être écrit ni supprimé sur le téléphone.
 - Le résumé donne le nombre de nouveaux fichiers par dossier, pour les dossiers ordinaires aussi.
 - Barres de progression de la comparaison et de la copie : total, fichier en cours, débit et temps restant.
+- Pendant la copie, l'écran donne le dossier d'arrivée et rappelle que la galerie se met à jour à la fin, après un scan automatique.
 
 ### Modifié
 - Les miniatures et la corbeille d'Android ne sont plus importées, même depuis une copie du téléphone faite sur le PC.

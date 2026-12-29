@@ -178,6 +178,7 @@ impl Importer {
                 .ok_or(NotStarted::NothingToCopy)?;
             state.status = ImportStatus::Copying {
                 progress: CopyProgress {
+                    folder: None,
                     finished: 0,
                     total: prepared.analysis.new.len(),
                     bytes_done: 0,

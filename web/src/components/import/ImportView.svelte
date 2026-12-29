@@ -125,6 +125,12 @@
       action={status.progress.checking ? 'Vérification de la copie' : 'Copie du fichier'}
     />
     <p>
+      {#if status.progress.folder}
+        Dossier d'arrivée, dans la bibliothèque : <strong>{status.progress.folder}</strong>.<br />
+      {/if}
+      Les photos apparaîtront dans la galerie à la fin de la copie, après un scan automatique.
+    </p>
+    <p>
       Chaque copie est relue et comparée à l'original. Vous pouvez regarder vos photos pendant ce
       temps, mais ne débranchez pas la source. Un téléphone doit rester déverrouillé.
     </p>
@@ -185,6 +191,10 @@
   p {
     margin: 0 0 1rem;
     color: var(--muted);
+  }
+
+  strong {
+    color: var(--text);
   }
 
   .error {

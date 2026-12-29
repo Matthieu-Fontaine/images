@@ -185,6 +185,16 @@ fn a_file_changed_since_the_analysis_is_refused_alone() {
 }
 
 #[test]
+fn the_progress_says_where_the_files_arrive() {
+    let import = Import::new(&[], &["usb/a.jpg"]);
+    let mut folders = Vec::new();
+    let report = import.copy_with(&never(), &mut |progress| folders.extend(progress.folder));
+    let arrival = report.unwrap().folder;
+    assert!(import.root.join(&arrival).is_dir());
+    assert!(!folders.is_empty() && folders.iter().all(|folder| *folder == arrival));
+}
+
+#[test]
 fn the_progress_tells_the_copy_from_its_check() {
     let usb = TestFolder::new();
     usb.write("usb/a.mp4", &vec![1; originals::BLOCK_BYTES * 2]);

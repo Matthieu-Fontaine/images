@@ -302,7 +302,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `GET /api/library-folders?path=` | Folders inside this one, even without photos |
 | `POST /api/moves/check` `{"folder","photos":[id]}` | For the summary: names taken, free names to offer, `.xmp` and `.aae` files left behind. Changes nothing |
 | `POST /api/moves` `{"folder","photos":[{"id","name"}]}` | Moves; `name` only when the user accepted another one. Answers with what moved, and why the rest did not |
-| `GET /api/import` | State of the import: `idle`, `analysing` with its progress, `ready` with the sources and the summary, `copying` with its progress, `done` with the report and what the analysis had left out, or `failed` |
+| `GET /api/import` | State of the import: `idle`, `analysing` with its progress, `ready` with the sources and the summary, `copying` with its progress and the folder where the files arrive, `done` with the report and what the analysis had left out, or `failed` |
 | `DELETE /api/import` | Closes the latest result. Nothing happens during an analysis or a copy |
 | `POST /api/import/analysis` `{"sources":[path]}` | Looks for what is new in these folders. Changes nothing |
 | `GET /api/import/phones` | Phones plugged into this computer: `id` and `name` |
