@@ -21,7 +21,12 @@
     if (progress.phase === 'videos') {
       return { label: 'Lecture des vidéos', value: progress.bytes_read, max: progress.bytes_total }
     }
-    const label = progress.phase === 'positions' ? 'Recherche des positions' : 'Lecture des photos'
+    const labels = {
+      positions: 'Recherche des positions',
+      reading: 'Lecture des photos',
+      details: 'Miniatures des vidéos',
+    }
+    const label = labels[progress.phase]
     return { label, value: progress.finished, max: progress.total }
   })
 </script>
@@ -36,6 +41,8 @@
       {:else if progress.phase === 'videos'}
         Vidéos : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'vidéo')},
         {fileSize(progress.bytes_read)} sur {fileSize(progress.bytes_total)}
+      {:else if progress.phase === 'details'}
+        Miniatures : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'vidéo')}
       {:else}
         Lecture : {progress.finished.toLocaleString('fr-FR')} sur {count(progress.total, 'photo')}
       {/if}
@@ -56,6 +63,14 @@
         {scanSummary(last)}
       {/if}
     </span>
+    {#if last?.outcome === 'completed' && last.without_ffmpeg > 0}
+      <span
+        class="missing"
+        title="Les vidéos se lisent sans lui, mais n'ont ni miniature ni date de tournage. Placez ffmpeg et ffprobe dans le dossier .local/ffmpeg de l'application, puis cliquez sur « Actualiser »."
+      >
+        FFmpeg introuvable : {count(last.without_ffmpeg, 'vidéo')} sans miniature
+      </span>
+    {/if}
     <button onclick={onstart}>
       {last?.outcome === 'interrupted' ? 'Reprendre' : 'Actualiser'}
     </button>
@@ -72,6 +87,10 @@
     gap: 0.75rem;
     color: var(--muted);
     font-size: 0.9rem;
+  }
+
+  .missing {
+    color: var(--warning);
   }
 
   progress {

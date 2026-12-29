@@ -38,6 +38,7 @@ export type Progress =
   | { phase: 'inventory'; found: number }
   | { phase: 'positions'; finished: number; total: number }
   | { phase: 'reading'; finished: number; total: number }
+  | { phase: 'details'; finished: number; total: number }
   | {
       phase: 'videos'
       finished: number
@@ -54,7 +55,13 @@ export interface Changes {
 }
 
 export type ScanEnd =
-  | { outcome: 'completed'; photos: Changes; videos: Changes }
+  | {
+      outcome: 'completed'
+      photos: Changes
+      videos: Changes
+      /** Videos without a date or a thumbnail, because FFmpeg is not installed. */
+      without_ffmpeg: number
+    }
   | { outcome: 'interrupted' }
   | { outcome: 'failed'; message: string }
 
@@ -87,6 +94,9 @@ export interface Photo {
   width: number | null
   height: number | null
   incomplete: boolean
+  /** Null for a photo, and for a video that FFmpeg could not read. */
+  duration_ms: number | null
+  has_thumbnail: boolean
 }
 
 /** A photo that has a position, in decimal degrees. */
@@ -105,7 +115,6 @@ export interface Problem {
 /** Files that are strictly identical. Sizes are in bytes. */
 export interface DuplicateGroup {
   hash: string
-  /** Videos have no thumbnail. */
   is_video: boolean
   copies: number
   /** Of one copy. */

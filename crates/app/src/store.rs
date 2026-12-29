@@ -4,6 +4,7 @@ mod duplicates;
 mod gallery;
 mod moves;
 mod positions;
+mod videos;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -23,16 +24,18 @@ pub use duplicates::{Duplicates, PhotoCopy};
 pub use gallery::{FileCounts, FolderGroup, GalleryPhoto, Group};
 pub use moves::PhotoPlace;
 pub use positions::{MapPhoto, PositionCounts};
+pub use videos::{UncheckedVideo, VideoDetails};
 
 /// Applied in order, once each. A migration that has been released is never
 /// edited: changing the schema means adding a file.
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     include_str!("store/migrations/0001_inventory.sql"),
     include_str!("store/migrations/0002_processing.sql"),
     include_str!("store/migrations/0003_moves_and_issues.sql"),
     include_str!("store/migrations/0004_gallery.sql"),
     include_str!("store/migrations/0005_positions.sql"),
     include_str!("store/migrations/0006_videos.sql"),
+    include_str!("store/migrations/0007_video_details.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +46,8 @@ pub enum StoreError {
     TooRecent,
     #[error("l'index contient un chemin non valide : {0}")]
     InvalidPath(String),
+    #[error("l'index contient une empreinte non valide : {0}")]
+    InvalidHash(String),
 }
 
 type Result<T> = std::result::Result<T, StoreError>;
@@ -139,7 +144,7 @@ impl Store {
     /// and the row created by the inventory disappears.
     ///
     /// Without `details`, as for videos, only its content and the date of the
-    /// file are known.
+    /// file are known. A video that has moved keeps what FFmpeg said about it.
     pub fn save_done(
         &self,
         photo: &PendingFile,
@@ -172,6 +177,7 @@ impl Store {
         }
 
         // Without a camera date, SQLite converts the file's date to local time.
+        let keeps_date = origin.is_some() && details.is_none();
         self.connection
             .prepare_cached(
                 "UPDATE photo SET
@@ -180,10 +186,14 @@ impl Store {
                      hash = ?2,
                      taken_at = coalesce(
                          ?3,
+                         iif(?7 AND taken_at_source <> 'file', taken_at, NULL),
                          strftime('%Y-%m-%dT%H:%M:%S',
                                   modified_ns / 1000000000, 'unixepoch', 'localtime'),
                          '1970-01-01T00:00:00'),
-                     taken_at_source = iif(?3 IS NULL, 'file', 'exif'),
+                     taken_at_source = CASE
+                         WHEN ?3 IS NOT NULL THEN 'exif'
+                         WHEN ?7 THEN taken_at_source
+                         ELSE 'file' END,
                      width = ?4,
                      height = ?5,
                      incomplete = ?6
@@ -195,7 +205,8 @@ impl Store {
                 details.and_then(|details| details.taken.as_ref().map(CaptureDate::as_str)),
                 details.map(|details| details.width),
                 details.map(|details| details.height),
-                details.is_some_and(|details| details.incomplete)
+                details.is_some_and(|details| details.incomplete),
+                keeps_date
             ])?;
         transaction.commit()?;
         Ok(match origin {
@@ -400,6 +411,9 @@ impl InventoryWriter<'_> {
                      latitude = NULL,
                      longitude = NULL,
                      position_checked = 0,
+                     duration_ms = NULL,
+                     has_thumbnail = 0,
+                     details_checked = 0,
                      last_seen_scan = excluded.last_seen_scan,
                      missing = 0",
             )?

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { contents, count, countOf, dateAndTime, fileName, fileSize, folderOf, localDateAndTime, quoted, weekTitle } from './text.ts'
+import { contents, count, countOf, dateAndTime, duration, fileName, fileSize, folderOf, localDateAndTime, quoted, weekTitle } from './text.ts'
 
 test('week titles only repeat what changes', () => {
   assert.equal(weekTitle('2025-07-14'), 'Semaine du 14 au 20 juillet 2025')
@@ -34,6 +34,13 @@ test('zero and one are singular', () => {
   assert.equal(count(1, 'photo'), '1 photo')
   // The separator is a narrow no-break space.
   assert.equal(count(1234, 'photo').replace(/\s/g, ' '), '1 234 photos')
+})
+
+test('durations look like those of a player', () => {
+  assert.equal(duration(400), '0:00')
+  assert.equal(duration(65_000), '1:05')
+  assert.equal(duration(59_600), '1:00')
+  assert.equal(duration(3_665_000), '1:01:05')
 })
 
 test('photos and videos are told apart, without the kind that is absent', () => {

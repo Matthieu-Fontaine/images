@@ -16,6 +16,8 @@ tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal
 rust-embed = { version = "8.14.0", features = ["mime-guess"] }
 # Turns our types into JSON and back.
 serde = { version = "1.0.230", features = ["derive"] }
+# Reads the answer of ffprobe. Already used by axum.
+serde_json = "1.0.157"
 # Walks folders. Version 3 is a very recent rewrite; 2 has years of use behind it.
 walkdir = "2.5"
 # Index. "bundled" compiles SQLite with the application: nothing to install.
@@ -32,8 +34,6 @@ renamore = "0.3.2"
 thiserror = "2"
 
 [dev-dependencies]
-# Inspects the JSON sent by the API.
-serde_json = "1.0.157"
 # Test folders that delete themselves.
 tempfile = "3"
 # Sends requests to the router without opening a network port.

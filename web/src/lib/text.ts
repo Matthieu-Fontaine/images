@@ -53,6 +53,14 @@ export function count(value: number, noun: string, plural = `${noun}s`): string 
   return `${numbers.format(value)} ${value < 2 ? noun : plural}`
 }
 
+/** `duration(65_000)` gives "1:05", and "1:01:05" beyond one hour. */
+export function duration(milliseconds: number): string {
+  const total = Math.round(milliseconds / 1000)
+  const two = (value: number) => String(value).padStart(2, '0')
+  const [hours, minutes, seconds] = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60]
+  return hours > 0 ? `${hours}:${two(minutes)}:${two(seconds)}` : `${minutes}:${two(seconds)}`
+}
+
 /** `contents(15, 3)`, of which 3 videos, gives "12 photos et 3 vidéos". */
 export function contents(total: number, videos: number): string {
   if (videos === 0) return count(total, 'photo')

@@ -10,6 +10,7 @@ use photo_core::inventory::JOURNAL_FOLDER;
 use serde::Serialize;
 
 use crate::arrange;
+use crate::ffmpeg::VideoReader;
 use crate::scan::processing::ProcessingSummary;
 use crate::scan::{self, Location, Progress, ScanError, ScanSummary};
 use crate::store::Store;
@@ -26,9 +27,16 @@ pub struct ScanStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum ScanEnd {
-    Completed { photos: Changes, videos: Changes },
+    Completed {
+        photos: Changes,
+        videos: Changes,
+        /// Videos without a date or a thumbnail, for want of FFmpeg.
+        without_ffmpeg: usize,
+    },
     Interrupted,
-    Failed { message: String },
+    Failed {
+        message: String,
+    },
 }
 
 /// What a scan brought, for one kind of files. Those that could not be read or
@@ -52,8 +60,13 @@ impl From<&ProcessingSummary> for Changes {
     }
 }
 
+/// Finds FFmpeg, if it is installed.
+pub type FindReader = fn() -> Option<Box<dyn VideoReader>>;
+
 pub struct Scanner {
     data_dir: PathBuf,
+    /// Called at each scan: installing FFmpeg requires no restart.
+    find_reader: FindReader,
     status: Arc<Mutex<ScanStatus>>,
     stop: Arc<AtomicBool>,
     busy: Arc<AtomicBool>,
@@ -72,9 +85,10 @@ impl Drop for Reservation {
 }
 
 impl Scanner {
-    pub fn new(data_dir: &Path) -> Self {
+    pub fn new(data_dir: &Path, find_reader: FindReader) -> Self {
         Self {
             data_dir: data_dir.to_owned(),
+            find_reader,
             status: Arc::default(),
             stop: Arc::default(),
             busy: Arc::default(),
@@ -108,12 +122,12 @@ impl Scanner {
         lock(&self.status).progress = Some(Progress::Inventory { found: 0 });
         self.stop.store(false, Ordering::Relaxed);
 
-        let data_dir = self.data_dir.clone();
+        let (data_dir, find_reader) = (self.data_dir.clone(), self.find_reader);
         let (status, stop) = (Arc::clone(&self.status), Arc::clone(&self.stop));
         let thread = thread::spawn(move || {
             // Without this, a bug would leave the interface waiting for ever.
             let result = panic::catch_unwind(AssertUnwindSafe(|| {
-                scan_library(&root, &data_dir, &stop, &status)
+                scan_library(&root, &data_dir, find_reader, &stop, &status)
             }));
             let end = result.unwrap_or_else(|_| ScanEnd::Failed {
                 message: "erreur interne pendant le scan".to_owned(),
@@ -149,6 +163,7 @@ impl Scanner {
 fn scan_library(
     root: &Path,
     data_dir: &Path,
+    find_reader: FindReader,
     stop: &AtomicBool,
     status: &Mutex<ScanStatus>,
 ) -> ScanEnd {
@@ -156,7 +171,8 @@ fn scan_library(
     let result = Location::new(root, data_dir).and_then(|location| {
         // Its own connection: the interface keeps reading through another one.
         let mut store = Store::open(data_dir)?;
-        let summary = scan::run(&mut store, &location, stop, &mut show)?;
+        let reader = find_reader();
+        let summary = scan::run(&mut store, &location, reader.as_deref(), stop, &mut show)?;
         // The scan has found the photos wherever they are. This only completes
         // the history of moves, so an error is reported without failing the scan.
         if let Err(error) = arrange::recover(root) {
@@ -180,6 +196,7 @@ fn describe(summary: &ScanSummary) -> ScanEnd {
     ScanEnd::Completed {
         photos: (&summary.processing).into(),
         videos: (&summary.videos).into(),
+        without_ffmpeg: summary.without_ffmpeg,
     }
 }
 
@@ -208,7 +225,7 @@ mod tests {
         fixture
             .library
             .write("a.jpg", &TestPhoto::new(60, 40).jpeg());
-        let scanner = Scanner::new(fixture.data.path());
+        let scanner = Scanner::new(fixture.data.path(), || None);
 
         assert!(scanner.start(fixture.root.clone()));
         let photos = |added, modified, moved| ScanEnd::Completed {
@@ -218,6 +235,7 @@ mod tests {
                 moved,
             },
             videos: Changes::default(),
+            without_ffmpeg: 0,
         };
         assert_eq!(wait(&scanner), photos(1, 0, 0));
 
@@ -243,7 +261,7 @@ mod tests {
         fixture.library.write("b.mp4", b"another video");
         fixture.library.write("empty.mp4", b"");
 
-        let scanner = Scanner::new(fixture.data.path());
+        let scanner = Scanner::new(fixture.data.path(), || None);
         scanner.start(fixture.root.clone());
         let added = |added| Changes {
             added,
@@ -252,6 +270,7 @@ mod tests {
         let expected = ScanEnd::Completed {
             photos: added(1),
             videos: added(2),
+            without_ffmpeg: 2,
         };
         assert_eq!(wait(&scanner), expected);
     }
@@ -259,7 +278,7 @@ mod tests {
     #[test]
     fn a_scan_and_another_operation_exclude_each_other() {
         let fixture = Fixture::new(&[]);
-        let scanner = Scanner::new(fixture.data.path());
+        let scanner = Scanner::new(fixture.data.path(), || None);
         let reservation = scanner.reserve().unwrap();
         assert!(scanner.reserve().is_none());
         assert!(!scanner.start(fixture.root.clone()));
@@ -277,7 +296,7 @@ mod tests {
         let journal = format!("{JOURNAL_FOLDER}/journal.sqlite");
         fixture.library.write(&journal, b"this is not a database");
         let before = fixture.library.snapshot();
-        let scanner = Scanner::new(fixture.data.path());
+        let scanner = Scanner::new(fixture.data.path(), || None);
         scanner.start(fixture.root.clone());
         assert!(matches!(wait(&scanner), ScanEnd::Completed { .. }));
         assert_eq!(fixture.problems()[0].path, JOURNAL_FOLDER);
@@ -287,7 +306,7 @@ mod tests {
     #[test]
     fn unreachable_library_is_reported() {
         let fixture = Fixture::new(&[]);
-        let scanner = Scanner::new(fixture.data.path());
+        let scanner = Scanner::new(fixture.data.path(), || None);
         scanner.start(fixture.root.join("unplugged"));
         assert!(matches!(wait(&scanner), ScanEnd::Failed { .. }));
     }
@@ -299,7 +318,7 @@ mod tests {
             let photo = TestPhoto::new(600 + index, 400).jpeg();
             fixture.library.write(&format!("{index}.jpg"), &photo);
         }
-        let scanner = Scanner::new(fixture.data.path());
+        let scanner = Scanner::new(fixture.data.path(), || None);
         assert!(scanner.start(fixture.root.clone()));
         assert!(!scanner.start(fixture.root.clone()));
 

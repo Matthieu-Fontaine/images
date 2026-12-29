@@ -1,7 +1,8 @@
 //! Scan of a library: the inventory, the search for positions, the processing of
-//! pending photos, then the reading of new videos.
+//! pending photos, the reading of new videos, then their description by FFmpeg.
 
 mod background;
+mod details;
 mod positions;
 mod processing;
 mod videos;
@@ -15,9 +16,11 @@ use photo_core::inventory::{Change, JOURNAL_FOLDER, compare};
 
 use serde::Serialize;
 
+use crate::ffmpeg::VideoReader;
 use crate::originals::{self, Found};
 use crate::store::{Store, StoreError};
 
+use details::describe_videos;
 use positions::search_positions;
 use processing::{ProcessingSummary, process_pending};
 use videos::{VideoProgress, process_videos};
@@ -149,6 +152,11 @@ pub enum Progress {
         bytes_read: u64,
         bytes_total: u64,
     },
+    /// Looking for the date and an image of each video.
+    Details {
+        finished: usize,
+        total: usize,
+    },
 }
 
 #[derive(Debug)]
@@ -159,19 +167,29 @@ pub struct ScanSummary {
     /// Photos only.
     pub processing: ProcessingSummary,
     pub videos: ProcessingSummary,
+    /// Videos left to describe because this scan was stopped.
+    pub details_remaining: usize,
+    /// Videos that could not be described because FFmpeg is not installed.
+    pub without_ffmpeg: usize,
 }
 
 impl ScanSummary {
     /// Whether something is left for the next scan because this one was stopped.
     pub fn is_partial(&self) -> bool {
-        self.positions_remaining + self.processing.remaining + self.videos.remaining > 0
+        self.positions_remaining
+            + self.processing.remaining
+            + self.videos.remaining
+            + self.details_remaining
+            > 0
     }
 }
 
 /// Runs a whole scan. Setting `stop` ends it early; the next one resumes.
+/// `reader` is `None` when FFmpeg is not installed.
 pub fn run(
     store: &mut Store,
     location: &Location,
+    reader: Option<&dyn VideoReader>,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<ScanSummary, ScanError> {
@@ -199,11 +217,23 @@ pub fn run(
             bytes_total,
         });
     })?;
+    let (details_remaining, without_ffmpeg) = match reader {
+        Some(reader) => {
+            let remaining =
+                describe_videos(store, location, reader, stop, &mut |finished, total| {
+                    progress(Progress::Details { finished, total });
+                })?;
+            (remaining, 0)
+        }
+        None => (0, store.unchecked_videos(&location.root_name)?.len()),
+    };
     Ok(ScanSummary {
         inventory,
         positions_remaining,
         processing,
         videos,
+        details_remaining,
+        without_ffmpeg,
     })
 }
 
@@ -305,7 +335,7 @@ pub(crate) mod tests {
 
         pub fn scan(&mut self) -> ScanSummary {
             let (location, stop) = (self.location(), AtomicBool::new(false));
-            run(&mut self.store, &location, &stop, &mut |_| {}).unwrap()
+            run(&mut self.store, &location, None, &stop, &mut |_| {}).unwrap()
         }
 
         pub fn inventory(&mut self) -> Result<InventorySummary, ScanError> {

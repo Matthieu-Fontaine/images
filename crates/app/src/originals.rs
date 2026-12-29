@@ -167,6 +167,20 @@ pub fn read_blocks(
     }
 }
 
+/// Where a file is on the disk, for a program that reads it by itself. It must
+/// still be the one the index knows.
+pub fn unchanged_file(
+    root: &Path,
+    path: &RelativePath,
+    known: FileStamp,
+) -> Result<PathBuf, IssueReason> {
+    let (native, metadata) = locate(root, path)?;
+    if stamp_from(&metadata).map_err(IssueReason::Unreadable)? != known {
+        return Err(IssueReason::ChangedSinceScan);
+    }
+    Ok(native)
+}
+
 /// Reads `length` bytes from `start`, for the player of the interface. The file
 /// must still be the one the index knows: its size and date are compared, since
 /// computing its hash again would take minutes.
@@ -207,6 +221,14 @@ fn open_photo(root: &Path, path: &RelativePath) -> Result<File, IssueReason> {
 
 /// The file, open for reading only, and what its folder says about it.
 fn open(root: &Path, path: &RelativePath) -> Result<(File, Metadata), IssueReason> {
+    let (native, metadata) = locate(root, path)?;
+    // File::open gives read-only access.
+    let file = File::open(&native).map_err(IssueReason::Unreadable)?;
+    Ok((file, metadata))
+}
+
+/// Checks that the file can be opened, without doing it.
+fn locate(root: &Path, path: &RelativePath) -> Result<(PathBuf, Metadata), IssueReason> {
     let native = path.under(root);
 
     // The file may have changed nature since the inventory, so check again
@@ -219,10 +241,7 @@ fn open(root: &Path, path: &RelativePath) -> Result<(File, Metadata), IssueReaso
     if is_cloud_only(&metadata) {
         return Err(IssueReason::NotDownloaded);
     }
-
-    // File::open gives read-only access.
-    let file = File::open(&native).map_err(IssueReason::Unreadable)?;
-    Ok((file, metadata))
+    Ok((native, metadata))
 }
 
 /// Reads an open file, refusing a mix of two versions if another program is

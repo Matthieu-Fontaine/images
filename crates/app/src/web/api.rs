@@ -479,7 +479,7 @@ mod tests {
         pub fn new() -> Self {
             let fixture = Fixture::new(&[]);
             let data_dir = fixture.data.path();
-            let scanner = Arc::new(Scanner::new(data_dir));
+            let scanner = Arc::new(Scanner::new(data_dir, || None));
             let store = Store::open(data_dir).unwrap();
             let state = AppState::new(store, Arc::clone(&scanner), data_dir);
             Self {

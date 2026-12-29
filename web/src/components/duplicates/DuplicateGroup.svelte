@@ -32,10 +32,11 @@
 
 <details bind:open>
   <summary>
-    {#if group.is_video}
-      <span class="preview video">Vidéo</span>
-    {:else if broken}
-      <span class="preview">Miniature absente</span>
+    {#if broken}
+      <!-- Usual for a video: FFmpeg may be absent, or unable to read it. -->
+      <span class={['preview', { video: group.is_video }]}>
+        {group.is_video ? 'Vidéo' : 'Miniature absente'}
+      </span>
     {:else}
       <!-- One preview for all the copies: their content is the same. -->
       <img

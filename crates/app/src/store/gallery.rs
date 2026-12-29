@@ -24,6 +24,9 @@ pub struct GalleryPhoto {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub incomplete: bool,
+    /// Only for a video, if FFmpeg could tell.
+    pub duration_ms: Option<i64>,
+    pub has_thumbnail: bool,
 }
 
 /// Files of one kind present on the disk, by what became of them.
@@ -154,7 +157,8 @@ impl Store {
     /// Photos and videos of the week starting on this Monday, most recent first.
     pub fn photos_of_week(&self, root: &str, monday: &str) -> Result<Vec<GalleryPhoto>> {
         self.photos(
-            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND status = 'done' AND missing = 0 AND week = ?2
@@ -167,7 +171,8 @@ impl Store {
     /// Photos and videos directly in this folder, most recent first.
     pub fn photos_of_folder(&self, root: &str, folder: &str) -> Result<Vec<GalleryPhoto>> {
         self.photos(
-            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND status = 'done' AND missing = 0 AND folder = ?2
@@ -180,7 +185,8 @@ impl Store {
     /// These photos, most recent first, without those no longer displayed.
     pub fn photos_by_id(&self, root: &str, ids: &[i64]) -> Result<Vec<GalleryPhoto>> {
         let mut statement = self.connection.prepare_cached(
-            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
              FROM photo
              WHERE library_id = (SELECT id FROM library WHERE root = ?1)
                AND kind = 'photo' AND status = 'done' AND missing = 0 AND id = ?2",
@@ -244,16 +250,20 @@ impl Store {
 }
 
 fn gallery_photo(row: &Row) -> rusqlite::Result<GalleryPhoto> {
+    let is_video = row.get::<_, String>("kind")? == "video";
     Ok(GalleryPhoto {
         id: row.get("id")?,
         path: row.get("path")?,
-        is_video: row.get::<_, String>("kind")? == "video",
+        is_video,
         hash: row.get("hash")?,
         taken_at: row.get("taken_at")?,
         date_is_estimated: row.get::<_, String>("taken_at_source")? == "file",
         width: row.get("width")?,
         height: row.get("height")?,
         incomplete: row.get("incomplete")?,
+        duration_ms: row.get("duration_ms")?,
+        // A photo without a thumbnail is a problem, and is not in the gallery.
+        has_thumbnail: !is_video || row.get("has_thumbnail")?,
     })
 }
 

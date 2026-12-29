@@ -1,6 +1,7 @@
 //! Entry point: starts the local web server, or runs a scan from the terminal.
 
 mod arrange;
+mod ffmpeg;
 mod media;
 mod originals;
 mod scan;
@@ -21,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::net::TcpListener;
 
+use crate::ffmpeg::{Ffmpeg, VideoReader};
 use crate::scan::{Location, Progress, ScanSummary, Scanner};
 use crate::store::Store;
 use crate::web::AppState;
@@ -69,7 +71,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
 
     let data_dir = prepare_data_dir()?;
     let store = Store::open(&data_dir)?;
-    let scanner = Arc::new(Scanner::new(&data_dir));
+    let scanner = Arc::new(Scanner::new(&data_dir, find_reader));
     // Takes into account what changed on disk while the application was closed.
     if let Some(root) = store.selected_library()? {
         scanner.start(PathBuf::from(root));
@@ -101,6 +103,10 @@ fn port() -> Result<u16, Box<dyn Error>> {
     }
 }
 
+fn find_reader() -> Option<Box<dyn VideoReader>> {
+    Some(Box::new(Ffmpeg::find()?))
+}
+
 fn prepare_data_dir() -> io::Result<PathBuf> {
     let data_dir =
         env::var_os("PHOTO_DATA_DIR").map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from);
@@ -124,45 +130,60 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     let mut store = Store::open(&data_dir)?;
     store.select_library(location.root_name())?;
 
-    let summary = scan::run(&mut store, &location, stop, &mut |progress| {
-        match progress {
-            Progress::Inventory { found } => print!("\rInventaire         : {found}"),
-            Progress::Positions { finished: 1, total } => {
-                print!("\nPositions          : 1 / {total}");
+    let reader = find_reader();
+    let summary = scan::run(
+        &mut store,
+        &location,
+        reader.as_deref(),
+        stop,
+        &mut |progress| {
+            match progress {
+                Progress::Inventory { found } => print!("\rInventaire         : {found}"),
+                Progress::Positions { finished: 1, total } => {
+                    print!("\nPositions          : 1 / {total}");
+                }
+                Progress::Positions { finished, total } => {
+                    print!("\rPositions          : {finished} / {total}");
+                }
+                Progress::Reading { finished: 1, total } => {
+                    print!("\nLecture            : 1 / {total}");
+                }
+                Progress::Reading { finished, total } => {
+                    print!("\rLecture            : {finished} / {total}");
+                }
+                Progress::Videos {
+                    finished,
+                    total,
+                    bytes_read,
+                    bytes_total,
+                } => {
+                    // On the line of the photos, wiped by the spaces.
+                    let megabytes = |bytes: u64| bytes / (1024 * 1024);
+                    print!(
+                        "\rVidéos             : {finished} / {total} ({} / {} Mo)   ",
+                        megabytes(bytes_read),
+                        megabytes(bytes_total)
+                    );
+                }
+                Progress::Details { finished: 1, total } => {
+                    print!("\nMiniatures vidéos  : 1 / {total}");
+                }
+                Progress::Details { finished, total } => {
+                    print!("\rMiniatures vidéos  : {finished} / {total}");
+                }
             }
-            Progress::Positions { finished, total } => {
-                print!("\rPositions          : {finished} / {total}");
-            }
-            Progress::Reading { finished: 1, total } => {
-                print!("\nLecture            : 1 / {total}");
-            }
-            Progress::Reading { finished, total } => {
-                print!("\rLecture            : {finished} / {total}");
-            }
-            Progress::Videos {
-                finished,
-                total,
-                bytes_read,
-                bytes_total,
-            } => {
-                // On the line of the photos, wiped by the spaces.
-                let megabytes = |bytes: u64| bytes / (1024 * 1024);
-                print!(
-                    "\rVidéos             : {finished} / {total} ({} / {} Mo)   ",
-                    megabytes(bytes_read),
-                    megabytes(bytes_total)
-                );
-            }
-        }
-        // Shown at once, since the line is not finished. Only cosmetic.
-        let _ = io::stdout().flush();
-    })?;
+            // Shown at once, since the line is not finished. Only cosmetic.
+            let _ = io::stdout().flush();
+        },
+    )?;
     let partial = summary.is_partial();
     let ScanSummary {
         inventory,
         positions_remaining,
         processing,
         videos,
+        details_remaining,
+        without_ffmpeg,
     } = summary;
 
     println!();
@@ -170,6 +191,9 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     println!("Fichiers modifiés  : {}", inventory.modified);
     println!("Fichiers nouveaux  : {}", inventory.new);
     println!("Vidéos lues        : {}", videos.done);
+    if without_ffmpeg > 0 {
+        println!("Sans miniature     : {without_ffmpeg} vidéos, car FFmpeg est introuvable");
+    }
     println!("Fichiers déplacés  : {}", processing.moved + videos.moved);
     println!(
         "Introuvables       : {}",
@@ -187,9 +211,9 @@ fn scan_folder(folder: &Path, stop: &AtomicBool) -> Result<(), Box<dyn Error>> {
     }
     if partial {
         println!(
-            "Scan interrompu : {} positions restent à chercher, {} photos et {} vidéos à lire. \
-             Relancez la commande pour reprendre.",
-            positions_remaining, processing.remaining, videos.remaining
+            "Scan interrompu : {} positions restent à chercher, {} photos et {} vidéos à lire, \
+             {} miniatures de vidéos à faire. Relancez la commande pour reprendre.",
+            positions_remaining, processing.remaining, videos.remaining, details_remaining
         );
     }
     Ok(())

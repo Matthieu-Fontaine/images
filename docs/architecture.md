@@ -8,6 +8,7 @@ What the user needs is in [cahier-des-charges.md](cahier-des-charges.md), and th
 crates/core/   photo-core: pure domain logic (types, scan rules, date choice)
 crates/app/    photo-app: everything that touches the outside world
   originals    reads the user's files, and nothing else
+  ffmpeg       asks FFmpeg about videos, if it is installed
   arrange      moves the user's files when asked, with a journal
   store        SQLite index
   media        capture date, decoding, thumbnail creation; works on bytes only
@@ -38,7 +39,8 @@ web/           Svelte + TypeScript interface
 
    - A JPEG file whose end is missing is processed, since its beginning is visible, but listed as incomplete. The decoder alone would hide it. Damage in the middle of a file is not detected.
 4. **Videos**: hashed one at a time, block by block, after the photos. Nothing is decoded: their date is that of the file. See [Videos](#videos).
-5. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
+5. **Details of the videos**: date, duration and image of each video never looked at, one at a time, if FFmpeg is installed.
+6. **Moves**, recognised while saving each result: a missing photo and a new one with the same hash are the same photo, moved or renamed. Its row keeps its identity and takes the new path. If the original is still present, the new file is a copy, not a move. A photo already known at that path keeps its own identity. A photo moved *and* modified between two scans cannot be recognised.
 
 The date is the EXIF capture date, kept as the camera's local time. Without one, the file's modification date is used and marked as such.
 
@@ -73,7 +75,7 @@ Measured on the development PC with 35,000 located photos: first circles after 2
 
 ## Videos
 
-*In progress: see [plan-videos.md](plan-videos.md). Designed for a PC; the Raspberry Pi has not been considered.* The gallery, the map and the search for positions still ask for photos only.
+*See [plan-videos.md](plan-videos.md). Designed for a PC; the Raspberry Pi has not been considered.* The map and the search for positions still ask for photos only.
 
 - **Index**: videos are rows of the `photo` table, told apart by `kind`. What is missing, moved or identical follows the same rules.
 - **Reading**: `originals::read_blocks`, 1 MB at a time, because a video can weigh more than the memory. A stop takes effect inside a video, which is then read again from its beginning.
@@ -81,11 +83,25 @@ Measured on the development PC with 35,000 located photos: first circles after 2
 - **Counts**: `Store::file_counts` sorts the files present on the disk, photos and videos apart, into ready, unread and failed. The page shows the first out of the sum of the three, and `lib/totals.ts` explains the difference. What a scan added is counted from what it read, not from its inventory: a scan that completes an interrupted one finds nothing new on the disk.
 - **Empty files**: reported as problems. They are all identical, and would otherwise form a group of duplicates.
 
+- **Playback**: by the browser, from `/api/videos/{hash}`. An answer holds at most 4 MB, even if the browser asked for everything: it then asks for what follows. This needs no streaming library, and memory use does not depend on the size of the video. A request without a range is refused. The size and date must be those of the index; computing the hash again would take minutes. Nothing is kept in the browser's cache (`no-store`).
+- **Formats**: MOV is announced as `video/mp4`, because browsers refuse `video/quicktime` by its name. When a video does not play, the page asks for its first byte, to tell an absent disk from an unknown format.
+
+### FFmpeg
+
+A separate program, found in `.local/ffmpeg` (or its `bin` folder, as in the Windows archive), else in the `PATH`. `PHOTO_FFMPEG_DIR` replaces the first folder. It is looked for at each scan, so installing it needs no restart.
+
+- **Optional**: without it, the scan ends normally and says how many videos have no thumbnail. `details_checked` is separate from `status`, so the next scan with FFmpeg completes them without hashing them again.
+- **Originals**: FFmpeg gets the path of the original, opens it for reading and answers through a pipe. It is never given a file to write. `-protocol_whitelist file` stops a file that is really a playlist from reaching the Internet.
+- **Limits**: 60 seconds, then it is stopped; a requested stop does it at once. A video it cannot read is marked as checked, without details, until it changes.
+- **Image**: taken at a tenth of the video, 3 seconds at most, since the first one is often black. It then becomes a thumbnail like that of a photo.
+- **Date**: iPhones write the local time, which is preferred. Most others write universal time, converted to the time zone of the computer: a video filmed abroad can be shifted. Dates before 1990 come from a clock never set.
+- **Tests**: the scan is tested with a fake reader. The test with the real FFmpeg must be asked for: `cargo test -- --ignored`.
+
 Measured with two generated videos of 1.5 GB just written, so probably still in the system's cache: 3 GB in 2.4 s and 11 MB of memory. On a real disk, the disk sets the pace.
 
 ## Moves
 
-The only feature that changes the user's files. It moves photos within the library and deletes nothing, not even an empty folder. Videos, whole folders and renaming alone are not covered. `.xmp` and `.aae` files next to a photo stay where they are, since rule 9 protects them, and the summary says so.
+The only feature that changes the user's files. It moves photos and videos within the library and deletes nothing, not even an empty folder. Whole folders and renaming alone are not covered. Below, "photo" also means a video. `.xmp` and `.aae` files next to a photo stay where they are, since rule 9 protects them, and the summary says so.
 
 The logic is split as follows:
 
@@ -160,6 +176,8 @@ A scan and a move exclude each other: both take the same reservation (`Scanner::
 | Undo | Any move of the history | The latest one only |
 | Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
 | Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
+| Playback of videos | Pieces of 4 MB | Streaming the file: one more library; the whole file: too much memory |
+| Details of videos | FFmpeg, installed apart and optional | Decoders in Rust: none known for all these formats |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
 | Gallery | Two tabs: timeline loaded week by week, and folders | Loading everything: slow with 100,000 photos |
 | Full-size view | The original file | A reduced copy: less sharp, and more to store |
@@ -180,7 +198,7 @@ The server listens on `127.0.0.1` only, which stops other machines but not a mal
 
 ## API
 
-All answers are JSON, except thumbnails. Errors have the form `{"error": "message for the user"}`.
+All answers are JSON, except thumbnails, photos and videos. Errors have the form `{"error": "message for the user"}`.
 
 | Request | Purpose |
 |---|---|
@@ -188,8 +206,8 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
-| `GET /api/weeks`, `GET /api/folders` | Groups with their number of photos; a week is named by its Monday. Folders also give the photos not read yet |
-| `GET /api/photos?week=` or `?folder=` | Photos of one group |
+| `GET /api/weeks`, `GET /api/folders` | Groups with their number of files, and of videos among them; a week is named by its Monday. Folders also give the files not read yet |
+| `GET /api/photos?week=` or `?folder=` | Photos and videos of one group |
 | `GET /api/map` | Position and hash of every photo that has one and can be displayed |
 | `POST /api/map/photos` `{"photos":[id]}` | These photos, latest first. Changes nothing |
 | `GET /api/problems` | Unreadable, damaged or inaccessible files |
@@ -203,6 +221,7 @@ All answers are JSON, except thumbnails. Errors have the form `{"error": "messag
 | `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |
 | `GET /api/thumbnails/{hash}` | Thumbnail, cached for ever by the browser |
 | `GET /api/originals/{hash}` | The photo itself, read from the library; refused if it changed since the scan |
+| `GET /api/videos/{hash}` with `Range` | A piece of the video, 4 MB at most; refused if it changed since the scan |
 
 The page names photos by their identifier in the index, never by a path on the disk. The folder is found on the disk first, to keep its real name: for Windows, "été" is also "Été".
 
@@ -272,10 +291,11 @@ npm run dev      # with the Rust application running, updates the page at each c
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --workspace -- --ignored    # with FFmpeg installed
 cargo run -p photo-app                  # http://127.0.0.1:8420
 cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```
 
-`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, and `PHOTO_PORT` replaces 8420. Set both to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
+`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces `.local/ffmpeg`. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
 
 For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

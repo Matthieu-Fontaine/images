@@ -99,7 +99,7 @@ Liste des points mis de côté, à compléter au fil du travail. Rien n'est comm
 
 ### Vidéos
 - [ ] **Anciens formats** (avi, mpg, wmv, mov MJPEG, H.263 ; 430 vidéos) : le navigateur ne les lit pas. Conversion temporaire, sans toucher aux originaux : à décider.
-- [ ] **HEVC** (710 vidéos) : vérifier que le navigateur du PC les lit.
+- [ ] **HEVC** (710 vidéos) : une vidéo d'essai se lit dans Edge sur le PC. À vérifier avec de vraies vidéos.
 - [ ] **Structure inhabituelle ou abîmée** (17 vidéos) : à regarder au cas par cas.
 - [ ] **Carte** : y ajouter les vidéos qui ont une position, environ 950.
 - [ ] **Heure de tournage** : souvent notée en UTC, elle peut être décalée pour une vidéo tournée à l'étranger.

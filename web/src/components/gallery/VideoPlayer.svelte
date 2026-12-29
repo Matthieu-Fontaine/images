@@ -24,7 +24,8 @@
   async function explain() {
     try {
       await checkVideo(video)
-      problem = "Ce navigateur ne sait pas lire le format de cette vidéo. Le fichier n'est pas en cause : ouvrez-le depuis l'explorateur."
+      problem =
+        "Ce navigateur ne peut pas lire cette vidéo : il ne connaît pas son format, ou le fichier est abîmé. Essayez de l'ouvrir depuis l'explorateur."
     } catch (failure) {
       problem = (failure as Error).message
     }

@@ -533,7 +533,7 @@ mod tests {
 
     fn nothing_new() -> Value {
         let none = json!({ "added": 0, "modified": 0, "moved": 0 });
-        json!({ "outcome": "completed", "photos": none, "videos": none })
+        json!({ "outcome": "completed", "photos": none, "videos": none, "without_ffmpeg": 0 })
     }
 
     #[tokio::test]
@@ -750,7 +750,9 @@ mod tests {
         assert_eq!(answer["moved"], json!([video]));
         assert_eq!(id(&app, "Noël/film.MP4"), video);
         // The video is not read again: it would take long.
-        assert_eq!(rescan(&app).await, nothing_new());
+        let mut last = rescan(&app).await;
+        last["without_ffmpeg"] = json!(0);
+        assert_eq!(last, nothing_new());
 
         let undo = format!("/api/history/{}/undo", answer["operation"]);
         let (_, answer) = post(&app, &undo, json!({})).await;
