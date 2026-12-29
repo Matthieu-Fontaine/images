@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
 
   import DuplicateList from './components/duplicates/DuplicateList.svelte'
+  import FacesView from './components/faces/FacesView.svelte'
   import FolderPicker from './components/library/FolderPicker.svelte'
   import FolderView from './components/folders/FolderView.svelte'
   import ImportView from './components/import/ImportView.svelte'
@@ -42,6 +43,8 @@
   let selected = $state.raw<ReadonlySet<number>>()
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
+  /** Group open in the "Visages" tab. */
+  let openGroup = $state<number>()
   let latestMove = $state.raw<LatestMove | null>(null)
   /** The map is loaded on first use, then only hidden: it is slow to build, and
       the user finds it again as they left it. */
@@ -169,6 +172,7 @@
     latestMove = null
     arranging.lastFolder = undefined
     openFolder = ''
+    openGroup = undefined
     importSources = []
     mapOpened = false
     mapPlace = null
@@ -228,6 +232,8 @@
                 {revision}
                 phase={status.scan.progress?.phase}
               />
+            {:else if view === 'faces'}
+              <FacesView {revision} bind:open={openGroup} />
             {:else if view === 'duplicates'}
               <DuplicateList scan={status.scan} {revision} />
             {:else if view === 'import'}

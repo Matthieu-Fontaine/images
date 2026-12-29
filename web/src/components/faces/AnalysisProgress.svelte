@@ -1,0 +1,100 @@
+<!-- How far the search for faces has got. -->
+<script lang="ts">
+  import { untrack } from 'svelte'
+
+  import type { FaceAnalysis } from '../../lib/api'
+  import { pace, remaining, withSample, type Sample } from '../../lib/pace'
+  import { count, countOf } from '../../lib/text'
+
+  interface Props {
+    /** A new object at each answer of the server. */
+    analysis: Extract<FaceAnalysis, { state: 'running' | 'grouping' }>
+    /** Groups are already shown under this. */
+    known: boolean
+    onstop: () => void
+  }
+  let { analysis, known, onstop }: Props = $props()
+
+  let samples = $state.raw<Sample[]>([])
+  // Runs at each answer, even if nothing has moved: the pace must then go down.
+  $effect(() => {
+    if (analysis.state !== 'running' || analysis.total === 0) return
+    const sample = { at: Date.now(), done: analysis.finished }
+    untrack(() => (samples = withSample(samples, sample)))
+  })
+
+  /** Until the server has finished the photo it was looking at. */
+  let stopping = $state(false)
+
+  const facts = $derived.by(() => {
+    if (analysis.state === 'grouping') return 'Les visages qui se ressemblent sont réunis.'
+    const { finished, total, faces } = analysis
+    if (total === 0) return 'Préparation…'
+    return [
+      finished === total ? count(total, 'photo') : countOf(finished, total, 'photo'),
+      count(faces, 'visage trouvé', 'visages trouvés'),
+      remaining(total - finished, pace(samples)),
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  })
+  const title = $derived.by(() => {
+    if (analysis.state === 'grouping') return 'Regroupement des visages'
+    return known ? 'Recherche des visages dans les nouvelles photos' : 'Recherche des visages'
+  })
+</script>
+
+<section aria-label={title}>
+  <div class="line">
+    <strong>{title}</strong>
+    <button
+      disabled={stopping}
+      onclick={() => {
+        stopping = true
+        onstop()
+      }}
+    >
+      {stopping ? 'Arrêt…' : 'Arrêter'}
+    </button>
+  </div>
+  {#if analysis.state === 'running' && analysis.total > 0}
+    <progress max={analysis.total} value={analysis.finished} aria-label="Photos analysées"></progress>
+  {:else}
+    <progress aria-label={title}></progress>
+  {/if}
+  <p>{facts}</p>
+</section>
+
+<style>
+  section {
+    margin-top: 0.4rem;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--side);
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+  }
+
+  strong {
+    flex: 1;
+  }
+
+  progress {
+    width: 100%;
+    margin: 0.8rem 0 0.5rem;
+  }
+
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+    /* The figures change every second: they must not shake. */
+    font-variant-numeric: tabular-nums;
+  }
+</style>

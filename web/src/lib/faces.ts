@@ -1,0 +1,114 @@
+// The "Visages" tab: which groups to show, and what to say of the analysis.
+
+import type { Area, FaceGroup, FaceStatus, Photo } from './api.ts'
+import { shapeOf, type ShapedGroup } from './layout.ts'
+import { count } from './text.ts'
+
+/** Smaller groups are often mistakes or passers-by: shown on request. */
+const LARGE_GROUP = 4
+/** Unless there would be almost nothing to see. */
+const FIRST_GROUPS = 8
+
+/** Measured on an ordinary computer, with photos of 12 megapixels. */
+const SECONDS_PER_PHOTO = 0.35
+
+/** Each keeps the order of the list. */
+export function splitGroups(groups: FaceGroup[]) {
+  const others = groups.filter(({ name }) => name === null)
+  return {
+    named: groups.filter(({ name }) => name !== null),
+    toName: others.filter(({ photos }) => photos > 1),
+    /** In a single photo: faces that look like no other. */
+    alone: others.filter(({ photos }) => photos === 1),
+  }
+}
+
+/** How many groups without a name are shown at first, the largest first. */
+export const firstShown = (toName: FaceGroup[]) =>
+  Math.max(FIRST_GROUPS, toName.filter(({ photos }) => photos >= LARGE_GROUP).length)
+
+/** As the server keeps it. */
+export const cleanName = (typed: string) => typed.trim().replace(/\s+/g, ' ')
+
+/** The other group that already has this name, whatever the capital letters. */
+export function sameName(groups: FaceGroup[], group: number, name: string) {
+  const wanted = cleanName(name).toLowerCase()
+  if (wanted === '') return undefined
+  return groups.find(({ number, name }) => number !== group && name?.toLowerCase() === wanted)
+}
+
+export interface PhotoWeek extends ShapedGroup {
+  photos: Photo[]
+}
+
+/** `2025-07-16T10:30:00`, a Wednesday, gives "2025-07-14". */
+function mondayOf(taken: string): string {
+  // UTC: this is a calendar date, whatever the time zone of the computer.
+  const date = new Date(`${taken.slice(0, 10)}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7))
+  return date.toISOString().slice(0, 10)
+}
+
+/** Photos given latest first, week by week, for the gallery. */
+export function weeksOfPhotos(photos: Photo[]): PhotoWeek[] {
+  const weeks = new Map<string, Photo[]>()
+  for (const photo of photos) {
+    const monday = mondayOf(photo.taken_at)
+    const week = weeks.get(monday)
+    if (week) week.push(photo)
+    else weeks.set(monday, [photo])
+  }
+  return [...weeks].map(([key, photos]) => ({
+    key,
+    count: photos.length,
+    videos: 0,
+    shapes: photos.map(shapeOf),
+    photos,
+  }))
+}
+
+/** Where a face is on a tile, in percent. `tile` is its width for a height of 1:
+    a panorama is wider than its tile, which only shows the middle. */
+export function frameInTile(
+  { left, top, width, height }: Area,
+  photo: { width: number | null; height: number | null },
+  tile: number,
+): Area {
+  const shape = photo.width && photo.height ? photo.width / photo.height : tile
+  const across = Math.max(1, shape / tile)
+  const down = Math.max(1, tile / shape)
+  const place = (start: number, zoom: number) => ((start - 0.5) * zoom + 0.5) * 100
+  return {
+    left: place(left, across),
+    top: place(top, down),
+    width: width * across * 100,
+    height: height * down * 100,
+  }
+}
+
+export const isAnalysing = ({ analysis }: FaceStatus) =>
+  analysis.state === 'running' || analysis.state === 'grouping'
+
+/** What the button that starts an analysis says; empty if there is nothing to do. */
+export function analysisLabel({ analysis, counts }: FaceStatus): string {
+  const { analysed, remaining, waiting } = counts
+  if (remaining === 0) return waiting > 0 ? 'Terminer le regroupement' : ''
+  if (analysed === 0) return 'Chercher les visages'
+  if (analysis.state === 'done') {
+    const { stopped, skipped } = analysis.report
+    if (stopped) return `Reprendre : ${count(remaining, 'photo')}`
+    if (skipped.length >= remaining) return `Réessayer ${count(remaining, 'photo')}`
+  }
+  return `Analyser ${count(remaining, 'nouvelle photo', 'nouvelles photos')}`
+}
+
+/** `expectedTime(12_480)` gives "environ 1 h 15". */
+export function expectedTime(photos: number): string {
+  const minutes = Math.ceil((photos * SECONDS_PER_PHOTO) / 60)
+  if (minutes <= 1) return 'moins de 2 minutes'
+  if (minutes < 60) return `environ ${minutes} minutes`
+  // To the nearest five minutes: it is only a guess.
+  const rounded = Math.round(minutes / 5) * 5
+  const rest = rounded % 60
+  return `environ ${Math.floor(rounded / 60)} h${rest > 0 ? ` ${String(rest).padStart(2, '0')}` : ''}`
+}

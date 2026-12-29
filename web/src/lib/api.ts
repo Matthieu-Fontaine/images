@@ -106,7 +106,59 @@ export interface Photo {
   /** Null for a photo, and for a video that FFmpeg could not read. */
   duration_ms: number | null
   has_thumbnail: boolean
+  /** Only among the photos of one person: where they are. */
+  frames?: Area[]
 }
+
+/** Part of an upright photo, in shares of its sides. */
+export interface Area {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** Faces that look like the same person. One alone is a group too. */
+export interface FaceGroup {
+  number: number
+  name: string | null
+  /** 0 for someone who is no longer in any photo of the library. */
+  photos: number
+  portrait: Portrait | null
+}
+
+/** A face to show. */
+export interface Portrait {
+  /** Hash. */
+  photo: string
+  frame: Area
+}
+
+export interface FaceStatus {
+  analysis: FaceAnalysis
+  counts: {
+    /** Photos, here and below. */
+    analysed: number
+    remaining: number
+    faces: number
+    groups: number
+    alone: number
+    /** Faces not compared with the others yet. */
+    waiting: number
+  }
+}
+
+export type FaceAnalysis =
+  | { state: 'idle' }
+  /** `total` is 0 while the models are being loaded. */
+  | { state: 'running'; finished: number; total: number; faces: number }
+  | { state: 'grouping' }
+  | {
+      state: 'done'
+      report: { analysed: number; faces: number; skipped: Problem[]; stopped: boolean }
+    }
+  | { state: 'missing_model'; file: string; folder: string }
+  | { state: 'failed'; message: string }
 
 /** A photo that has a position, in decimal degrees. */
 export interface MapPhoto {
@@ -468,6 +520,20 @@ export const stopImport = () => send('POST', '/import/stop')
 /** Closes the latest result. */
 export const forgetImport = () => send('DELETE', '/import')
 
+export const getFaces = () => get<FaceStatus>('/faces')
+export const startFaceAnalysis = () => send('POST', '/faces/analysis')
+export const stopFaceAnalysis = () => send('POST', '/faces/analysis/stop')
+/** The largest first. */
+export const getFaceGroups = () => get<FaceGroup[]>('/faces/groups')
+/** Latest first. */
+export const getPhotosOfGroup = (group: number) => get<Photo[]>(`/faces/groups/${group}`)
+/** An empty name takes it away. */
+export const renameGroup = (group: number, name: string) =>
+  send('PUT', `/faces/groups/${group}/name`, { name })
+/** The faces of this group go to the other one, which keeps its name. */
+export const joinGroup = (group: number, into: number) =>
+  send('POST', `/faces/groups/${group}/join`, { into })
+
 export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')
 export const stopScan = () => send('POST', '/scan/stop')
@@ -475,6 +541,8 @@ export const stopScan = () => send('POST', '/scan/stop')
 export const thumbnailUrl = (photo: { hash: string }) => `/api/thumbnails/${photo.hash}`
 export const originalUrl = (photo: Photo) => `/api/originals/${photo.hash}`
 export const videoUrl = (video: Photo) => `/api/videos/${video.hash}`
+export const portraitUrl = ({ photo, frame: { left, top, width, height } }: Portrait) =>
+  `/api/faces/portraits/${photo}?left=${left}&top=${top}&width=${width}&height=${height}`
 /** Fails, with a message to show, if the server cannot read the video. */
 export const checkVideo = (video: Photo) =>
   send('GET', `/videos/${video.hash}`, undefined, { Range: 'bytes=0-0' })

@@ -96,7 +96,8 @@ impl Group {
     /// Whatever it answers, joining two groups never makes the result closer to a
     /// third than both were, which the search relies on.
     fn may_join(&self, other: &Self) -> bool {
-        !(self.has_name && other.has_name) && !self.shares_a_photo_with(other)
+        let two_names = self.has_name && other.has_name;
+        !two_names && !self.shares_a_photo_with(other)
     }
 
     fn shares_a_photo_with(&self, other: &Self) -> bool {

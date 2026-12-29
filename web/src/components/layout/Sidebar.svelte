@@ -4,6 +4,7 @@
     | 'timeline'
     | 'folders'
     | 'map'
+    | 'faces'
     | 'import'
     | 'duplicates'
     | 'history'
@@ -49,6 +50,7 @@
     {@render item('timeline', 'timeline', 'Chronologie')}
     {@render item('folders', 'folder', 'Dossiers')}
     {@render item('map', 'map', 'Carte')}
+    {@render item('faces', 'face', 'Visages')}
     <h2>Entretenir</h2>
     {@render item('import', 'import', importLabel)}
     {@render item('duplicates', 'duplicates', 'Doublons')}
