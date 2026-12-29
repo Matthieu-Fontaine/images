@@ -2,6 +2,20 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Déplacement en plein écran - 2026-12-29
+
+### À savoir
+- Le lien est dans le panneau d'informations : s'il est masqué, le rouvrir avec le bouton « i ».
+
+### Ajouté
+- « Déplacer… » dans la vue plein écran, depuis la Chronologie, les Dossiers et la Carte, avec la même confirmation que pour une sélection.
+- Dans un dossier, la photo suivante s'affiche après un déplacement. Ailleurs, la photo reste affichée avec son nouveau dossier.
+- Le dernier dossier d'arrivée est proposé en premier pour la photo suivante.
+- L'annulation est proposée juste après, même une fois la vue plein écran fermée.
+
+### Corrigé
+- Quand le dossier affiché en premier n'existe plus, la fenêtre de déplacement s'ouvre sur la bibliothèque au lieu de rester bloquée.
+
 ## Sélection dans la Chronologie - 2026-12-29
 
 ### À savoir

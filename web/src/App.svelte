@@ -19,6 +19,7 @@
     type Place,
     type Status,
   } from './lib/api'
+  import { setArranging, type Arranging, type LatestMove } from './lib/arranging'
   import { importTab, isImporting } from './lib/import'
   import { setNavigation } from './lib/navigation'
   import { folderName } from './lib/text'
@@ -35,6 +36,7 @@
   let selected = $state.raw<ReadonlySet<number>>()
   /** Folder open in the "Dossiers" tab. */
   let openFolder = $state('')
+  let latestMove = $state.raw<LatestMove | null>(null)
   /** The map is loaded on first use, then only hidden: it is slow to build, and
       the user finds it again as they left it. */
   let mapOpened = $state(false)
@@ -109,6 +111,7 @@
 
   function openView(target: View) {
     view = target
+    arranging.latest = null
     if (target === 'map') mapOpened = true
   }
 
@@ -116,6 +119,24 @@
     openFolder = path
     openView('folders')
   }
+
+  const arranging: Arranging = {
+    get rootName() {
+      return library ? folderName(library.root) : ''
+    },
+    get scanning() {
+      return scanning
+    },
+    get latest() {
+      return latestMove
+    },
+    set latest(value) {
+      latestMove = value
+    },
+    lastFolder: undefined,
+    photosChanged,
+  }
+  setArranging(arranging)
 
   setNavigation({
     openFolder: showFolder,
@@ -131,6 +152,8 @@
     view = 'timeline'
     week = undefined
     selected = undefined
+    latestMove = null
+    arranging.lastFolder = undefined
     openFolder = ''
     importSources = []
     mapOpened = false
@@ -181,9 +204,6 @@
                 {revision}
                 bind:week
                 bind:selected
-                rootName={folderName(library.root)}
-                {scanning}
-                onchanged={photosChanged}
               />
             {:else if view === 'folders'}
               <FolderView
@@ -192,7 +212,6 @@
                 {fileCount}
                 {revision}
                 phase={status.scan.progress?.phase}
-                onchanged={photosChanged}
               />
             {:else if view === 'duplicates'}
               <DuplicateList scan={status.scan} {revision} />

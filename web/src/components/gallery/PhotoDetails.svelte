@@ -1,6 +1,7 @@
 <!-- What is known of the photo or video shown, with ways to the other screens. -->
 <script lang="ts">
   import { getFileDetails, type FileDetails, type Photo } from '../../lib/api'
+  import { getArranging } from '../../lib/arranging'
   import { getNavigation } from '../../lib/navigation'
   import { count, duration, fileName, fileSize, folderOf, fullDate } from '../../lib/text'
   import Icon from '../layout/Icon.svelte'
@@ -9,12 +10,14 @@
     photo: Photo
     /** The original could not be read: only the thumbnail is shown. */
     failed: boolean
+    onmove: () => void
     /** Called before showing another screen. */
     onleave: () => void
   }
-  let { photo, failed, onleave }: Props = $props()
+  let { photo, failed, onmove, onleave }: Props = $props()
 
   const navigation = getNavigation()
+  const arranging = getArranging()
 
   let details = $state.raw<FileDetails | null>(null)
 
@@ -80,6 +83,13 @@
       {folder ? fileName(folder) : 'Dossier de la bibliothèque'}
       <small>{folderOf(folder).replaceAll('/', ' › ')}</small>
       <button onclick={() => leave(() => navigation.openFolder(folder))}>Ouvrir le dossier</button>
+      <button
+        disabled={arranging.scanning}
+        title={arranging.scanning ? 'Possible une fois le scan terminé' : undefined}
+        onclick={onmove}
+      >
+        Déplacer…
+      </button>
     </div>
   </div>
   {#if place}

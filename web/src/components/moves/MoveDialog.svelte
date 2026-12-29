@@ -11,6 +11,8 @@
     photos: number[]
     /** The only folder where they can be; undefined if there may be several. */
     source: string | undefined
+    /** Folder shown first; by default, the one that contains the source. */
+    start?: string | undefined
     /** Name of the library's own folder. */
     rootName: string
     /** Called once photos have moved, even if some were refused. */
@@ -19,7 +21,7 @@
     oninterrupted: () => void
     onclose: () => void
   }
-  let { photos, source, rootName, onmoved, oninterrupted, onclose }: Props = $props()
+  let { photos, source, start, rootName, onmoved, oninterrupted, onclose }: Props = $props()
 
   let dialog: HTMLDialogElement
   let check = $state.raw<MoveCheck | null>(null)
@@ -200,7 +202,7 @@
   {:else}
     <FolderChoice
       {source}
-      start={source === undefined ? '' : folderOf(source)}
+      start={start ?? (source === undefined ? '' : folderOf(source))}
       {rootName}
       {busy}
       onchosen={choose}

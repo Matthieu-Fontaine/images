@@ -3,9 +3,12 @@
   import { onMount } from 'svelte'
 
   import { originalUrl, thumbnailUrl, type Photo } from '../../lib/api'
+  import { getArranging } from '../../lib/arranging'
+  import { getNavigation } from '../../lib/navigation'
   import { preferences } from '../../lib/preferences.svelte'
-  import { fileName } from '../../lib/text'
+  import { fileName, folderOf } from '../../lib/text'
   import Icon from '../layout/Icon.svelte'
+  import MoveControls from '../moves/MoveControls.svelte'
   import PhotoDetails from './PhotoDetails.svelte'
   import VideoPlayer from './VideoPlayer.svelte'
 
@@ -23,7 +26,11 @@
   }
   let { photo, nearby, onprevious, onnext, strip = [], onpick, onclose }: Props = $props()
 
+  const navigation = getNavigation()
+  const arranging = getArranging()
+
   let dialog: HTMLDialogElement
+  let controls: MoveControls
   /** Hash of the photo whose original has been received, or could not be. */
   let ready = $state('')
   let failed = $state('')
@@ -47,18 +54,32 @@
     }
   })
 
+  /** Going to another photo ends what was said of the previous one. The gallery
+      also changes the photo by itself, when it leaves the folder: that does not. */
+  function go(way: (() => void) | undefined) {
+    if (!way) return
+    arranging.latest = null
+    way()
+  }
+
+  /** The dialogs that move a photo are inside this one, and so are their events. */
+  const isElsewhere = (event: Event) => (event.target as Element).closest('dialog') !== dialog
+
   function onkeydown(event: KeyboardEvent) {
+    if (isElsewhere(event)) return
     // Once the user has clicked the player, the arrows move inside the video.
     if (event.target instanceof HTMLVideoElement) return
-    if (event.key === 'ArrowLeft') onprevious?.()
-    else if (event.key === 'ArrowRight') onnext?.()
+    if (event.key === 'ArrowLeft') go(onprevious)
+    else if (event.key === 'ArrowRight') go(onnext)
     else return
     event.preventDefault()
   }
 
   /** A click anywhere but on the photo, the video or a button closes the viewer. */
   function onclick(event: MouseEvent) {
-    if (!(event.target as Element).closest('img, video, p, button, aside, .strip')) dialog.close()
+    if (isElsewhere(event)) return
+    const target = event.target as Element
+    if (!target.closest('img, video, p, button, aside, .strip, .bar')) dialog.close()
   }
 </script>
 
@@ -91,10 +112,10 @@
       {/key}
     </div>
 
-    <button class="round previous" aria-label="Précédente" disabled={!onprevious} onclick={onprevious}>
+    <button class="round previous" aria-label="Précédente" disabled={!onprevious} onclick={() => go(onprevious)}>
       <Icon name="left" size={24} />
     </button>
-    <button class="round next" aria-label="Suivante" disabled={!onnext} onclick={onnext}>
+    <button class="round next" aria-label="Suivante" disabled={!onnext} onclick={() => go(onnext)}>
       <Icon name="right" size={24} />
     </button>
     <!-- svelte-ignore a11y_autofocus -->
@@ -110,6 +131,13 @@
     >
       <Icon name="info" size={22} />
     </button>
+    <MoveControls
+      bind:this={controls}
+      onopenfolder={(path) => {
+        dialog.close()
+        navigation.openFolder(path)
+      }}
+    />
   </div>
 
   {#if strip.length > 0}
@@ -118,7 +146,7 @@
         <button
           aria-label={fileName(other.path)}
           aria-current={other.id === photo.id ? 'true' : undefined}
-          onclick={() => onpick?.(other)}
+          onclick={() => go(() => onpick?.(other))}
         >
           {#if other.has_thumbnail}
             <img src={thumbnailUrl(other)} alt="" decoding="async" draggable="false" />
@@ -132,7 +160,12 @@
 
   {#if preferences.details}
     <div class="details">
-      <PhotoDetails {photo} failed={failed === photo.hash} onleave={() => dialog.close()} />
+      <PhotoDetails
+        {photo}
+        failed={failed === photo.hash}
+        onmove={() => controls.moveOne(photo.id, folderOf(photo.path))}
+        onleave={() => dialog.close()}
+      />
     </div>
   {/if}
 </dialog>

@@ -7,6 +7,7 @@
     type FolderGroup,
     type Photo,
   } from '../../lib/api'
+  import { getArranging } from '../../lib/arranging'
   import { buildTree, pathTo, contentsOf } from '../../lib/folders'
   import { extended, toggled } from '../../lib/selection'
   import { count } from '../../lib/text'
@@ -28,8 +29,6 @@
     revision: number
     /** Step of the running scan. Folders are known as soon as the first ends. */
     phase: string | undefined
-    /** Called when photos have changed place. */
-    onchanged: () => void
   }
   let {
     rootName,
@@ -37,11 +36,9 @@
     fileCount,
     revision,
     phase,
-    onchanged,
   }: Props = $props()
 
-  /** Nothing can move during a scan. */
-  const scanning = $derived(phase !== undefined)
+  const arranging = getArranging()
 
   let groups = $state.raw<FolderGroup[] | null>(null)
   let error = $state('')
@@ -78,7 +75,6 @@
   let selected = $state.raw<ReadonlySet<number> | undefined>()
   /** Last photo clicked, from which Shift+click extends. */
   let anchor: number | undefined
-  let controls = $state<MoveControls>()
 
   /** Without the photos that have left the folder since they were selected. */
   const chosen = $derived(photos.filter(({ id }) => selected?.has(id)).map(({ id }) => id))
@@ -96,7 +92,7 @@
   }
 
   function openFolder(path: string) {
-    controls?.forget()
+    arranging.latest = null
     open = path
   }
 
@@ -159,7 +155,7 @@
   {#if folder.ownUnread > 0}
     <p class={{ brief: folder.own > 0 }} role="status">
       {count(folder.ownUnread, 'fichier')} de ce dossier à lire.
-      {scanning ? 'Affichage au fur et à mesure du scan.' : 'Reprenez le scan pour tout afficher.'}
+      {phase ? 'Affichage au fur et à mesure du scan.' : 'Reprenez le scan pour tout afficher.'}
     </p>
   {:else if groups && folder.children.length === 0 && folder.own === 0}
     <p>Aucune photo ni vidéo à afficher pour le moment.</p>
@@ -197,17 +193,13 @@
         {/key}
       </div>
       <MoveControls
-        bind:this={controls}
         selected={selected && chosen}
         source={folder.path}
-        {rootName}
-        {scanning}
         onall={chosen.length < photos.length
           ? () => (selected = new Set(photos.map(({ id }) => id)))
           : undefined}
         onstop={stopSelecting}
         onopenfolder={openFolder}
-        {onchanged}
       />
     </div>
   </div>

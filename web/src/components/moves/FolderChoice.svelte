@@ -42,6 +42,8 @@
       newName = ''
       error = ''
     } catch (failure) {
+      // The folder shown first may have disappeared: the others still can be chosen.
+      if (current === null && path !== '') return open('')
       error = (failure as Error).message
     }
   }
