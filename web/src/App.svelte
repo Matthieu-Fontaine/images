@@ -13,6 +13,7 @@
   import {
     getImport,
     getStatus,
+    NoAnswer,
     startScan,
     stopScan,
     type ImportStatus,
@@ -28,7 +29,12 @@
   const POLL_AT_REST_MS = 5_000
 
   let status = $state.raw<Status | null>(null)
+  /** Whether the application answered the last poll: shown in the menu. */
+  let answering = $state(true)
+  /** Why the last poll failed, when the application did answer. */
   let error = $state('')
+  /** Why the last command failed; kept until the application answers a poll. */
+  let commandError = $state('')
   let view = $state<View>('timeline')
   /** Week shown in the "Chronologie" tab, found again after another tab. */
   let week = $state<string>()
@@ -60,6 +66,11 @@
   /** The library is used by a scan or an import: nothing else can start. */
   const scanning = $derived(status != null && status.scan.progress !== null)
   const inUse = $derived(scanning || isImporting(importStatus))
+  const menuShown = $derived(library != null && !choosing)
+  /** Without the menu, nothing else would say that the application is stopped. */
+  const alert = $derived(
+    commandError || error || (answering || menuShown ? '' : new NoAnswer().message),
+  )
   let mustReload = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -73,7 +84,9 @@
       // In this order: a copy that has just ended has already started its scan.
       importStatus = await getImport()
       status = await getStatus()
+      answering = true
       error = ''
+      commandError = ''
       if (inUse) {
         mustReload = true
       } else if (mustReload) {
@@ -81,7 +94,8 @@
         revision++
       }
     } catch (failure) {
-      error = (failure as Error).message
+      answering = !(failure instanceof NoAnswer)
+      error = answering ? (failure as Error).message : ''
       // The application may have been restarted when it answers again.
       mustReload = true
     }
@@ -98,7 +112,7 @@
       mustReload = true
       await refresh()
     } catch (failure) {
-      error = (failure as Error).message
+      commandError = (failure as Error).message
     }
   }
 
@@ -164,8 +178,8 @@
 </script>
 
 <div class="app">
-  {#if error}
-    <p class="alert" role="alert">{error}</p>
+  {#if alert}
+    <p class="alert" role="alert">{alert}</p>
   {/if}
 
   {#if status && (!library || choosing)}
@@ -181,6 +195,7 @@
         {view}
         importLabel={importTab(importStatus)}
         problems={library.problems}
+        {answering}
         onopen={openView}
       >
         <LibraryCard

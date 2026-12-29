@@ -2,6 +2,15 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Correctif : état de l'application - 2026-12-29
+
+### À savoir
+- Le voyant peut mettre quelques secondes à changer de couleur.
+- Si la page est rechargée quand l'application est arrêtée, c'est le navigateur qui affiche son erreur : la page vient de l'application.
+
+### Modifié
+- Un voyant en bas du menu dit si l'application est lancée (vert) ou arrêtée (rouge). Il remplace le bandeau « L'application ne répond pas », qui reste affiché quand le menu ne l'est pas ou après un clic resté sans réponse.
+
 ## Correctif : dossier déjà lu - 2026-12-29
 
 ### Corrigé
