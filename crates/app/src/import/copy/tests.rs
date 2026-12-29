@@ -184,6 +184,32 @@ fn a_file_changed_since_the_analysis_is_refused_alone() {
     assert_eq!(import.states(), ["copied", "refused", "copied"]);
 }
 
+#[test]
+fn the_progress_tells_the_copy_from_its_check() {
+    let usb = TestFolder::new();
+    usb.write("usb/a.mp4", &vec![1; originals::BLOCK_BYTES * 2]);
+    let import = Import::from(Fixture::new(&[]), usb);
+    let mut seen = Vec::new();
+    let report = import.copy_with(&never(), &mut |progress| {
+        let block = originals::BLOCK_BYTES as u64;
+        let file = progress.file.unwrap();
+        assert_eq!(file.path, "a.mp4");
+        seen.push((progress.checking, file.bytes_done / block));
+    });
+    assert_eq!(report.unwrap().videos, 1);
+    let (copying, checking) = (false, true);
+    assert_eq!(
+        seen,
+        [
+            (copying, 1),
+            (copying, 2),
+            (checking, 1),
+            (checking, 2),
+            (checking, 2)
+        ]
+    );
+}
+
 /// The copy is altered while it is read again, as a faulty disk would.
 #[test]
 fn a_copy_different_from_its_original_never_appears() {

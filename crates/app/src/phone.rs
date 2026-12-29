@@ -339,6 +339,7 @@ impl Source for Phone {
                 })
                 .collect(),
             found: Vec::new(),
+            met: 0,
         })
     }
 
@@ -390,6 +391,10 @@ impl Source for Phone {
         self.memory.as_ref()?.hash(path, stamp)
     }
 
+    fn expected_folders(&self) -> Option<usize> {
+        self.memory.as_ref()?.folders()
+    }
+
     fn remember(&self, path: &RelativePath, stamp: FileStamp, hash: &blake3::Hash) {
         if let Some(memory) = &self.memory {
             // At worst, this file is read again next time.
@@ -412,6 +417,8 @@ struct Listing<'a> {
     folders: Vec<PhoneFolder>,
     /// Found in the latest folder, and not given yet.
     found: Vec<Found>,
+    /// Number of folders given.
+    met: usize,
 }
 
 impl Iterator for Listing<'_> {
@@ -419,10 +426,29 @@ impl Iterator for Listing<'_> {
 
     fn next(&mut self) -> Option<Found> {
         while self.found.is_empty() {
-            let folder = self.folders.pop()?;
+            let Some(folder) = self.folders.pop() else {
+                self.remember_folders();
+                return None;
+            };
             self.phone.list(&folder, &mut self.folders, &mut self.found);
         }
-        self.found.pop()
+        let found = self.found.pop();
+        if matches!(found, Some(Found::Folder(_))) {
+            self.met += 1;
+        }
+        found
+    }
+}
+
+impl Listing<'_> {
+    /// Kept only if the phone answered to the end. At worst, the next listing
+    /// has no estimate.
+    fn remember_folders(&self) {
+        if let Some(memory) = &self.phone.memory
+            && !self.phone.lost.get()
+        {
+            let _ = memory.remember_folders(self.met);
+        }
     }
 }
 

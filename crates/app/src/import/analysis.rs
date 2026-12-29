@@ -36,8 +36,17 @@ pub enum AnalysisError {
     Store(#[from] StoreError),
 }
 
+/// The file being read, for a bar of its own: a video can take minutes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CurrentFile {
+    /// Relative to its source.
+    pub path: String,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+}
+
 /// How far an analysis has got.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
 pub enum Progress {
     /// Opening the phone.
@@ -45,13 +54,21 @@ pub enum Progress {
     /// Making sure the index matches the library.
     Library { found: usize },
     /// Listing the sources. The total is not known yet.
-    Listing { found: usize },
-    /// Reading the files that may already be in the library.
+    Listing {
+        found: usize,
+        /// Only counted on a phone, where each one takes time.
+        folders: usize,
+        /// How many there were last time, if this phone is known.
+        folders_expected: Option<usize>,
+    },
+    /// Reading the files that may already be in the library. Those already read
+    /// during another import do not count: they take no time.
     Comparing {
         finished: usize,
         total: usize,
         bytes_read: u64,
         bytes_total: u64,
+        file: CurrentFile,
     },
 }
 
@@ -219,41 +236,55 @@ pub fn analyse(
     let library_sizes = library.by_size.keys().copied().collect();
     let to_compare = must_compare(&sizes, &library_sizes);
 
-    let compared = || {
-        files
-            .iter()
-            .zip(&to_compare)
-            .filter(|(_, compare)| **compare)
+    // Only asked for the files to compare, in the same order.
+    let known: Vec<_> = files
+        .iter()
+        .zip(&to_compare)
+        .map(|(file, compare)| {
+            let source = sources.get(file.source);
+            compare.then(|| source.known_hash(&file.path, file.stamp))
+        })
+        .collect();
+    let to_read = || {
+        let files = files.iter().zip(&known);
+        files.filter(|(_, known)| matches!(known, Some(None)))
     };
-    let total = compared().count();
-    let bytes_total = compared().map(|(file, _)| file.stamp.size).sum();
+    let total = to_read().count();
+    let bytes_total = to_read().map(|(file, _)| file.stamp.size).sum();
     let (mut finished, mut bytes_read) = (0, 0);
     // Contents already met in the sources.
     let mut met = HashSet::new();
 
-    for (file, compare) in files.iter().zip(&to_compare) {
+    for (file, known) in files.iter().zip(known) {
         if stop.load(Ordering::Relaxed) {
             return Err(AnalysisError::Stopped);
         }
-        if !compare {
+        let Some(known) = known else {
             analysis.new.push(file.clone());
             continue;
-        }
+        };
         let source = sources.get(file.source);
         let before = bytes_read;
-        let mut each = |length| {
-            bytes_read += length;
+        let mut show = |finished, bytes_done| {
             progress(Progress::Comparing {
                 finished,
                 total,
-                bytes_read,
+                bytes_read: before + bytes_done,
                 bytes_total,
+                file: CurrentFile {
+                    path: file.path.to_string(),
+                    bytes_done,
+                    bytes_total: file.stamp.size,
+                },
             });
         };
-        let known = source.known_hash(&file.path, file.stamp);
-        let hash = if known.is_some() {
-            Ok(known)
-        } else {
+        let must_read = known.is_none();
+        let hash = if must_read {
+            let mut bytes_done = 0;
+            let mut each = |length| {
+                bytes_done += length;
+                show(finished, bytes_done);
+            };
             let hash = hash_blocks(stop, &mut each, |block| {
                 source.read_blocks(&file.path, block)
             });
@@ -261,6 +292,8 @@ pub fn analyse(
                 source.remember(&file.path, file.stamp, hash);
             }
             hash
+        } else {
+            Ok(known)
         };
         match hash {
             Ok(None) => return Err(AnalysisError::Stopped),
@@ -281,15 +314,12 @@ pub fn analyse(
                 analysis.report(source, file.path.as_str(), &reason);
             }
         }
-        // Exact again, even if the file could not be read to its end.
-        bytes_read = before + file.stamp.size;
-        finished += 1;
-        progress(Progress::Comparing {
-            finished,
-            total,
-            bytes_read,
-            bytes_total,
-        });
+        if must_read {
+            // Exact again, even if the file could not be read to its end.
+            bytes_read = before + file.stamp.size;
+            finished += 1;
+            show(finished, file.stamp.size);
+        }
     }
     analysis.folders = count_by_folder(sources, &analysis.new);
     Ok(analysis)
@@ -326,7 +356,9 @@ fn list(
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Vec<SourceFile>, AnalysisError> {
     let mut files = Vec::new();
+    let mut folders = 0;
     for (index, source) in sources.iter().enumerate() {
+        let folders_expected = source.expected_folders();
         for found in source.files() {
             if stop.load(Ordering::Relaxed) {
                 return Err(AnalysisError::Stopped);
@@ -334,7 +366,12 @@ fn list(
             match found {
                 Found::Folder(path) => {
                     analysis.set_aside(index, &path);
-                    progress(Progress::Listing { found: files.len() });
+                    folders += 1;
+                    progress(Progress::Listing {
+                        found: files.len(),
+                        folders,
+                        folders_expected,
+                    });
                 }
                 Found::Media { path, .. } if analysis.set_aside(index, &path) => {}
                 Found::Media { path, stamp, .. } if stamp.size == 0 => {
@@ -347,7 +384,11 @@ fn list(
                         kind,
                         stamp,
                     });
-                    progress(Progress::Listing { found: files.len() });
+                    progress(Progress::Listing {
+                        found: files.len(),
+                        folders,
+                        folders_expected,
+                    });
                 }
                 Found::Other { extension } => {
                     *analysis
@@ -620,6 +661,54 @@ mod tests {
         let usb = TestFolder::new();
         usb.write("a.jpg", b"content");
         assert_eq!(new_paths(&run(&mut fixture, &[&usb])), [(0, "a.jpg")]);
+    }
+
+    #[test]
+    fn the_progress_follows_each_file_and_the_whole() {
+        let size = originals::BLOCK_BYTES * 2;
+        let mut fixture = Fixture::new(&[]);
+        let usb = TestFolder::new();
+        usb.write("a.mp4", &vec![1; size]);
+        usb.write("b.mp4", &vec![2; size]);
+        let location = fixture.location();
+        let sources = Sources::new(&location, &[usb.path().to_owned()]).unwrap();
+        let mut seen = Vec::new();
+        let mut note = |step| {
+            if let Progress::Comparing {
+                finished,
+                bytes_read,
+                bytes_total,
+                file,
+                ..
+            } = step
+            {
+                assert_eq!(
+                    (bytes_total, file.bytes_total),
+                    (size as u64 * 2, size as u64)
+                );
+                let block = originals::BLOCK_BYTES as u64;
+                seen.push((
+                    finished,
+                    bytes_read / block,
+                    file.path,
+                    file.bytes_done / block,
+                ));
+            }
+        };
+        let stop = AtomicBool::new(false);
+        analyse(&mut fixture.store, &location, &sources, &stop, &mut note).unwrap();
+        let (a, b) = ("a.mp4".to_owned(), "b.mp4".to_owned());
+        assert_eq!(
+            seen,
+            [
+                (0, 1, a.clone(), 1),
+                (0, 2, a.clone(), 2),
+                (1, 2, a, 2),
+                (1, 3, b.clone(), 1),
+                (1, 4, b.clone(), 2),
+                (2, 4, b, 2)
+            ]
+        );
     }
 
     #[test]

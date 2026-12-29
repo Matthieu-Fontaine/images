@@ -10,8 +10,9 @@
     stopImport,
     type ImportStatus,
   } from '../../lib/api'
-  import { analysisStep } from '../../lib/import'
-  import { countOf, fileSize } from '../../lib/text'
+  import { analysisStep, importStep, listedPart } from '../../lib/import'
+  import { percent } from '../../lib/pace'
+  import ImportProgress from './ImportProgress.svelte'
   import ImportResult from './ImportResult.svelte'
   import PhoneChoice from './PhoneChoice.svelte'
   import ImportSummary from './ImportSummary.svelte'
@@ -33,6 +34,9 @@
   /** From a click to the new state: a second click must do nothing. */
   let sending = $state(false)
   const busy = $derived(sending || scanning)
+  const step = $derived(importStep(status))
+  /** Part of the listing done, when it can be guessed. */
+  const part = $derived(status.state === 'analysing' ? listedPart(status.progress) : null)
 
   // The refusal of a folder no longer applies once the list has changed.
   $effect(() => {
@@ -56,6 +60,10 @@
   const close = () => run(forgetImport)
 </script>
 
+{#snippet heading()}
+  <h2 class="step">{step.name}<small>étape {step.number} sur 3</small></h2>
+{/snippet}
+
 <div class="page">
   <h1>Importer des photos et des vidéos</h1>
   {#if error}
@@ -70,13 +78,32 @@
     <h2>Un dossier</h2>
     <SourceChoice bind:sources {busy} onanalyse={() => run(() => analyseSources(sources))} />
   {:else if status.state === 'analysing'}
-    <p role="status">{analysisStep(status.progress)}</p>
+    {@render heading()}
     {#if status.progress.step === 'comparing'}
-      <progress max={status.progress.bytes_total} value={status.progress.bytes_read} aria-label="Comparaison"></progress>
+      <ImportProgress
+        label="Comparaison"
+        finished={status.progress.finished}
+        total={status.progress.total}
+        bytesDone={status.progress.bytes_read}
+        bytesTotal={status.progress.bytes_total}
+        file={status.progress.file}
+        action="Lecture du fichier"
+      />
+      <p>
+        Ces fichiers ont la même taille qu'un autre, dans la bibliothèque ou dans la source. Ils sont
+        lus en entier pour savoir avec certitude s'ils sont identiques. Rien n'est copié pour
+        l'instant.
+      </p>
     {:else}
-      <progress aria-label="Analyse"></progress>
+      <p role="status">{analysisStep(status.progress)}</p>
+      {#if part === null}
+        <progress aria-label="Recherche"></progress>
+      {:else}
+        <progress max="1" value={part} aria-label="Recherche"></progress>
+        <p>Environ {percent(part, 1)}&nbsp;%, d'après la dernière recherche sur ce téléphone.</p>
+      {/if}
+      <p>Rien n'est copié pour l'instant.</p>
     {/if}
-    <p>Rien n'est copié pour l'instant.</p>
     <footer><button disabled={sending} onclick={() => run(stopImport)}>Arrêter</button></footer>
   {:else if status.state === 'ready'}
     <ImportSummary
@@ -87,11 +114,16 @@
       onclose={close}
     />
   {:else if status.state === 'copying'}
-    <p role="status">
-      Copie : {countOf(status.progress.finished, status.progress.total, 'fichier')},
-      {fileSize(status.progress.bytes_done)} sur {fileSize(status.progress.bytes_total)}
-    </p>
-    <progress max={status.progress.bytes_total} value={status.progress.bytes_done} aria-label="Copie"></progress>
+    {@render heading()}
+    <ImportProgress
+      label="Copie"
+      finished={status.progress.finished}
+      total={status.progress.total}
+      bytesDone={status.progress.bytes_done}
+      bytesTotal={status.progress.bytes_total}
+      file={status.progress.file}
+      action={status.progress.checking ? 'Vérification de la copie' : 'Copie du fichier'}
+    />
     <p>
       Chaque copie est relue et comparée à l'original. Vous pouvez regarder vos photos pendant ce
       temps, mais ne débranchez pas la source. Un téléphone doit rester déverrouillé.
@@ -119,6 +151,8 @@
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
+    /* The same at each step, whatever the length of the text. */
+    width: 100%;
     max-width: 44rem;
     height: 100%;
     margin: 0 auto;
@@ -133,6 +167,19 @@
   h2 {
     margin: 1.5rem 0 0.5rem;
     font-size: 1.1rem;
+  }
+
+  .step {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin: 0.5rem 0 1rem;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 0.9rem;
+    font-weight: normal;
   }
 
   p {

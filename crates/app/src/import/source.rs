@@ -57,6 +57,12 @@ pub trait Source: Send {
         None
     }
 
+    /// How many [`Found::Folder`] the latest whole listing gave, to show how far
+    /// this one has got.
+    fn expected_folders(&self) -> Option<usize> {
+        None
+    }
+
     /// Called once a file has been read to its end.
     fn remember(&self, _path: &RelativePath, _stamp: FileStamp, _hash: &blake3::Hash) {}
 }

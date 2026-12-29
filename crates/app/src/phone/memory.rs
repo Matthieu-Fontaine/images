@@ -31,10 +31,40 @@ impl Memory {
              ) WITHOUT ROWID",
             [],
         )?;
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS phone (
+                 phone   TEXT PRIMARY KEY,
+                 folders INTEGER NOT NULL
+             ) WITHOUT ROWID",
+            [],
+        )?;
         Ok(Self {
             connection,
             phone: phone.to_owned(),
         })
+    }
+
+    /// Number of folders the latest whole listing met.
+    pub fn folders(&self) -> Option<usize> {
+        let folders: i64 = self
+            .connection
+            .query_row(
+                "SELECT folders FROM phone WHERE phone = ?1",
+                [&self.phone],
+                |row| row.get(0),
+            )
+            // Unknown and unreadable are the same: no estimate.
+            .ok()?;
+        usize::try_from(folders).ok()
+    }
+
+    pub fn remember_folders(&self, folders: usize) -> rusqlite::Result<()> {
+        self.connection.execute(
+            "INSERT INTO phone (phone, folders) VALUES (?1, ?2)
+             ON CONFLICT (phone) DO UPDATE SET folders = excluded.folders",
+            params![self.phone, i64::try_from(folders).unwrap_or(i64::MAX)],
+        )?;
+        Ok(())
     }
 
     /// `None` if this file was never read, or has another size or date since.

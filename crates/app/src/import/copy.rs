@@ -15,7 +15,7 @@ use photo_core::portable_name::numbered_name;
 use photo_core::relative_path::RelativePath;
 use serde::Serialize;
 
-use super::analysis::{SourceFile, SourceProblem};
+use super::analysis::{CurrentFile, SourceFile, SourceProblem};
 use super::files::{self, CopyError};
 use super::source::Source;
 use super::sources::Sources;
@@ -34,13 +34,17 @@ pub enum ImportError {
 }
 
 /// How far the copy has got.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CopyProgress {
     pub finished: usize,
     pub total: usize,
     /// A block counts for half once copied, and entirely once read again.
     pub bytes_done: u64,
     pub bytes_total: u64,
+    /// Absent until the first file.
+    pub file: Option<CurrentFile>,
+    /// This file is being read again, to compare it with its original.
+    pub checking: bool,
 }
 
 /// What an import did.
@@ -84,17 +88,30 @@ pub fn copy_all(
     let mut bytes_before = 0;
     for (index, ((file, copy), id)) in new.iter().zip(&copies).zip(plan.ids).enumerate() {
         let source = sources.get(file.source);
+        let size = file.stamp.size;
+        let current = |bytes_done| CurrentFile {
+            path: file.path.to_string(),
+            bytes_done,
+            bytes_total: size,
+        };
         let mut bytes_read = 0;
         let result = if stop.load(Ordering::Relaxed) {
             Err(CopyError::Stopped)
         } else {
             files::copy(root, source, file, &copy.destination, stop, &mut |length| {
                 bytes_read += length;
+                let checking = bytes_read > size;
                 progress(CopyProgress {
                     finished: index,
                     total: new.len(),
                     bytes_done: bytes_before + bytes_read / 2,
                     bytes_total,
+                    file: Some(current(if checking {
+                        bytes_read - size
+                    } else {
+                        bytes_read
+                    })),
+                    checking,
                 });
             })
         };
@@ -137,6 +154,8 @@ pub fn copy_all(
             total: new.len(),
             bytes_done: bytes_before,
             bytes_total,
+            file: Some(current(size)),
+            checking: true,
         });
     }
     // Only space is at stake, and the next import or scan tries again.

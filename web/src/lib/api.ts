@@ -320,16 +320,30 @@ export interface ImportReport {
   stopped: string | null
 }
 
+/** The file being read, by its path in its source. */
+export interface CurrentFile {
+  path: string
+  bytes_done: number
+  bytes_total: number
+}
+
 export type ImportProgress =
   | { step: 'connecting' }
   | { step: 'library'; found: number }
-  | { step: 'listing'; found: number }
+  | {
+      step: 'listing'
+      found: number
+      /** Counted on a phone only, and how many there were the last time. */
+      folders: number
+      folders_expected: number | null
+    }
   | {
       step: 'comparing'
       finished: number
       total: number
       bytes_read: number
       bytes_total: number
+      file: CurrentFile
     }
 
 export interface CopyProgress {
@@ -337,6 +351,9 @@ export interface CopyProgress {
   total: number
   bytes_done: number
   bytes_total: number
+  file: CurrentFile | null
+  /** The copy of this file is being compared with its original. */
+  checking: boolean
 }
 
 export type ImportStatus =

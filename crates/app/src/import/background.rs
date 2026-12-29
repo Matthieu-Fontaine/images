@@ -182,6 +182,8 @@ impl Importer {
                     total: prepared.analysis.new.len(),
                     bytes_done: 0,
                     bytes_total: prepared.analysis.summary().bytes_to_copy,
+                    file: None,
+                    checking: false,
                 },
             };
             prepared

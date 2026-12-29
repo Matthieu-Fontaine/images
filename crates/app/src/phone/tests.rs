@@ -18,6 +18,10 @@ fn never() -> Arc<AtomicBool> {
 }
 
 fn open(storages: &[(&str, &TestFolder)]) -> VirtualPhone {
+    open_remembering(storages, None)
+}
+
+fn open_remembering(storages: &[(&str, &TestFolder)], memory: Option<Memory>) -> VirtualPhone {
     // The library finds its virtual phones by serial, across all the tests.
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let serial = format!("test-{}", NEXT.fetch_add(1, Ordering::Relaxed));
@@ -38,7 +42,7 @@ fn open(storages: &[(&str, &TestFolder)]) -> VirtualPhone {
         ..Default::default()
     };
     let opening = MtpDevice::builder().open_virtual(config);
-    let phone = Phone::open_with(opening, None, never()).unwrap();
+    let phone = Phone::open_with(opening, memory, never()).unwrap();
     VirtualPhone { serial, phone }
 }
 
@@ -222,6 +226,30 @@ fn folders_of_thumbnails_are_not_opened() {
         .collect();
     folders.sort();
     assert_eq!(folders, ["Pictures", "Pictures/.thumbnails"]);
+}
+
+/// Gives the next listing something to compare itself with.
+#[test]
+fn the_number_of_folders_is_remembered_after_a_whole_listing() {
+    let (data, folder) = (TestFolder::new(), TestFolder::new());
+    folder.write("DCIM/Camera/a.jpg", b"photo");
+    folder.write("Pictures/.thumbnails/1.jpg", b"small");
+    let memory = Memory::open(data.path(), "one").unwrap();
+    let phone = open_remembering(&[("Internal storage", &folder)], Some(memory));
+    let VirtualPhone { serial, phone } = phone;
+    assert_eq!(phone.expected_folders(), None);
+
+    // Given up in the middle.
+    drop(phone.files().next());
+    assert_eq!(phone.expected_folders(), None);
+    let given = |found: &Found| matches!(found, Found::Folder(_));
+    assert_eq!(phone.files().filter(given).count(), 4);
+    assert_eq!(phone.expected_folders(), Some(4));
+
+    // A phone that is lost gives nothing, which must not replace it.
+    assert!(force_operation_wedge(&serial));
+    phone.files().for_each(drop);
+    assert_eq!(phone.expected_folders(), Some(4));
 }
 
 #[test]
