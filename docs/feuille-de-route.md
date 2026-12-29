@@ -12,7 +12,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Carte hors ligne](#carte-hors-ligne) | Terminée le 28 décembre 2026 |
 | [Vidéos](#vidéos) | Terminée le 29 décembre 2026 : [plan](plan-videos.md) |
 | [Importation](#importation) | Terminée le 29 décembre 2026 : [plan](plan-importation.md) |
-| [Refonte de l'interface](#refonte-de-linterface) | À valider, branche `refonte-interface` |
+| [Refonte de l'interface](#refonte-de-linterface) | Terminée le 29 décembre 2026 |
 | [Sélection dans la Chronologie](#sélection-dans-la-chronologie) | À valider, branche `selection-chronologie` |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Prochaine : [plan](plan-importation.md#importation-depuis-le-téléphone) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
@@ -62,12 +62,12 @@ Depuis des dossiers ordinaires : disque dur, clé USB, carte SD (s'appuie sur Vi
 - [x] Les sources restent inchangées et aucun fichier n'est écrasé.
 
 ## Refonte de l'interface
-Même application, plus agréable à regarder et plus pratique. À cocher après essai.
-- [ ] Les photos sont affichées entières, dans la taille que je choisis.
-- [ ] Je vais à une année ou un mois en un clic.
-- [ ] Depuis une photo, je vois ses informations et j'ouvre son dossier, la carte ou ses doublons.
-- [ ] Je vois où sont les exemplaires d'un doublon sans rien ouvrir.
-- [ ] Toutes les fonctions d'avant sont encore là.
+Même application, plus agréable à regarder et plus pratique.
+- [x] Les photos sont affichées entières, dans la taille que je choisis.
+- [x] Je vais à une année ou un mois en un clic.
+- [x] Depuis une photo, je vois ses informations et j'ouvre son dossier, la carte ou ses doublons.
+- [x] Je vois où sont les exemplaires d'un doublon sans rien ouvrir.
+- [x] Toutes les fonctions d'avant sont encore là.
 
 Laissés de côté, à discuter : déplacement depuis la vue plein écran, tri dans Dossiers, thème clair.
 
