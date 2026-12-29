@@ -274,6 +274,8 @@ mod tests {
             status["analysis"],
             json!({ "state": "done", "report": report })
         );
+        // The menu learns it without asking for the counts.
+        assert_eq!(app.json("/api/status").await["faces"], status["analysis"]);
         let counts = json!({
             "analysed": 2, "remaining": 0, "faces": 3, "groups": 1, "alone": 1, "waiting": 0,
         });

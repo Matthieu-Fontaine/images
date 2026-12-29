@@ -1,7 +1,8 @@
 // The "Visages" tab: which groups to show, and what to say of the analysis.
 
-import type { Area, FaceGroup, FaceStatus, Photo } from './api.ts'
+import type { Area, FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
 import { shapeOf, type ShapedGroup } from './layout.ts'
+import { percent } from './pace.ts'
 import { count } from './text.ts'
 
 /** Smaller groups are often mistakes or passers-by: shown on request. */
@@ -86,8 +87,22 @@ export function frameInTile(
   }
 }
 
-export const isAnalysing = ({ analysis }: FaceStatus) =>
-  analysis.state === 'running' || analysis.state === 'grouping'
+export const isAnalysing = ({ state }: FaceAnalysis) => state === 'running' || state === 'grouping'
+
+/** "45 %"; empty while there is nothing to measure. */
+export function analysisPercent(analysis: FaceAnalysis): string {
+  if (analysis.state === 'running' && analysis.total > 0) {
+    // Once every photo is read, the faces still have to be grouped.
+    return `${Math.min(99, percent(analysis.finished, analysis.total))}\u00a0%`
+  }
+  return analysis.state === 'grouping' ? '99\u00a0%' : ''
+}
+
+/** Shown even when another tab is open: "Visages" or "Visages (45 %)". */
+export function facesTab(analysis: FaceAnalysis): string {
+  const done = analysisPercent(analysis)
+  return done ? `Visages (${done})` : 'Visages'
+}
 
 /** What the button that starts an analysis says; empty if there is nothing to do. */
 export function analysisLabel({ analysis, counts }: FaceStatus): string {

@@ -22,6 +22,7 @@
     type Status,
   } from './lib/api'
   import { setArranging, type Arranging, type LatestMove } from './lib/arranging'
+  import { facesTab, isAnalysing } from './lib/faces'
   import { importTab, isImporting } from './lib/import'
   import { setNavigation } from './lib/navigation'
   import { folderName } from './lib/text'
@@ -104,7 +105,8 @@
     }
     // Cleared again: a click may have started another refresh meanwhile.
     clearTimeout(timer)
-    timer = setTimeout(refresh, inUse ? POLL_WHILE_BUSY_MS : POLL_AT_REST_MS)
+    const busy = inUse || (status !== null && isAnalysing(status.faces))
+    timer = setTimeout(refresh, busy ? POLL_WHILE_BUSY_MS : POLL_AT_REST_MS)
   }
 
   /** Runs a command, then shows its effect without waiting for the next poll. */
@@ -198,6 +200,7 @@
       <Sidebar
         {view}
         importLabel={importTab(importStatus)}
+        facesLabel={facesTab(status.faces)}
         problems={library.problems}
         {answering}
         onopen={openView}
@@ -233,7 +236,7 @@
                 phase={status.scan.progress?.phase}
               />
             {:else if view === 'faces'}
-              <FacesView {revision} bind:open={openGroup} />
+              <FacesView {revision} bind:open={openGroup} onrefresh={refresh} />
             {:else if view === 'duplicates'}
               <DuplicateList scan={status.scan} {revision} />
             {:else if view === 'import'}

@@ -5,6 +5,7 @@ import type { FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
 import {
   analysisLabel,
   expectedTime,
+  facesTab,
   firstShown,
   frameInTile,
   sameName,
@@ -103,6 +104,16 @@ test('the button says what remains to be done', () => {
   assert.equal(analysisLabel(status(some, done(true, 0))), 'Reprendre : 2 photos')
   assert.equal(analysisLabel(status(some, done(false, 2))), 'Réessayer 2 photos')
   assert.equal(analysisLabel(status(some, done(false, 1))), 'Analyser 2 nouvelles photos')
+})
+
+test('the menu shows how far the search has got, never 100 % before its end', () => {
+  const running = (finished: number, total: number) =>
+    facesTab({ state: 'running', finished, total, faces: 0 })
+  assert.equal(facesTab({ state: 'idle' }), 'Visages')
+  assert.equal(running(0, 0), 'Visages')
+  assert.equal(running(4, 85), 'Visages (4\u00a0%)')
+  assert.equal(running(85, 85), 'Visages (99\u00a0%)')
+  assert.equal(facesTab({ state: 'grouping' }), 'Visages (99\u00a0%)')
 })
 
 test('the time expected is a rough guess', () => {

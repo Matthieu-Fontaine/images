@@ -309,7 +309,7 @@ Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000,
 - **Portraits** are cut out of the original at each request and kept by the browser only. A thumbnail is too coarse: someone at the back of a group would be ten pixels wide. The address holds the content of the photo and the frame, so what it gives never changes. The portrait of a group is a face seen clearly and large enough.
 - **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded.
 - **Photos of a person** are asked for at once and arranged by week in the page. Identical copies are shown once, unlike in the timeline: the question is who is on the photo, not where the files are.
-- **The page follows an analysis** only while the tab is open; the analysis itself goes on.
+- **The menu follows the search** whatever the open tab: "Visages (45 %)". The percentage counts photos, and stays at 99 % while faces are grouped, whose duration is not known.
 
 ### Trial
 
@@ -359,7 +359,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 
 | Request | Purpose |
 |---|---|
-| `GET /api/status` | Library, counts of photos and videos (ready, unread, failed; photos with a position), scan progress, and what the latest scan added, modified or found moved |
+| `GET /api/status` | Library, counts of photos and videos (ready, unread, failed; photos with a position), scan progress, what the latest scan added, modified or found moved, and state of the search for faces, for the menu |
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |

@@ -4,6 +4,7 @@ export interface Status {
   /** Null until the user has chosen a folder. */
   library: Library | null
   scan: { progress: Progress | null; last: ScanEnd | null }
+  faces: FaceAnalysis
 }
 
 export interface Library {

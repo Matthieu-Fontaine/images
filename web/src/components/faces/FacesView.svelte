@@ -31,8 +31,10 @@
     revision: number
     /** Number of the open group, kept by the page when it shows another tab. */
     open: number | undefined
+    /** Asks for the state shown in the menu at once. */
+    onrefresh: () => Promise<void>
   }
-  let { revision, open = $bindable() }: Props = $props()
+  let { revision, open = $bindable(), onrefresh }: Props = $props()
 
   const POLL_WHILE_BUSY_MS = 1_000
   const POLL_AT_REST_MS = 5_000
@@ -87,7 +89,7 @@
   async function refresh() {
     try {
       const answer = await getFaces()
-      const analysing = isAnalysing(answer)
+      const analysing = isAnalysing(answer.analysis)
       // Loaded before the new state is shown: the end of a search and its groups
       // appear together.
       if (wasAnalysing && !analysing) await loadGroups()
@@ -135,7 +137,11 @@
     }
   }
 
-  const start = () => run(startFaceAnalysis)
+  const start = () =>
+    run(async () => {
+      await startFaceAnalysis()
+      await onrefresh()
+    })
 
   async function rename(group: FaceGroup, typed: string) {
     editing = undefined
@@ -273,7 +279,7 @@
     {/if}
   {:else if groups?.length}
     <ViewHeader title="Visages" text={summary}>
-      {#if status && label && !isAnalysing(status)}
+      {#if status && label && !isAnalysing(status.analysis)}
         <button class="primary" disabled={sending} onclick={start}>{label}</button>
       {/if}
     </ViewHeader>

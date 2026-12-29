@@ -3,6 +3,7 @@
   import { untrack } from 'svelte'
 
   import type { FaceAnalysis } from '../../lib/api'
+  import { analysisPercent } from '../../lib/faces'
   import { pace, remaining, withSample, type Sample } from '../../lib/pace'
   import { count, countOf } from '../../lib/text'
 
@@ -47,6 +48,7 @@
 <section aria-label={title}>
   <div class="line">
     <strong>{title}</strong>
+    <span>{analysisPercent(analysis)}</span>
     <button
       disabled={stopping}
       onclick={() => {
@@ -85,6 +87,12 @@
     flex: 1;
   }
 
+  /* The figures change every second: they must not shake. */
+  span,
+  p {
+    font-variant-numeric: tabular-nums;
+  }
+
   progress {
     width: 100%;
     margin: 0.8rem 0 0.5rem;
@@ -94,7 +102,5 @@
     margin: 0;
     color: var(--muted);
     font-size: 0.92rem;
-    /* The figures change every second: they must not shake. */
-    font-variant-numeric: tabular-nums;
   }
 </style>

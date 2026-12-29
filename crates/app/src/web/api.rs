@@ -18,6 +18,7 @@ use photo_core::media_kind::MediaKind;
 use serde::{Deserialize, Serialize};
 
 use super::AppState;
+use crate::faces::AnalysisStatus;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{
@@ -176,6 +177,8 @@ struct Status {
     /// `None` until the user has chosen a folder.
     library: Option<LibraryStatus>,
     scan: ScanStatus,
+    /// Shown in the menu, whatever the open tab.
+    faces: AnalysisStatus,
 }
 
 #[derive(Serialize)]
@@ -194,6 +197,7 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
         // Read first: if the scan ends just after, the interface asks again and
         // cannot miss its last photos.
         let scan = state.scanner.status();
+        let faces = state.faces.status();
         let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
         let library = match store.selected_library()? {
             None => None,
@@ -209,7 +213,11 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
                 })
             }
         };
-        Ok(Json(Status { library, scan }))
+        Ok(Json(Status {
+            library,
+            scan,
+            faces,
+        }))
     })
     .await
 }
