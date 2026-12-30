@@ -1,17 +1,28 @@
 // The "Visages" tab: which groups to show, and what to say of the analysis.
 
-import type { Area, Correction, FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
+import type {
+  Area,
+  Correction,
+  FaceAnalysis,
+  FaceGroup,
+  FaceStatus,
+  Photo,
+  Portrait,
+} from './api.ts'
 import { shapeOf, type ShapedGroup } from './layout.ts'
 import { percent } from './pace.ts'
 import { count, quoted } from './text.ts'
+
+/** More than the widest page can show in a row. */
+const LATEST_FACES = 40
 
 /** Smaller groups are often mistakes or passers-by: shown on request. */
 const LARGE_GROUP = 4
 /** Unless there would be almost nothing to see. */
 const FIRST_GROUPS = 8
 
-/** Measured on an ordinary computer, with photos of 12 megapixels. */
-const SECONDS_PER_PHOTO = 0.35
+/** Measured on an ordinary computer with 8 cores, with photos of 12 megapixels. */
+const SECONDS_PER_PHOTO = 0.2
 
 /** Each keeps the order of the list. Someone who is only in another folder is not
     shown, but their name still counts in `sameName`. */
@@ -88,6 +99,16 @@ export function frameInTile(
   }
 }
 
+/** The latest first. The same list if there is nothing new. */
+export function withLatest(shown: Portrait[], latest: Portrait | null): Portrait[] {
+  if (!latest) return shown
+  const known = shown.some(
+    ({ photo, frame }) =>
+      photo === latest.photo && frame.left === latest.frame.left && frame.top === latest.frame.top,
+  )
+  return known ? shown : [latest, ...shown].slice(0, LATEST_FACES)
+}
+
 /** "3 visages retirés de « Camille »" */
 export function correctionText({ kind, before, after, faces }: Correction): string {
   switch (kind) {
@@ -137,7 +158,7 @@ export function analysisLabel({ analysis, counts }: FaceStatus): string {
   return `Analyser ${count(remaining, 'nouvelle photo', 'nouvelles photos')}`
 }
 
-/** `expectedTime(12_480)` gives "environ 1 h 15". */
+/** `expectedTime(21_840)` gives "environ 1 h 15". */
 export function expectedTime(photos: number): string {
   const minutes = Math.ceil((photos * SECONDS_PER_PHOTO) / 60)
   if (minutes <= 1) return 'moins de 2 minutes'

@@ -45,12 +45,21 @@ impl From<Area> for Frame {
     }
 }
 
-/// The face that stands for a group.
-#[derive(Debug, PartialEq, Serialize)]
+/// A face to show.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Portrait {
     /// Hash of the photo.
     pub photo: String,
     pub frame: Area,
+}
+
+impl Portrait {
+    pub fn of(photo: &blake3::Hash, frame: Frame) -> Self {
+        Self {
+            photo: photo.to_hex().to_string(),
+            frame: frame.into(),
+        }
+    }
 }
 
 /// Faces that look like the same person. One alone is a group too.
@@ -60,7 +69,7 @@ pub struct FaceGroup {
     pub name: Option<String>,
     /// Photos of the library. Identical copies count once.
     pub photos: usize,
-    /// `None` for someone who is only in other libraries: only their name matters
+    /// The face that stands for the group. `None` for someone who is only in other libraries: only their name matters
     /// then, because it is taken.
     pub portrait: Option<Portrait>,
 }
@@ -128,10 +137,7 @@ pub fn groups(
         let quality = quality(&face, size);
         if group.portrait.is_none() || quality > best {
             best = quality;
-            group.portrait = Some(Portrait {
-                photo: face.photo.to_hex().to_string(),
-                frame: face.frame.into(),
-            });
+            group.portrait = Some(Portrait::of(&face.photo, face.frame));
         }
     }
     groups.extend(names.into_iter().map(|(number, name)| FaceGroup {

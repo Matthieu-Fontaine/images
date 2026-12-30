@@ -1,14 +1,16 @@
 //! Looks for the faces of the photos that have not been analysed yet, then puts
 //! together those that look like the same person.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use photo_core::face_grouping::group_faces;
 use serde::Serialize;
 
+use super::groups::Portrait;
 use super::store::Result as FaceResult;
-use super::{FaceFinder, FaceStore, FaceStoreError};
+use super::{Face, FaceFinder, FaceStore, FaceStoreError};
 use crate::photo_analysis::{self, RunError, Skipped};
 use crate::scan::Location;
 use crate::store::Store;
@@ -75,31 +77,58 @@ pub fn remaining(
     Ok(photos)
 }
 
-/// Calls `progress(finished, faces)` after each photo.
+/// How far an analysis has got.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Progress {
+    pub finished: usize,
+    pub faces: usize,
+    /// The largest face of the latest photo that had one, to show that the work
+    /// goes on.
+    pub latest: Option<Portrait>,
+}
+
+/// Works on `workers` photos at once, and calls `progress` after each of them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is used once, by one caller"
+)]
 pub fn analyse(
     store: &Store,
     faces: &mut FaceStore,
     location: &Location,
     photos: &[blake3::Hash],
     finder: &dyn FaceFinder,
+    workers: usize,
     stop: &AtomicBool,
-    progress: &mut dyn FnMut(usize, usize),
+    progress: &mut dyn FnMut(Progress),
 ) -> Result<Report, RunError<FaceStoreError>> {
-    // Cells, because both closures below need these counts.
-    let (analysed, found) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    // Cells, because both closures below need these.
+    let (analysed, found) = (Cell::new(0), Cell::new(0));
+    let latest = RefCell::new(None);
     let run = photo_analysis::run(
         store,
         location,
         photos,
+        workers,
         stop,
         |pixels| finder.find(pixels),
         |photo, answer| -> FaceResult<()> {
             faces.save(photo, &answer)?;
             analysed.set(analysed.get() + 1);
             found.set(found.get() + answer.len());
+            let size = |face: &&Face| face.frame.width * face.frame.height;
+            if let Some(face) = answer.iter().max_by(|a, b| size(a).total_cmp(&size(b))) {
+                latest.replace(Some(Portrait::of(photo, face.frame)));
+            }
             Ok(())
         },
-        &mut |finished| progress(finished, found.get()),
+        &mut |finished| {
+            progress(Progress {
+                finished,
+                faces: found.get(),
+                latest: latest.borrow().clone(),
+            });
+        },
     )?;
     Ok(Report {
         analysed: analysed.get(),
@@ -162,8 +191,10 @@ mod tests {
             &location,
             &photos,
             &FakeFinder,
+            // One at a time, to stop after an exact number.
+            1,
             &stop,
-            &mut |finished, _| stop.store(finished == limit, Ordering::Relaxed),
+            &mut |progress| stop.store(progress.finished == limit, Ordering::Relaxed),
         )
         .unwrap()
     }
@@ -334,8 +365,9 @@ mod tests {
             &location,
             &photos,
             &FakeFinder,
+            3,
             &AtomicBool::new(false),
-            &mut |_, _| {},
+            &mut |_| {},
         );
         assert!(matches!(result, Err(RunError::Library(_))));
         assert!(faces.analysed().unwrap().is_empty());

@@ -2,6 +2,19 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Recherche des visages accélérée et animée - 2026-12-30
+
+### À savoir
+- La recherche des visages occupe tous les cœurs du processeur sauf un. La carte graphique n'est pas utilisée.
+- La première compilation après cette mise à jour est plus longue que d'habitude.
+
+### Ajouté
+- Un anneau tourne autour de l'icône d'un travail en cours (visages, importation, scan) et un reflet passe sur sa barre de progression. Rien ne bouge si Windows est réglé pour réduire les animations.
+- Pendant la recherche des visages, les visages trouvés arrivent un par un, toutes les 3 secondes.
+
+### Modifié
+- Recherche des visages plus rapide : plusieurs photos sont analysées en même temps, et l'application lancée avec `cargo run` n'est plus ralentie par la compilation de développement.
+
 ## Visages - 2026-12-30
 
 ### À savoir

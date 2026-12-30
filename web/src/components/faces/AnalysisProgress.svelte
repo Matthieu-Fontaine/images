@@ -6,6 +6,8 @@
   import { analysisPercent } from '../../lib/faces'
   import { pace, remaining, withSample, type Sample } from '../../lib/pace'
   import { count, countOf } from '../../lib/text'
+  import ProgressBar from '../layout/ProgressBar.svelte'
+  import LatestFaces from './LatestFaces.svelte'
 
   interface Props {
     /** A new object at each answer of the server. */
@@ -59,12 +61,17 @@
       {stopping ? 'Arrêt…' : 'Arrêter'}
     </button>
   </div>
-  {#if analysis.state === 'running' && analysis.total > 0}
-    <progress max={analysis.total} value={analysis.finished} aria-label="Photos analysées"></progress>
-  {:else}
-    <progress aria-label={title}></progress>
-  {/if}
+  <div class="bar">
+    {#if analysis.state === 'running' && analysis.total > 0}
+      <ProgressBar label="Photos analysées" max={analysis.total} value={analysis.finished} />
+    {:else}
+      <ProgressBar label={title} />
+    {/if}
+  </div>
   <p>{facts}</p>
+  {#if analysis.state === 'running' && analysis.total > 0}
+    <LatestFaces latest={analysis.latest} />
+  {/if}
 </section>
 
 <style>
@@ -93,8 +100,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  progress {
-    width: 100%;
+  .bar {
     margin: 0.8rem 0 0.5rem;
   }
 

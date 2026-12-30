@@ -50,7 +50,7 @@ impl Recogniser {
         }
         let answer: Tensor<f32> = self
             .model
-            .run_one(input.into(), None)
+            .run_one(input.into(), Some(models::on_one_core()))
             .map_err(|error| error.to_string())?
             .try_into()
             .map_err(|_| "réponse inattendue du modèle".to_owned())?;

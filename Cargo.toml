@@ -8,10 +8,48 @@ edition = "2024"
 rust-version = "1.90"
 publish = false
 
-# Decoding photos is far too slow without optimisations, even while developing.
-# Our own code stays unoptimised, hence quick to compile and easy to debug.
-[profile.dev.package."*"]
+# Working on pixels is far too slow without optimisations, in our code as in that
+# of others: looking for faces took six times longer.
+[profile.dev]
 opt-level = 2
+
+# Those that run the models are built as for a release: their innermost loops are
+# full of checks, which more than double the time.
+[profile.dev.package.rten]
+opt-level = 3
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.rten-base]
+opt-level = 3
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.rten-gemm]
+opt-level = 3
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.rten-simd]
+opt-level = 3
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.rten-tensor]
+opt-level = 3
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
+
+[profile.dev.package.rten-vecmath]
+opt-level = 3
+codegen-units = 16
+debug-assertions = false
+overflow-checks = false
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -6,6 +6,7 @@
   import type { CurrentFile } from '../../lib/api'
   import { pace, percent, remaining, withSample, type Sample } from '../../lib/pace'
   import { countOf, fileSize } from '../../lib/text'
+  import ProgressBar from '../layout/ProgressBar.svelte'
 
   interface Props {
     label: string
@@ -39,7 +40,7 @@
 
 <section>
   <h3><span>Total</span><span>{percent(bytesDone, bytesTotal)}&nbsp;%</span></h3>
-  <progress max={bytesTotal} value={bytesDone} aria-label={label}></progress>
+  <ProgressBar {label} max={bytesTotal} value={bytesDone} />
   <p>{fileSize(bytesDone)} sur {fileSize(bytesTotal)} · {countOf(finished, total, 'fichier')}</p>
   <p class="pace">{facts.join(' · ')}</p>
 </section>
@@ -49,7 +50,7 @@
     <h3>
       <span>{action}</span><span>{percent(file.bytes_done, file.bytes_total)}&nbsp;%</span>
     </h3>
-    <progress max={file.bytes_total} value={file.bytes_done} aria-label="Fichier en cours"></progress>
+    <ProgressBar label="Fichier en cours" max={file.bytes_total} value={file.bytes_done} />
     <p class="path">{file.path}</p>
     <p>{fileSize(file.bytes_done)} sur {fileSize(file.bytes_total)}</p>
   </section>
@@ -71,10 +72,6 @@
   h3 span:last-child,
   p {
     font-variant-numeric: tabular-nums;
-  }
-
-  progress {
-    width: 100%;
   }
 
   p {

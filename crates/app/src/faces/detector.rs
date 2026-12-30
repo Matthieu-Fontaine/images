@@ -85,7 +85,11 @@ impl Detector {
 
         let answers = self
             .model
-            .run(vec![(self.input, input.into())], &self.outputs, None)
+            .run(
+                vec![(self.input, input.into())],
+                &self.outputs,
+                Some(models::on_one_core()),
+            )
             .map_err(|error| error.to_string())?
             .into_iter()
             .map(|answer| {

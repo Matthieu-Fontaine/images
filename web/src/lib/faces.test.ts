@@ -12,6 +12,7 @@ import {
   sameName,
   splitGroups,
   weeksOfPhotos,
+  withLatest,
 } from './faces.ts'
 
 const group = (number: number, photos: number, name: string | null = null): FaceGroup => ({
@@ -111,12 +112,29 @@ test('the button says what remains to be done', () => {
 
 test('the menu shows how far the search has got, never 100 % before its end', () => {
   const running = (finished: number, total: number) =>
-    facesTab({ state: 'running', finished, total, faces: 0 })
+    facesTab({ state: 'running', finished, total, faces: 0, latest: null })
   assert.equal(facesTab({ state: 'idle' }), 'Visages')
   assert.equal(running(0, 0), 'Visages')
   assert.equal(running(4, 85), 'Visages (4\u00a0%)')
   assert.equal(running(85, 85), 'Visages (99\u00a0%)')
   assert.equal(facesTab({ state: 'grouping' }), 'Visages (99\u00a0%)')
+})
+
+test('each face found is shown once, the latest first', () => {
+  const face = (photo: string, left = 0) => ({
+    photo,
+    frame: { left, top: 0, width: 0.1, height: 0.1 },
+  })
+  let shown = withLatest([], null)
+  assert.deepEqual(shown, [])
+  // The third is the same as the second: nothing was found meanwhile.
+  for (const latest of [face('a'), face('b'), face('b'), face('b', 0.5)]) {
+    shown = withLatest(shown, latest)
+  }
+  assert.deepEqual(shown, [face('b', 0.5), face('b'), face('a')])
+  for (let index = 0; index < 100; index++) shown = withLatest(shown, face(`${index}`))
+  assert.equal(shown.length, 40)
+  assert.deepEqual(shown[0], face('99'))
 })
 
 test('the latest correction is told in a few words', () => {
@@ -134,8 +152,8 @@ test('the latest correction is told in a few words', () => {
 
 test('the time expected is a rough guess', () => {
   assert.equal(expectedTime(85), 'moins de 2 minutes')
-  assert.equal(expectedTime(5_000), 'environ 30 minutes')
-  assert.equal(expectedTime(10_260), 'environ 1 h')
-  assert.equal(expectedTime(12_480), 'environ 1 h 15')
-  assert.equal(expectedTime(100_000), 'environ 9 h 45')
+  assert.equal(expectedTime(8_750), 'environ 30 minutes')
+  assert.equal(expectedTime(17_955), 'environ 1 h')
+  assert.equal(expectedTime(21_840), 'environ 1 h 15')
+  assert.equal(expectedTime(175_000), 'environ 9 h 45')
 })

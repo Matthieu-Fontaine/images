@@ -69,6 +69,9 @@
   )
   /** The library is used by a scan or an import: nothing else can start. */
   const scanning = $derived(status != null && status.scan.progress !== null)
+  const working = (view: View) =>
+    (view === 'import' && isImporting(importStatus)) ||
+    (view === 'faces' && status !== null && isAnalysing(status.faces))
   const inUse = $derived(scanning || isImporting(importStatus))
   const menuShown = $derived(library != null && !choosing)
   /** Without the menu, nothing else would say that the application is stopped. */
@@ -205,6 +208,7 @@
         {view}
         importLabel={importTab(importStatus)}
         facesLabel={facesTab(status.faces)}
+        {working}
         problems={library.problems}
         {answering}
         onopen={openView}
