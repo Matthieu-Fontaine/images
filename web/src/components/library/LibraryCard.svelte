@@ -9,18 +9,23 @@
   import Icon from '../layout/Icon.svelte'
   import ProgressBar from '../layout/ProgressBar.svelte'
   import Working from '../layout/Working.svelte'
+  import StorageSize from './StorageSize.svelte'
 
   interface Props {
     library: Library
     scan: Status['scan']
     /** A scan or an import is using the library. */
     busy: boolean
+    /** Same, or a search for faces is under way. */
+    working: boolean
+    /** Changes when photos already loaded may be out of date. */
+    revision: number
     onstart: () => void
     onstop: () => void
     /** Asks for another folder. */
     onchange: () => void
   }
-  let { library, scan, busy, onstart, onstop, onchange }: Props = $props()
+  let { library, scan, busy, working, revision, onstart, onstop, onchange }: Props = $props()
 
   const progress = $derived(scan.progress && scanProgress(scan.progress))
   const last = $derived(scan.last)
@@ -54,6 +59,7 @@
       {totalOf(library.photos, 'photo')}<br />{totalOf(library.videos, 'vidéo')}
       {#if library.missing > 0}<br />{count(library.missing, 'introuvable')}{/if}
     </p>
+    <StorageSize {revision} {working} />
     {#if progress}
       <p role="status">{progress.text}</p>
       <!-- Without a value, the bar shows an unknown duration. -->

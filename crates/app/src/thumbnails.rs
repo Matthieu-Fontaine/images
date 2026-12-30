@@ -23,6 +23,10 @@ impl ThumbnailCache {
         }
     }
 
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// Naming thumbnails after the content lets identical photos share one, and
     /// a moved photo keep its own.
     pub fn path(&self, hash: &blake3::Hash) -> PathBuf {

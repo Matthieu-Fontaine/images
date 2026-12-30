@@ -119,6 +119,20 @@ impl Store {
         Ok((photos, videos))
     }
 
+    /// Bytes taken by the photos, then by the videos, read or not. Each copy counts.
+    pub fn file_sizes(&self, root: &str) -> Result<(u64, u64)> {
+        let sizes = self.connection.query_row(
+            "SELECT coalesce(sum(size) FILTER (WHERE kind = 'photo'), 0),
+                    coalesce(sum(size) FILTER (WHERE kind = 'video'), 0)
+             FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1) AND missing = 0",
+            [root],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )?;
+        // SQLite integers are signed; this conversion loses nothing.
+        Ok((sizes.0.cast_unsigned(), sizes.1.cast_unsigned()))
+    }
+
     /// Weeks that contain photos or videos, most recent first.
     pub fn weeks(&self, root: &str) -> Result<Vec<Group>> {
         let mut statement = self.connection.prepare_cached(
@@ -644,9 +658,13 @@ mod tests {
     fn missing_photos_are_not_shown() {
         let date = "2019:07:14 12:00:00";
         let (mut fixture, root) = scanned(&[("a.jpg", date), ("b.jpg", date)]);
+        let (both, _) = fixture.store.file_sizes(&root).unwrap();
         fixture.library.rename("b.jpg", "b.away");
         fixture.scan();
         assert_eq!(fixture.store.file_counts(&root).unwrap().0.ready, 1);
+        let (one, videos) = fixture.store.file_sizes(&root).unwrap();
+        assert!(0 < one && one < both);
+        assert_eq!(videos, 0);
         assert_eq!(weeks(&fixture, &root), [group("2019-07-08", 1)]);
     }
 

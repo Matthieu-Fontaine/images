@@ -21,6 +21,7 @@ use super::AppState;
 use crate::faces::AnalysisStatus;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
+use crate::storage::ApplicationSize;
 use crate::store::{
     Duplicates, FileCounts, FolderGroup, GalleryPhoto, Group, MapPhoto, PhotoCopy, Place,
     PositionCounts, Problem, Store, StoreError,
@@ -39,6 +40,7 @@ pub fn router(state: AppState) -> Router {
         .route("/map", get(map))
         .route("/map/photos", post(photos_of_the_map))
         .route("/problems", get(problems))
+        .route("/storage", get(storage))
         .route("/duplicates", get(duplicates))
         .route("/duplicates/{hash}", get(copies))
         .route("/files/{hash}", get(file_details))
@@ -221,6 +223,37 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
             library,
             scan,
             faces,
+        }))
+    })
+    .await
+}
+
+/// In bytes.
+#[derive(Serialize)]
+struct StorageSize {
+    photos: u64,
+    videos: u64,
+    application: ApplicationSize,
+}
+
+/// Room taken on the disk by the library, and by the application for all of them.
+async fn storage(State(state): State<AppState>) -> ApiResult<StorageSize> {
+    blocking(move || {
+        let (photos, videos) = {
+            let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
+            let root = store.selected_library()?.ok_or_else(ApiError::no_library)?;
+            store.file_sizes(&root)?
+        };
+        // The index is released before going through the thumbnails.
+        let application = ApplicationSize::measure(
+            &state.data_dir,
+            state.thumbnails.folder(),
+            state.faces.faces_dir(),
+        );
+        Ok(Json(StorageSize {
+            photos,
+            videos,
+            application,
         }))
     })
     .await
@@ -693,6 +726,11 @@ mod tests {
         let counts = json!({ "ready": 1, "unread": 0, "failed": 0 });
         assert_eq!(status["library"]["videos"], counts);
         assert_eq!(status["library"]["problems"], 1);
+        let storage = app.json("/api/storage").await;
+        assert_eq!(storage["photos"], photo.len() + b"not a photo".len());
+        assert_eq!(storage["videos"], b"video".len());
+        assert!(storage["application"]["thumbnails"].as_u64() > Some(0));
+        assert!(storage["application"]["index"].as_u64() > Some(0));
         // Numbers, never the places themselves.
         let positions = json!({ "located": 1, "located_hidden": 0, "unchecked": 0 });
         assert_eq!(status["library"]["positions"], positions);

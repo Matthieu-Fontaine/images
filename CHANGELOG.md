@@ -2,6 +2,14 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Espace disque occupé, dans le menu - 2026-12-30
+
+### Ajouté
+- En bas à gauche, la place occupée par les photos, les vidéos et l'application, avec le total. Survoler « Application » donne le détail : miniatures, modèles, visages et index.
+
+### À savoir
+- Les photos et les vidéos sont celles du dossier ouvert, doublons compris. L'application compte pour tous les dossiers déjà ouverts.
+
 ## Recherche des visages accélérée et animée - 2026-12-30
 
 ### À savoir
