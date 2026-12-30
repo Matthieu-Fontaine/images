@@ -234,6 +234,8 @@ struct StorageSize {
     photos: u64,
     videos: u64,
     application: ApplicationSize,
+    /// Where the index is. The faces, the models and FFmpeg are beside it.
+    folder: String,
 }
 
 /// Room taken on the disk by the library, and by the application for all of them.
@@ -254,6 +256,10 @@ async fn storage(State(state): State<AppState>) -> ApiResult<StorageSize> {
             photos,
             videos,
             application,
+            folder: std::path::absolute(&*state.data_dir)
+                .map_err(ApiError::unreadable_folder)?
+                .display()
+                .to_string(),
         }))
     })
     .await
@@ -731,6 +737,8 @@ mod tests {
         assert_eq!(storage["videos"], b"video".len());
         assert!(storage["application"]["thumbnails"].as_u64() > Some(0));
         assert!(storage["application"]["index"].as_u64() > Some(0));
+        let folder = Path::new(storage["folder"].as_str().unwrap());
+        assert!(folder.join("index.sqlite").is_file());
         // Numbers, never the places themselves.
         let positions = json!({ "located": 1, "located_hidden": 0, "unchecked": 0 });
         assert_eq!(status["library"]["positions"], positions);

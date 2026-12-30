@@ -17,9 +17,7 @@ use photo_core::display_path::display_path;
 use photo_core::recorded_date::RecordedDate;
 use serde::Deserialize;
 
-/// Used if `PHOTO_FFMPEG_DIR` is not set, and relative to the current folder,
-/// like the data of the application.
-const DEFAULT_DIR: &str = ".local/ffmpeg";
+use crate::folders;
 
 /// A damaged video can keep FFmpeg busy for ever. Generous, because a sleeping
 /// disk takes several seconds to answer.
@@ -69,13 +67,13 @@ impl Ffmpeg {
     /// Looks in the folder of the application, then where the system looks for
     /// programs. `None` if FFmpeg is not installed.
     pub fn find() -> Option<Self> {
-        let own = env::var_os("PHOTO_FFMPEG_DIR").map_or_else(|| DEFAULT_DIR.into(), PathBuf::from);
         // The archive for Windows keeps the programs in a "bin" folder.
-        let own = [own.join("bin"), own];
+        let own = folders::ffmpeg().map(|own| [own.join("bin"), own]);
         let system = env::var_os("PATH").unwrap_or_default();
         // A relative folder would depend on where the application was started.
         let system = env::split_paths(&system).filter(|folder| folder.is_absolute());
         own.into_iter()
+            .flatten()
             .chain(system)
             .find_map(|folder| Self::inside(&folder))
     }

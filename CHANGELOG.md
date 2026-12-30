@@ -2,6 +2,17 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Correctif : l'exe retrouve toujours ses données - 2026-12-30
+
+### Corrigé
+- L'application cherchait ses données là où on la lançait : un double-clic sur l'exe recommençait la lecture et la recherche des visages. Leur emplacement ne dépend plus que de la version.
+
+### À savoir
+- L'exe range ses données dans `%LOCALAPPDATA%\photo-app` (sur Linux, `~/.local/share/photo-app`). `cargo run` garde le dossier `.local` du projet : les noms donnés aux visages dans l'un n'apparaissent pas dans l'autre.
+- Les photos, elles, sont communes : un déplacement fait avec `cargo run` déplace vraiment les fichiers.
+- À sauvegarder : `%LOCALAPPDATA%\photo-app\visages`, qui contient les noms.
+- L'emplacement s'affiche au démarrage, et en survolant « Application » en bas du menu.
+
 ## Correctif : actions sur les visages dans l'Historique - 2026-12-30
 
 ### Corrigé

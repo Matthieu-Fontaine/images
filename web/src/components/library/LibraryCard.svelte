@@ -78,7 +78,7 @@
       {#if last?.outcome === 'completed' && last.without_ffmpeg > 0}
         <p
           class="missing"
-          title="Les vidéos se lisent sans lui, mais n'ont ni miniature ni date de tournage. Placez ffmpeg et ffprobe dans le dossier .local/ffmpeg de l'application, puis cliquez sur « Actualiser »."
+          title="Les vidéos se lisent sans lui, mais n'ont ni miniature ni date de tournage. Placez ffmpeg et ffprobe dans un dossier « ffmpeg », à côté du dossier « data » de l'application (survolez « Application » ci-dessus pour savoir où), puis cliquez sur « Actualiser »."
         >
           FFmpeg introuvable : {count(last.without_ffmpeg, 'vidéo')} sans miniature
         </p>

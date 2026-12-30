@@ -8,12 +8,11 @@ mod groups;
 mod recogniser;
 mod store;
 
-use std::path::Path;
-
 use image::RgbImage;
 use photo_core::face::Frame;
 
-use crate::models::{self, ModelError};
+use crate::folders;
+use crate::models::ModelError;
 use detector::Detector;
 use recogniser::Recogniser;
 
@@ -48,10 +47,10 @@ pub trait FaceFinder: Sync {
 pub type LoadFinder = fn() -> Result<Box<dyn FaceFinder>, ModelError>;
 
 pub fn load_finder() -> Result<Box<dyn FaceFinder>, ModelError> {
-    let folder = Path::new(models::FOLDER);
+    let folder = folders::models()?;
     Ok(Box::new(ModelFinder {
-        detector: Detector::load(folder)?,
-        recogniser: Recogniser::load(folder)?,
+        detector: Detector::load(&folder)?,
+        recogniser: Recogniser::load(&folder)?,
     }))
 }
 
@@ -118,10 +117,7 @@ pub mod tests {
     #[test]
     #[ignore = "needs the models: cargo test -- --ignored"]
     fn the_real_models_run() {
-        // Tests start in the folder of the crate.
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(models::FOLDER);
+        let folder = folders::models().unwrap();
         let finder = ModelFinder {
             detector: Detector::load(&folder).unwrap(),
             recogniser: Recogniser::load(&folder).unwrap(),

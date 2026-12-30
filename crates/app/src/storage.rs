@@ -5,7 +5,7 @@ use std::path::Path;
 use serde::Serialize;
 use walkdir::WalkDir;
 
-use crate::models;
+use crate::folders;
 
 /// In bytes. Everything but the faces can be made or installed again.
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -27,7 +27,7 @@ impl ApplicationSize {
             // The other two can be inside.
             index: size_of(data_dir, &[thumbnails, faces]),
             faces: size_of(faces, &[]),
-            models: size_of(Path::new(models::FOLDER), &[]),
+            models: folders::models().map_or(0, |folder| size_of(&folder, &[])),
         }
     }
 }

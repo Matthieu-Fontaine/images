@@ -3,6 +3,7 @@
 mod arrange;
 mod faces;
 mod ffmpeg;
+mod folders;
 mod history;
 mod import;
 mod media;
@@ -35,8 +36,6 @@ use crate::store::Store;
 use crate::web::AppState;
 
 const DEFAULT_PORT: u16 = 8420;
-const DEFAULT_DATA_DIR: &str = ".local/data";
-const DEFAULT_FACES_DIR: &str = ".local/visages";
 
 const USAGE: &str = "commande inconnue. Utilisation :
   photo-app                  démarre l'interface web
@@ -78,6 +77,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         .map_err(|error| format!("impossible d'écouter sur {address} : {error}"))?;
 
     let data_dir = prepare_data_dir()?;
+    println!("Données de l'application : {}", data_dir.display());
     let store = Store::open(&data_dir)?;
     let scanner = Arc::new(Scanner::new(&data_dir, find_reader));
     // Takes into account what changed on disk while the application was closed.
@@ -91,7 +91,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
         Arc::clone(&scanner),
         faces::load_finder,
         &data_dir,
-        &faces_dir(&data_dir),
+        &folders::faces()?,
     );
     let (importer, faces) = (state.importer(), state.faces());
     let router = web::router(state);
@@ -126,21 +126,10 @@ fn find_reader() -> Option<Box<dyn VideoReader>> {
     Some(Box::new(Ffmpeg::find()?))
 }
 
-fn prepare_data_dir() -> io::Result<PathBuf> {
-    let data_dir =
-        env::var_os("PHOTO_DATA_DIR").map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from);
+fn prepare_data_dir() -> Result<PathBuf, Box<dyn Error>> {
+    let data_dir = folders::data()?;
     std::fs::create_dir_all(&data_dir)?;
     Ok(data_dir)
-}
-
-/// Where faces and names are kept: apart from the data that a scan can rebuild,
-/// which the user may delete without a second thought. A copy that runs with its
-/// own data must not touch the names of the one in use.
-fn faces_dir(data_dir: &Path) -> PathBuf {
-    match env::var_os("PHOTO_DATA_DIR") {
-        Some(_) => data_dir.join("visages"),
-        None => DEFAULT_FACES_DIR.into(),
-    }
 }
 
 /// Turns Ctrl+C into a request to stop cleanly.
