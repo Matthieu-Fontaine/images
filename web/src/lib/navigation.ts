@@ -9,6 +9,8 @@ export interface Navigation {
   openFolder: (path: string) => void
   openMap: (place: Place) => void
   openDuplicates: () => void
+  /** Photos of this group of faces. */
+  openPerson: (group: number) => void
 }
 
 export const [getNavigation, setNavigation] = createContext<Navigation>()

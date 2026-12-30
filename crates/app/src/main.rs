@@ -1,11 +1,14 @@
 //! Entry point: starts the local web server, or runs a scan from the terminal.
 
 mod arrange;
+mod faces;
 mod ffmpeg;
 mod import;
 mod media;
+mod models;
 mod originals;
 mod phone;
+mod photo_analysis;
 mod scan;
 mod store;
 #[cfg(test)]
@@ -31,6 +34,7 @@ use crate::web::AppState;
 
 const DEFAULT_PORT: u16 = 8420;
 const DEFAULT_DATA_DIR: &str = ".local/data";
+const DEFAULT_FACES_DIR: &str = ".local/visages";
 
 const USAGE: &str = "commande inconnue. Utilisation :
   photo-app                  démarre l'interface web
@@ -80,8 +84,14 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     }
 
     println!("Interface disponible sur http://{address} (Ctrl+C pour arrêter)");
-    let state = AppState::new(store, Arc::clone(&scanner), &data_dir);
-    let importer = state.importer();
+    let state = AppState::new(
+        store,
+        Arc::clone(&scanner),
+        faces::load_finder,
+        &data_dir,
+        &faces_dir(&data_dir),
+    );
+    let (importer, faces) = (state.importer(), state.faces());
     let router = web::router(state);
     axum::serve(listener, router)
         .with_graceful_shutdown(async {
@@ -95,6 +105,7 @@ async fn serve() -> Result<(), Box<dyn Error>> {
     // First, because it starts a scan when it has copied something.
     importer.shut_down();
     scanner.shut_down();
+    faces.shut_down();
     Ok(())
 }
 
@@ -118,6 +129,16 @@ fn prepare_data_dir() -> io::Result<PathBuf> {
         env::var_os("PHOTO_DATA_DIR").map_or_else(|| DEFAULT_DATA_DIR.into(), PathBuf::from);
     std::fs::create_dir_all(&data_dir)?;
     Ok(data_dir)
+}
+
+/// Where faces and names are kept: apart from the data that a scan can rebuild,
+/// which the user may delete without a second thought. A copy that runs with its
+/// own data must not touch the names of the one in use.
+fn faces_dir(data_dir: &Path) -> PathBuf {
+    match env::var_os("PHOTO_DATA_DIR") {
+        Some(_) => data_dir.join("visages"),
+        None => DEFAULT_FACES_DIR.into(),
+    }
 }
 
 /// Turns Ctrl+C into a request to stop cleanly.

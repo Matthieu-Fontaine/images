@@ -24,7 +24,7 @@
   // then go down.
   $effect(() => {
     void file
-    const sample = { at: Date.now(), bytes: bytesDone }
+    const sample = { at: Date.now(), done: bytesDone }
     untrack(() => (samples = withSample(samples, sample)))
   })
 

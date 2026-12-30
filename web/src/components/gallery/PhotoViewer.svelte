@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
 
-  import { originalUrl, thumbnailUrl, type Photo } from '../../lib/api'
+  import { originalUrl, thumbnailUrl, type Area, type Photo } from '../../lib/api'
   import { getArranging } from '../../lib/arranging'
   import { getNavigation } from '../../lib/navigation'
   import { preferences } from '../../lib/preferences.svelte'
@@ -34,6 +34,9 @@
   /** Hash of the photo whose original has been received, or could not be. */
   let ready = $state('')
   let failed = $state('')
+
+  /** Faces of the person pointed at beside the photo. */
+  let pointed = $state.raw<Area[]>([])
 
   /** Limited by the window, and never enlarged beyond its real size. */
   const width = $derived(
@@ -108,6 +111,16 @@
             onload={() => (ready = photo.hash)}
             onerror={() => (failed = photo.hash)}
           />
+          <div class="faces" style:width style:aspect-ratio="{photo.width} / {photo.height}">
+            {#each pointed as { left, top, width, height }}
+              <span
+                style:left="{left * 100}%"
+                style:top="{top * 100}%"
+                style:width="{width * 100}%"
+                style:height="{height * 100}%"
+              ></span>
+            {/each}
+          </div>
         {/if}
       {/key}
     </div>
@@ -163,6 +176,7 @@
       <PhotoDetails
         {photo}
         failed={failed === photo.hash}
+        bind:pointed
         onmove={() => controls.moveOne(photo.id, folderOf(photo.path))}
         onleave={() => dialog.close()}
       />
@@ -215,6 +229,20 @@
 
   .stage .waiting {
     opacity: 0;
+  }
+
+  /* As large as the photo, over it. Clicks go through. */
+  .faces {
+    position: relative;
+    grid-area: 1 / 1;
+    pointer-events: none;
+  }
+
+  .faces span {
+    position: absolute;
+    border: 3px solid var(--accent);
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
   }
 
   .details {

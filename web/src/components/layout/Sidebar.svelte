@@ -4,6 +4,7 @@
     | 'timeline'
     | 'folders'
     | 'map'
+    | 'faces'
     | 'import'
     | 'duplicates'
     | 'history'
@@ -20,6 +21,8 @@
     view: View
     /** Name of the import tab, which gives the progress of a copy. */
     importLabel: string
+    /** Same, for the search for faces. */
+    facesLabel: string
     problems: number
     /** Whether the application answers. */
     answering: boolean
@@ -27,7 +30,7 @@
     /** Under the menu: the library and its scan. */
     children: Snippet
   }
-  let { view, importLabel, problems, answering, onopen, children }: Props = $props()
+  let { view, importLabel, facesLabel, problems, answering, onopen, children }: Props = $props()
 </script>
 
 {#snippet item(target: View, icon: IconName, label: string, number?: number)}
@@ -49,6 +52,7 @@
     {@render item('timeline', 'timeline', 'Chronologie')}
     {@render item('folders', 'folder', 'Dossiers')}
     {@render item('map', 'map', 'Carte')}
+    {@render item('faces', 'face', facesLabel)}
     <h2>Entretenir</h2>
     {@render item('import', 'import', importLabel)}
     {@render item('duplicates', 'duplicates', 'Doublons')}

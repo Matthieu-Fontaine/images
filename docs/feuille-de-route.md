@@ -16,6 +16,7 @@ Une fonctionnalité est terminée quand ses critères sont vérifiés par moi, q
 | [Sélection dans la Chronologie](#sélection-dans-la-chronologie) | Terminée le 29 décembre 2026 |
 | [Déplacement en plein écran](#déplacement-en-plein-écran) | Terminée le 29 décembre 2026 |
 | [Importation depuis le téléphone](#importation-depuis-le-téléphone) | Terminée le 29 décembre 2026 |
+| [Visages](#visages) | Terminée le 30 décembre 2026 : [plan](plan-visages.md) |
 | [Réseau et Raspberry Pi](#réseau-et-raspberry-pi) | À faire |
 
 Ce qui est remis à plus tard, hors de ces fonctionnalités, est dans [À régler plus tard](#à-régler-plus-tard).
@@ -100,8 +101,8 @@ Rafales et prises presque identiques, que Doublons ne voit pas.
 - [ ] Je règle le degré de ressemblance.
 
 ### Visages
-- [ ] Les photos d'une même personne sont regroupées.
-- [ ] Je donne un nom à un groupe et je corrige les erreurs.
+- [x] Les photos d'une même personne sont regroupées.
+- [x] Je donne un nom à un groupe et je corrige les erreurs.
 
 ### Recherche par contenu
 - [ ] Je cherche en français (« arbre », « soirée ») et je vois les photos correspondantes.

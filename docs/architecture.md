@@ -13,12 +13,15 @@ crates/app/    photo-app: everything that touches the outside world
   import       copies what is new in other folders, with the same journal
   phone        lists and reads Android phones, as a source of an import
   store        SQLite index
+  models       loads the recognition models, installed apart
+  photo_analysis  goes through the pixels of photos, whatever is looked for
+  faces        finds and describes faces, and keeps the result in the library
   media        capture date, decoding, thumbnail creation; works on bytes only
   thumbnails   thumbnail files in the data folder
   scan         inventory and processing; in the background, excluded by a move
   web          HTTP server: JSON API, protection, embedded interface
 web/           Svelte + TypeScript interface
-.local/        index, thumbnails, temporary files; ignored by Git
+.local/        index, thumbnails, models, names of faces, temporary files; ignored by Git
 ```
 
 `photo-app` depends on `photo-core`, never the reverse. `photo-core` does not declare any web, database or system crate, so the compiler rejects code that mixes them.
@@ -246,6 +249,89 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 - **Name**: brand and model. `mtp-rs` does not give the name chosen by the user.
 - **Tests**: the virtual phone of `mtp-rs`, a temporary folder behind the real protocol. It uses the path of Linux, even on Windows: the Windows part can only be tried with a real phone. It is not in the application itself, only in its tests.
 
+## Faces
+
+*See [plan-visages.md](plan-visages.md).*
+
+```
+core/face            geometry: distinct faces, frames, alignment
+core/face_grouping   which faces look like the same person
+app/models           reads a model and checks that it is the expected one
+app/photo_analysis   goes through photos, for any recognition
+app/faces/detector   finds faces, with YuNet
+app/faces/recogniser describes a face with 512 numbers, with AuraFace
+app/faces/store      faces.sqlite, one for all the libraries
+  store/corrections  what the user says of the groups, and its undo
+app/faces/analysis   which photos remain, what became of them, then the groups
+app/faces/background runs it for the page, one at a time
+app/faces/groups     the groups as the page shows them
+app/web/api/faces    requests
+components/faces     the "Visages" tab, with lib/faces.ts
+```
+
+- **Models**: two ONNX files in `.local/models`, never downloaded by the application, whose BLAKE3 hash must be the one written in the code. The hash matters: InsightFace has another model, closed to commercial use, under the same name as AuraFace.
+
+  | File | From | Licence |
+  |---|---|---|
+  | `face_detection_yunet_2026may.onnx` | github.com/opencv/opencv_zoo, `models/face_detection_yunet` | MIT |
+  | `glintr100.onnx` | huggingface.co/fal/AuraFace-v1 | Apache 2.0 |
+
+  The tab gives their names, which come from the server (`NAME` in `faces/detector.rs` and `faces/recogniser.rs`): changing a model changes what is shown.
+
+  Shipping them with the application would mean shipping their licences too.
+- **Engine**: `rten` 0.24, entirely in Rust. Later versions need a more recent Rust than ours; on both models, 0.28 gave the same numbers at the same speed.
+- **For each photo**: read the original, check its hash, decode it upright, look for faces in a copy reduced to 1,280 pixels, then cut each face out of the full-size photo, turned upright. Faces under 40 pixels are left out.
+- **By content**: a photo moved, renamed or copied is not analysed again. An edited one is; the faces of its old version stay in the file and are no longer counted.
+- **`.local/visages/faces.sqlite`** serves every library. All it says is about the content of photos: one analysed in a folder is known in the folder around it, and a name given in one is there in the other. It is apart from `.local/data` because names cannot be rebuilt: it has to be backed up, and copied to another computer. It is created by the first analysis, once the models are loaded. Nothing is written in the library. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared. Names would then have to be carried over to the new groups.
+- **Library not reserved**: an analysis can take hours. Scans and moves go on meanwhile, because the place of each photo is asked for just before reading it. Photos that arrive during an analysis are left for the next one.
+- **Interruption**: each photo is saved in one transaction. The next analysis only does what is missing. A photo that fails, even by a crash of the model, is listed and tried again next time; an unreachable library stops everything.
+- **Opening the index** must not write when its format is up to date: the analysis is the first feature that opens it while a scan writes, and SQLite then refuses at once.
+- **What the tab shows** is limited to the photos of the open library. Someone with a name who is only in others is sent without a photo: the page does not show them, but knows that the name is taken.
+
+### Groups
+
+Once every photo is analysed, faces that look alike get the same `group_number`. It says "probably the same person"; it is not a name.
+
+- **Rule**: two groups are as close as their faces are on average, and the two closest are joined until none reach 0.32. Rejected: joining through a single close pair, which chains different people together.
+- **Never within a photo**: two faces of one photo stay apart, even through a third. Someone who is twice in a photo (mirror, collage) has to be joined by hand.
+- **Without the table of all pairs**, which would take gigabytes for 50,000 faces: the average between two groups comes from the sums of their descriptions. `group_faces` goes from each group to its closest until two are the closest of each other ("nearest-neighbour chain"). A test checks that this gives the same groups as the plain method.
+- **New faces join what exists**: earlier groups keep their faces and the older number, so nothing the user has seen is shuffled. The price is that the result can depend on the order of the analyses.
+- **Stopped analysis**: not grouped. The next one that reaches the end does it, even if no photo was left.
+
+Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000, then 0.1 s to add 100. The time grows a little faster than the square of the number: expect several minutes for 50,000, once.
+
+### Names
+
+- **A name belongs to a group number**, in the table `group_name`. No two groups have the same one, whatever the capital letters. It stays even when no photo of the group is left.
+- **Two named groups are never joined by a computation**: only the user can say that two names are one person. When a named group is joined to another, the named number stays, even if it is newer. The number of a name is never given to another group.
+- **Union by name**: typing the name of another group asks whether it is the same person, then moves the faces of one to the other.
+- **Naming during a grouping**: `save_groups` refuses a result computed before the latest change made through another connection (`PRAGMA data_version`), and the grouping starts again. Rejected: refusing names meanwhile.
+
+### Corrections
+
+- **Four actions**, one row each in `correction`: a name given, changed or removed, a union, faces taken out of a group (each is then alone), and faces given to someone else.
+- **Undo**: the latest first, without limit, even after a restart. `corrected_face` and `corrected_name` keep what the correction replaced. Undoing puts it back and forgets the correction; there is no redo. Rejected: undoing any of them in any order, since a later one may depend on it.
+- **A computation never undoes a correction**: a face taken out of a group is refused by it (`refusal`), even through another group. The refusal goes when the correction is undone.
+- **When groups are joined**, by the user or by a computation, the refusals of one apply to the whole. After a computation, the corrections that name the number that is gone are rewritten with the one that stays, so that they can still be undone.
+- **Numbers are not reused** as long as a face, a name, a refusal or a correction holds them.
+- **A name whose last face is taken out is removed**, otherwise it would stay taken with nobody behind it. Undo brings it back.
+- **A photo that is gone** is neither shown nor counted after the next scan, but its faces stay in the file: the disk may be absent, or the photo in another folder. If it comes back, so do its faces and their name, without an analysis.
+
+### Tab
+
+- **Portraits** are cut out of the original at each request and kept by the browser only. A thumbnail is too coarse: someone at the back of a group would be ten pixels wide. The address holds the content of the photo and the frame, so what it gives never changes. The portrait of a group is a face seen clearly and large enough.
+- **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded. One opens like any group, so that it can be given a name.
+- **Photos of a person** are asked for at once and arranged by week in the page. Identical copies are shown once, unlike in the timeline: the question is who is on the photo, not where the files are.
+- **The menu follows the search** whatever the open tab: "Visages (45 %)". The percentage counts photos, and stays at 99 % while faces are grouped, whose duration is not known.
+
+### Who is on a photo
+
+The details beside the photo in the viewer list the people on it, from left to right. Pointing at one draws a frame on the photo; nothing is drawn otherwise. A click opens the group in the tab, where names and corrections already are. Rejected: naming in the viewer, a second way to do the same thing. Someone who is there twice is listed once, with two frames.
+
+### Trial
+
+On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alone, about 0.35 s per photo, 511 MB of memory at most, and 23 MB once finished.
+
 ## Decisions
 
 | Topic | Choice | Rejected alternative |
@@ -272,10 +358,14 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 | Folder tree | Derived from the stored paths; folders without photos are not shown | Separate folder table: a second source of truth |
 | Interface | Embedded in the executable | Separate files to deploy |
 | Reading a phone | `mtp-rs` | Calling Windows ourselves: `unsafe` code, and nothing for Linux; copying the phone to the disk first: twice the space |
+| Recognising faces | AuraFace, open to commercial use | Models of InsightFace: not open to it; SFace: lighter, but its training photos are not described |
+| Place of the faces and names | One file, in `.local/visages` | In `.photo-journal` of each library, the first choice: names followed the photos to another computer, but a folder and the one around it knew nothing of each other |
+| Portraits | Cut out of the original when shown | Kept in `.local/data`: more files to manage, for a tenth of a second each |
+| Running models | `rten` | `ort`: a C++ library to ship for each system |
 | HEIC | `heic-decoder`, with a notice in the scan summary | `libheif-rs`: C libraries to install (fallback); `heic`: AGPL or commercial |
 | Type checking | TypeScript 6 | TypeScript 7: support in `svelte-check` is still experimental |
 
-A scan can rebuild everything in `.local/`, but not `.photo-journal`: without it the photos are safe, but the history is lost. A version of the application older than this journal refuses to open it.
+A scan can rebuild everything in `.local/data`, but neither `.photo-journal` nor `.local/visages`: without them the photos are safe, but the history or the names are lost. A version of the application older than this journal refuses to open it.
 
 ## Network
 
@@ -287,7 +377,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 
 | Request | Purpose |
 |---|---|
-| `GET /api/status` | Library, counts of photos and videos (ready, unread, failed; photos with a position), scan progress, and what the latest scan added, modified or found moved |
+| `GET /api/status` | Library, counts of photos and videos (ready, unread, failed; photos with a position), scan progress, what the latest scan added, modified or found moved, and state of the search for faces, for the menu |
 | `PUT /api/library` `{"path"}` | Choose the library and scan it |
 | `GET /api/disk-folders?path=` | Browse the disk to choose a folder |
 | `POST /api/scan`, `POST /api/scan/stop` | Start or stop a scan |
@@ -310,6 +400,18 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
+| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed`. Also `models`, the names of the one that finds faces and of the one that recognises them |
+| `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
+| `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
+| `GET /api/faces/groups` | Groups of the library, faces alone included, the largest first, then names that are only in others: `number`, `name`, number of photos, and `portrait` with the hash of a photo and the frame of the face |
+| `GET /api/faces/groups/{number}` | Photos of a group, latest first, as in the gallery, with the `frames` of the person |
+| `PUT /api/faces/groups/{number}/name` `{"name":text}` | Names a group; an empty name takes it away. Refused if another group has it |
+| `POST /api/faces/groups/{number}/join` `{"into":number}` | Moves its faces to another group, which keeps its name |
+| `POST /api/faces/groups/{number}/remove` `{"photos":[hash],"name":text}` | These photos do not show this person. With a name, their faces go to the group of that name, made if needed; with `null`, each is then alone |
+| `GET /api/faces/corrections/latest` | The correction that can be undone, or `null`: `id`, `kind` (`name`, `join`, `remove` or `give`), names `before` and `after`, number of `faces` moved |
+| `POST /api/faces/corrections/{id}/undo` | Undoes it. Refused if it is not the latest |
+| `GET /api/faces/photos/{hash}` | Who is on a photo, from left to right: `number` of the group, `name`, and `frames`. Empty if the photo is not analysed |
+| `GET /api/faces/portraits/{hash}?left=&top=&width=&height=` | Square picture of a face, cut out of the original. The frame is in shares of the sides of the upright photo |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |
 | `GET /api/history/{id}` | Photos of one move |
@@ -335,7 +437,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 
 The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos. That list includes the photos not read yet: a first scan lasts long, and a folder absent until its turn comes looks forgotten. A folder without a photo of its own borrows the cover of its subfolders.
 
-The viewer (`PhotoViewer.svelte`) shows the neighbours of a photo and its details. It goes to a folder, the map or the duplicates through `lib/navigation.ts`, a Svelte context set by `App.svelte`: the viewer is deep in three screens, and passing functions through each of them would say nothing more.
+The viewer (`PhotoViewer.svelte`) shows the neighbours of a photo and its details. It goes to a folder, the map, the duplicates or a person through `lib/navigation.ts`, a Svelte context set by `App.svelte`: the viewer is deep in three screens, and passing functions through each of them would say nothing more.
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and each asks for its copies when it is drawn: seeing where they are is the purpose of the screen.
 
@@ -405,11 +507,11 @@ npm run dev      # with the Rust application running, updates the page at each c
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo test --workspace -- --ignored    # with FFmpeg installed
+cargo test --workspace -- --ignored    # with FFmpeg and the models of the faces installed
 cargo run -p photo-app                  # http://127.0.0.1:8420
 cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```
 
-`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces `.local/ffmpeg`. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
+`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, and faces then go to its `visages` folder; `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces `.local/ffmpeg`. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
 
 For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

@@ -104,7 +104,7 @@ impl Location {
     }
 
     /// Checks that the library is still reachable.
-    fn check(&self) -> Result<(), ScanError> {
+    pub fn check(&self) -> Result<(), ScanError> {
         originals::check_root(&self.root).map_err(|source| ScanError::RootUnavailable {
             path: self.root.clone(),
             source,

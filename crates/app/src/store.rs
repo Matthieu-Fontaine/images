@@ -378,6 +378,11 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         Ok(usize::try_from(row.get::<_, i64>(0)?).unwrap_or(usize::MAX))
     })?;
     let missing = MIGRATIONS.get(version..).ok_or(StoreError::TooRecent)?;
+    // Writing would fail while a scan writes, and the analysis of the faces may
+    // open the index at that moment.
+    if missing.is_empty() {
+        return Ok(());
+    }
     for migration in missing {
         transaction.execute_batch(migration)?;
     }
@@ -594,6 +599,18 @@ mod tests {
             Store::open(folder.path()),
             Err(StoreError::TooRecent)
         ));
+    }
+
+    #[test]
+    fn opens_while_another_connection_writes() {
+        let folder = TestFolder::new();
+        let writer = Store::open(folder.path()).unwrap();
+        let transaction = writer.connection.unchecked_transaction().unwrap();
+        transaction
+            .execute("INSERT INTO library (root) VALUES ('photos')", [])
+            .unwrap();
+        // Would fail after a long wait if opening wrote anything.
+        assert!(Store::open(folder.path()).is_ok());
     }
 
     #[test]

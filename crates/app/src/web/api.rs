@@ -1,5 +1,6 @@
 //! JSON API used by the interface.
 
+mod faces;
 mod import;
 mod moves;
 mod videos;
@@ -17,6 +18,7 @@ use photo_core::media_kind::MediaKind;
 use serde::{Deserialize, Serialize};
 
 use super::AppState;
+use crate::faces::AnalysisStatus;
 use crate::originals;
 use crate::scan::{Location, ScanError, ScanStatus};
 use crate::store::{
@@ -50,6 +52,18 @@ pub fn router(state: AppState) -> Router {
         .route("/import/phones/analysis", post(import::analyse_phone))
         .route("/import/copy", post(import::copy))
         .route("/import/stop", post(import::stop))
+        .route("/faces", get(faces::status))
+        .route("/faces/analysis", post(faces::analyse))
+        .route("/faces/analysis/stop", post(faces::stop))
+        .route("/faces/groups", get(faces::list))
+        .route("/faces/groups/{number}", get(faces::one))
+        .route("/faces/groups/{number}/name", put(faces::rename))
+        .route("/faces/groups/{number}/join", post(faces::join))
+        .route("/faces/groups/{number}/remove", post(faces::take_out))
+        .route("/faces/corrections/latest", get(faces::latest_correction))
+        .route("/faces/corrections/{id}/undo", post(faces::undo))
+        .route("/faces/photos/{hash}", get(faces::people_on))
+        .route("/faces/portraits/{hash}", get(faces::portrait))
         .route("/history", get(moves::history))
         .route("/history/{id}", get(moves::operation))
         .route("/history/imports/{id}", get(moves::imported_files))
@@ -167,6 +181,8 @@ struct Status {
     /// `None` until the user has chosen a folder.
     library: Option<LibraryStatus>,
     scan: ScanStatus,
+    /// Shown in the menu, whatever the open tab.
+    faces: AnalysisStatus,
 }
 
 #[derive(Serialize)]
@@ -185,6 +201,7 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
         // Read first: if the scan ends just after, the interface asks again and
         // cannot miss its last photos.
         let scan = state.scanner.status();
+        let faces = state.faces.status();
         let store = state.store.lock().unwrap_or_else(PoisonError::into_inner);
         let library = match store.selected_library()? {
             None => None,
@@ -200,7 +217,11 @@ async fn status(State(state): State<AppState>) -> ApiResult<Status> {
                 })
             }
         };
-        Ok(Json(Status { library, scan }))
+        Ok(Json(Status {
+            library,
+            scan,
+            faces,
+        }))
     })
     .await
 }
@@ -236,6 +257,8 @@ async fn choose_library(
             .select_library(location.root_name())?;
         // What was new for the other library may not be for this one.
         state.importer.forget();
+        // Its photos are those of the other library.
+        state.faces.shut_down();
         drop(reservation);
         start(&state, location.root_name())
     })
@@ -515,6 +538,8 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
+    use crate::faces::LoadFinder;
+    use crate::faces::tests::FakeFinder;
     use crate::import::Importer;
     use crate::scan::Scanner;
     use crate::scan::tests::Fixture;
@@ -531,11 +556,21 @@ mod tests {
 
     impl TestApp {
         pub fn new() -> Self {
+            Self::with_finder(|| Ok(Box::new(FakeFinder)))
+        }
+
+        pub fn with_finder(load_finder: LoadFinder) -> Self {
             let fixture = Fixture::new(&[]);
             let data_dir = fixture.data.path();
             let scanner = Arc::new(Scanner::new(data_dir, || None));
             let store = Store::open(data_dir).unwrap();
-            let state = AppState::new(store, Arc::clone(&scanner), data_dir);
+            let state = AppState::new(
+                store,
+                Arc::clone(&scanner),
+                load_finder,
+                data_dir,
+                &data_dir.join("visages"),
+            );
             Self {
                 importer: state.importer(),
                 router: super::super::router(state),
@@ -571,8 +606,14 @@ mod tests {
 
         pub async fn json(&self, path: &str) -> Value {
             let response = self.send("GET", path, None).await;
-            assert_eq!(response.status(), StatusCode::OK, "{path}");
+            let status = response.status();
             let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(
+                status,
+                StatusCode::OK,
+                "{path}: {}",
+                String::from_utf8_lossy(&body)
+            );
             serde_json::from_slice(&body).unwrap()
         }
 

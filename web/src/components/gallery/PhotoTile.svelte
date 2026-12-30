@@ -1,6 +1,7 @@
 <!-- A thumbnail with the shape of the photo, which opens the photo or the video, or selects it. -->
 <script lang="ts">
   import { thumbnailUrl, type Photo } from '../../lib/api'
+  import { frameInTile } from '../../lib/faces'
   import { dateAndTime, duration, fileName } from '../../lib/text'
   import Mark from './Mark.svelte'
 
@@ -17,6 +18,9 @@
 
   let broken = $state(false)
   const name = $derived(fileName(photo.path))
+  const frames = $derived(
+    (photo.frames ?? []).map((frame) => frameInTile(frame, photo, width / height)),
+  )
   const details = $derived(
     [
       photo.path,
@@ -50,6 +54,15 @@
       onerror={() => (broken = true)}
     />
   {/if}
+  {#each frames as frame}
+    <span
+      class="frame"
+      style:left="{frame.left}%"
+      style:top="{frame.top}%"
+      style:width="{frame.width}%"
+      style:height="{frame.height}%"
+    ></span>
+  {/each}
   {#if photo.incomplete}
     <span class="badge">Incomplète</span>
   {/if}
@@ -109,6 +122,22 @@
     left: 8px;
     /* Above the frame of a selected photo. */
     z-index: 1;
+  }
+
+  /* Says who is meant, without hiding the photo the rest of the time. */
+  .frame {
+    position: absolute;
+    box-sizing: border-box;
+    border: 2px solid var(--accent);
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+  }
+
+  .tile:hover .frame,
+  .tile:focus-visible .frame {
+    opacity: 1;
   }
 
   .broken {

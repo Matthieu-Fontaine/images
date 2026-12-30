@@ -124,6 +124,20 @@ pub fn read(root: &Path, path: &RelativePath) -> Result<Vec<u8>, IssueReason> {
     read_stable(&mut open_photo(root, path)?).map_err(IssueReason::Unreadable)?
 }
 
+/// Same, for a photo that must still have the content the index knows.
+pub fn read_expected(
+    root: &Path,
+    path: &RelativePath,
+    hash: &blake3::Hash,
+) -> Result<Vec<u8>, IssueReason> {
+    let content = read(root, path)?;
+    if blake3::hash(&content) == *hash {
+        Ok(content)
+    } else {
+        Err(IssueReason::ChangedSinceScan)
+    }
+}
+
 /// Lets `look` read the part of a photo it needs, usually its header.
 pub fn read_part<T>(
     root: &Path,

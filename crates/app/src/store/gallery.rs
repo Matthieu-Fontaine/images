@@ -1,11 +1,13 @@
 //! What the interface reads from the index: photos and videos, together.
 
+use std::collections::HashMap;
+
 use photo_core::inventory::FileStamp;
 use photo_core::media_kind::MediaKind;
 use rusqlite::{OptionalExtension, Row, params};
 use serde::Serialize;
 
-use super::{PhotoPlace, Result, Store, kind_name, stored_path};
+use super::{PhotoPlace, Result, Store, StoreError, kind_name, stored_path};
 
 /// A photo or a video as shown in the gallery.
 #[derive(Debug, Serialize)]
@@ -224,11 +226,65 @@ impl Store {
                     .optional()?,
             );
         }
-        photos.sort_by(|a, b| {
-            b.taken_at
-                .cmp(&a.taken_at)
-                .then_with(|| a.path.cmp(&b.path))
-        });
+        sort_latest_first(&mut photos);
+        Ok(photos)
+    }
+
+    /// Content of each photo the user can see, folder by folder to spare hard
+    /// disks. Identical copies are given once.
+    pub fn photo_contents(&self, root: &str) -> Result<Vec<blake3::Hash>> {
+        let mut statement = self.connection.prepare(
+            "SELECT hash FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND kind = 'photo' AND status = 'done' AND missing = 0
+             GROUP BY hash ORDER BY min(path)",
+        )?;
+        let rows = statement.query_map([root], |row| row.get::<_, String>(0))?;
+        rows.map(|hash| stored_hash(hash?)).collect()
+    }
+
+    /// Width and height of each photo the user can see, by content.
+    pub fn photo_sizes(&self, root: &str) -> Result<HashMap<blake3::Hash, (u32, u32)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT DISTINCT hash, coalesce(width, 0), coalesce(height, 0) FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND kind = 'photo' AND status = 'done' AND missing = 0",
+        )?;
+        let rows = statement.query_map([root], |row| {
+            Ok((row.get::<_, String>(0)?, (row.get(1)?, row.get(2)?)))
+        })?;
+        rows.map(|row| {
+            let (hash, size) = row?;
+            Ok((stored_hash(hash)?, size))
+        })
+        .collect()
+    }
+
+    /// One photo for each of these contents still in the library, most recent
+    /// first. Of identical copies, the first in the order of the paths.
+    pub fn photos_by_content(
+        &self,
+        root: &str,
+        contents: &[blake3::Hash],
+    ) -> Result<Vec<GalleryPhoto>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT id, path, kind, hash, taken_at, taken_at_source, width, height, incomplete,
+                    duration_ms, has_thumbnail
+             FROM photo
+             WHERE library_id = (SELECT id FROM library WHERE root = ?1)
+               AND kind = 'photo' AND status = 'done' AND missing = 0 AND hash = ?2
+             ORDER BY path LIMIT 1",
+        )?;
+        let mut photos = Vec::new();
+        for content in contents {
+            let content = content.to_hex();
+            photos.extend(
+                statement
+                    .query_row([root, content.as_str()], gallery_photo)
+                    .optional()?,
+            );
+        }
+        sort_latest_first(&mut photos);
         Ok(photos)
     }
 
@@ -272,6 +328,19 @@ impl Store {
         let rows = statement.query_map(params![root, key], gallery_photo)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+}
+
+/// The same order as the other lists.
+fn sort_latest_first(photos: &mut [GalleryPhoto]) {
+    photos.sort_by(|a, b| {
+        b.taken_at
+            .cmp(&a.taken_at)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+}
+
+fn stored_hash(hash: String) -> Result<blake3::Hash> {
+    blake3::Hash::from_hex(&hash).map_err(|_| StoreError::InvalidHash(hash))
 }
 
 /// Width for a height of 100, or 0 if a side is unknown.
@@ -548,6 +617,27 @@ mod tests {
             fixture.store.file_counts(&root).unwrap(),
             (counts(1, 0, 1), counts(1, 0, 1))
         );
+    }
+
+    #[test]
+    fn photos_found_by_content_are_given_once_and_latest_first() {
+        let (mut fixture, root) = scanned(&[
+            ("old.jpg", "2019:07:15 10:00:00"),
+            ("recent.jpg", "2020:07:15 10:00:00"),
+            ("gone.jpg", "2021:07:15 10:00:00"),
+        ]);
+        let contents = fixture.store.photo_contents(&root).unwrap();
+        let copied = std::fs::read(fixture.library.path().join("old.jpg")).unwrap();
+        fixture.library.write("a/copy.jpg", &copied);
+        fixture.library.rename("gone.jpg", "gone.txt");
+        fixture.scan();
+
+        let photos = fixture.store.photos_by_content(&root, &contents).unwrap();
+        let paths: Vec<_> = photos.iter().map(|photo| photo.path.as_str()).collect();
+        assert_eq!(paths, ["recent.jpg", "a/copy.jpg"]);
+        let sizes = fixture.store.photo_sizes(&root).unwrap();
+        assert_eq!(sizes.len(), 2);
+        assert_eq!(sizes[&blake3::hash(&copied)], (20, 20));
     }
 
     #[test]
