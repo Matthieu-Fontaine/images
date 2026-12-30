@@ -1,9 +1,9 @@
 // The "Visages" tab: which groups to show, and what to say of the analysis.
 
-import type { Area, FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
+import type { Area, Correction, FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
 import { shapeOf, type ShapedGroup } from './layout.ts'
 import { percent } from './pace.ts'
-import { count } from './text.ts'
+import { count, quoted } from './text.ts'
 
 /** Smaller groups are often mistakes or passers-by: shown on request. */
 const LARGE_GROUP = 4
@@ -85,6 +85,25 @@ export function frameInTile(
     top: place(top, down),
     width: width * across * 100,
     height: height * down * 100,
+  }
+}
+
+/** "3 visages retirés de « Camille »" */
+export function correctionText({ kind, before, after, faces }: Correction): string {
+  switch (kind) {
+    case 'name':
+      if (after === null) return `Nom ${quoted(before ?? '')} retiré`
+      return before === null
+        ? `Nom ${quoted(after)} donné`
+        : `${quoted(before)} renommé en ${quoted(after)}`
+    case 'join':
+      return before === null
+        ? `${count(faces, 'visage réuni', 'visages réunis')} à ${quoted(after ?? '')}`
+        : `${quoted(before)} réuni à ${quoted(after ?? '')}`
+    case 'remove':
+      return `${count(faces, 'visage retiré', 'visages retirés')} ${before === null ? "d'un groupe" : `de ${quoted(before)}`}`
+    case 'give':
+      return `${count(faces, 'visage donné', 'visages donnés')} à ${quoted(after ?? '')}`
   }
 }
 

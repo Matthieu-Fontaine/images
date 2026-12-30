@@ -41,7 +41,7 @@
   <h1 id="same-title">Est-ce la même personne&nbsp;?</h1>
   <p>
     Un groupe s'appelle déjà {quoted(other.name ?? '')}. Cela arrive par exemple quand quelqu'un a
-    grandi. Une fois réunis, les deux groupes ne pourront pas encore être séparés.
+    grandi. Vous pourrez annuler.
   </p>
   <div class="both">
     {#each [group, other] as { number, portrait, photos } (number)}

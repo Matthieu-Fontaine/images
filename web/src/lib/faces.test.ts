@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import type { FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
+import type { Correction, FaceAnalysis, FaceGroup, FaceStatus, Photo } from './api.ts'
 import {
   analysisLabel,
+  correctionText,
   expectedTime,
   facesTab,
   firstShown,
@@ -115,6 +116,19 @@ test('the menu shows how far the search has got, never 100 % before its end', ()
   assert.equal(running(4, 85), 'Visages (4\u00a0%)')
   assert.equal(running(85, 85), 'Visages (99\u00a0%)')
   assert.equal(facesTab({ state: 'grouping' }), 'Visages (99\u00a0%)')
+})
+
+test('the latest correction is told in a few words', () => {
+  const text = (kind: Correction['kind'], before: string | null, after: string | null, faces = 0) =>
+    correctionText({ id: 1, kind, before, after, faces }).replaceAll('\u00a0', ' ')
+  assert.equal(text('name', null, 'Léa'), 'Nom « Léa » donné')
+  assert.equal(text('name', 'Lea', 'Léa'), '« Lea » renommé en « Léa »')
+  assert.equal(text('name', 'Léa', null), 'Nom « Léa » retiré')
+  assert.equal(text('join', null, 'Léa', 12), '12 visages réunis à « Léa »')
+  assert.equal(text('join', 'Lili', 'Léa', 12), '« Lili » réuni à « Léa »')
+  assert.equal(text('remove', 'Léa', null, 1), '1 visage retiré de « Léa »')
+  assert.equal(text('remove', null, null, 2), "2 visages retirés d'un groupe")
+  assert.equal(text('give', 'Léa', 'Paul', 3), '3 visages donnés à « Paul »')
 })
 
 test('the time expected is a rough guess', () => {

@@ -6,18 +6,28 @@
   import {
     getFaceGroups,
     getFaces,
-    getPhotosOfGroup,
+    getLatestCorrection,
     joinGroup,
     renameGroup,
     startFaceAnalysis,
     stopFaceAnalysis,
+    takeOutOfGroup,
+    undoCorrection,
+    type Correction,
     type FaceGroup,
     type FaceStatus,
     type Photo,
   } from '../../lib/api'
-  import { analysisLabel, cleanName, expectedTime, isAnalysing, sameName, splitGroups } from '../../lib/faces'
+  import {
+    analysisLabel,
+    cleanName,
+    correctionText,
+    expectedTime,
+    isAnalysing,
+    sameName,
+    splitGroups,
+  } from '../../lib/faces'
   import { count } from '../../lib/text'
-  import PhotoViewer from '../gallery/PhotoViewer.svelte'
   import FileProblems from '../import/FileProblems.svelte'
   import ViewHeader from '../layout/ViewHeader.svelte'
   import AnalysisProgress from './AnalysisProgress.svelte'
@@ -55,8 +65,8 @@
   /** Two groups that would have the same name. */
   let asking = $state.raw<{ group: FaceGroup; other: FaceGroup } | null>(null)
   let unfolded = $state(folded())
-  /** Photo of a face alone, shown almost full screen. */
-  let opened = $state.raw<Photo | null>(null)
+  /** The one that can be undone. */
+  let latest = $state.raw<Correction | null>(null)
 
   const analysis = $derived(status?.analysis)
   const opening = $derived(groups?.find(({ number, photos }) => number === open && photos > 0))
@@ -116,10 +126,11 @@
   let latestRequest = 0
   async function loadGroups() {
     const request = ++latestRequest
-    const answer = await getFaceGroups()
+    const [answer, correction] = await Promise.all([getFaceGroups(), getLatestCorrection()])
     // A slow answer must not replace a more recent one.
     if (request !== latestRequest) return
     groups = answer
+    latest = correction
     version++
     // Joined to another, or left without a photo.
     if (!answer.some(({ number, photos }) => number === open && photos > 0)) open = undefined
@@ -167,18 +178,17 @@
     await loadGroups()
   }
 
-  let latestOpened = 0
-  async function openPhoto(group: FaceGroup) {
-    const request = ++latestOpened
-    commandError = ''
-    try {
-      const [photo] = await getPhotosOfGroup(group.number)
-      // The user has clicked on something else meanwhile.
-      if (photo && request === latestOpened && !gone) opened = photo
-    } catch (failure) {
-      commandError = (failure as Error).message
-    }
+  /** An error is left to the caller. */
+  async function takeOut(group: FaceGroup, photos: Photo[], name: string | null) {
+    await takeOutOfGroup(group.number, photos, name)
+    await loadGroups()
   }
+
+  const undo = (correction: Correction) =>
+    run(async () => {
+      await undoCorrection(correction.id)
+      await loadGroups()
+    })
 
   function show(group: number | undefined) {
     editing = undefined
@@ -274,6 +284,8 @@
         onname={(name) => rename(opening, name)}
         oncancel={() => (editing = undefined)}
         onback={() => show(undefined)}
+        people={groups?.flatMap(({ number, name }) => (name && number !== open ? [name] : [])) ?? []}
+        ontakeout={(photos, name) => takeOut(opening, photos, name)}
       />
     {/key}
     {#if commandError || error}
@@ -291,7 +303,6 @@
       bind:unfolded
       {before}
       onopen={({ number }) => show(number)}
-      onphoto={openPhoto}
       onname={rename}
     />
   {:else}
@@ -301,6 +312,12 @@
       {#if status && groups}{@render invitation(status)}{/if}
     </div>
   {/if}
+  {#if latest && known}
+    <p class="latest">
+      <span>Dernière correction&nbsp;: {correctionText(latest)}</span>
+      <button disabled={sending} onclick={() => latest && undo(latest)}>Annuler</button>
+    </p>
+  {/if}
 </div>
 
 {#if asking}
@@ -309,16 +326,6 @@
     onjoin={join}
     onrename={(group) => (editing = group.number)}
     onclose={() => (asking = null)}
-  />
-{/if}
-
-{#if opened}
-  <PhotoViewer
-    photo={opened}
-    nearby={[]}
-    onprevious={undefined}
-    onnext={undefined}
-    onclose={() => (opened = null)}
   />
 {/if}
 
@@ -346,6 +353,29 @@
   .error {
     margin: 0.4rem 0 0;
     color: var(--danger);
+  }
+
+  .latest {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0.5rem 24px;
+    border-top: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .latest span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .latest button {
+    flex: none;
+    min-height: 2rem;
+    color: var(--text);
   }
 
   .below {

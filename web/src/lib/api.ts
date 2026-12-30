@@ -135,6 +135,17 @@ export interface Portrait {
   frame: Area
 }
 
+/** What the user last said of the groups. */
+export interface Correction {
+  id: number
+  kind: 'name' | 'join' | 'remove' | 'give'
+  /** Names of the group before and after; null if it had none. */
+  before: string | null
+  after: string | null
+  /** How many have changed group. */
+  faces: number
+}
+
 export interface FaceStatus {
   analysis: FaceAnalysis
   counts: {
@@ -534,6 +545,14 @@ export const renameGroup = (group: number, name: string) =>
 /** The faces of this group go to the other one, which keeps its name. */
 export const joinGroup = (group: number, into: number) =>
   send('POST', `/faces/groups/${group}/join`, { into })
+
+/** These photos do not show the person of the group. With a name, they go to the
+    group of that name; without, each face is then alone. */
+export const takeOutOfGroup = (group: number, photos: Photo[], name: string | null) =>
+  send('POST', `/faces/groups/${group}/remove`, { photos: photos.map(({ hash }) => hash), name })
+export const getLatestCorrection = () => get<Correction | null>('/faces/corrections/latest')
+/** Only the latest can be undone, then the one before. */
+export const undoCorrection = (id: number) => send('POST', `/faces/corrections/${id}/undo`)
 
 export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')

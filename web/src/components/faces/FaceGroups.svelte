@@ -29,8 +29,6 @@
     /** Above the groups, and scrolls with them. */
     before: Snippet
     onopen: (group: FaceGroup) => void
-    /** A face alone, whose photo is shown. */
-    onphoto: (group: FaceGroup) => void
     onname: (group: FaceGroup, name: string) => void
   }
   let {
@@ -39,7 +37,6 @@
     unfolded = $bindable(),
     before,
     onopen,
-    onphoto,
     onname,
   }: Props = $props()
 
@@ -105,7 +102,7 @@
       {#if unfolded.alone}
         <div class="alone">
           {#each alone.slice(0, PAGE + unfolded.moreAlone) as group (group.number)}
-            <button aria-label="Voir la photo" onclick={() => onphoto(group)}>
+            <button aria-label="Voir ce visage" onclick={() => onopen(group)}>
               <Face portrait={group.portrait} />
             </button>
           {/each}
