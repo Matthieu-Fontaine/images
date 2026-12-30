@@ -10,6 +10,9 @@ use rten_tensor::{NdTensor, Tensor};
 
 use crate::models::{self, ModelError, ModelFile};
 
+/// As its authors call it.
+pub const NAME: &str = "YuNet";
+
 /// github.com/opencv/opencv_zoo, folder models/face_detection_yunet.
 const FILE: ModelFile = ModelFile {
     name: "face_detection_yunet_2026may.onnx",

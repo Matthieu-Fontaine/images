@@ -80,7 +80,7 @@
   })
   const summary = $derived(
     status && known
-      ? `${count(groupCount, 'groupe')} dans ${count(status.counts.analysed, 'photo analysée', 'photos analysées')}`
+      ? `${count(groupCount, 'groupe')} dans ${count(status.counts.analysed, 'photo analysée', 'photos analysées')} · Modèles : ${status.models.finding} et ${status.models.recognising}`
       : undefined,
   )
   const alert = $derived(
@@ -223,7 +223,7 @@
   {/if}
 {/snippet}
 
-{#snippet invitation({ counts }: FaceStatus)}
+{#snippet invitation({ counts, models }: FaceStatus)}
   {#if analysis?.state === 'running' || analysis?.state === 'grouping'}
     <p class="meanwhile">
       Les groupes apparaîtront à la fin. Vous pouvez continuer à utiliser l'application, ou arrêter
@@ -251,6 +251,10 @@
       <ul>
         <li>Tout se passe sur cet ordinateur.</li>
         <li>Vos photos sont seulement lues, jamais modifiées.</li>
+        <li>
+          Modèles utilisés&nbsp;: {models.finding} trouve les visages, {models.recognising} les
+          reconnaît.
+        </li>
         {#if counts.analysed > 0}
           <li>{count(counts.analysed, 'photo déjà analysée', 'photos déjà analysées')}.</li>
         {/if}

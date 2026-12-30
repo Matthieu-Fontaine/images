@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, blocking, location};
 use crate::faces::{
-    AnalysisStatus, Area, Correction, FaceCounts, FaceGroup, FaceStore, FaceStoreError, Person,
-    clean_name, counts, groups, people,
+    AnalysisStatus, Area, Correction, DETECTOR, FaceCounts, FaceGroup, FaceStore, FaceStoreError,
+    Person, RECOGNISER, clean_name, counts, groups, people,
 };
 use crate::store::GalleryPhoto;
 use crate::web::AppState;
@@ -42,6 +42,14 @@ impl From<FaceStoreError> for ApiError {
 pub struct FaceStatus {
     analysis: AnalysisStatus,
     counts: FaceCounts,
+    /// Shown to the user.
+    models: ModelNames,
+}
+
+#[derive(Serialize)]
+struct ModelNames {
+    finding: &'static str,
+    recognising: &'static str,
 }
 
 /// Polled by the interface while an analysis is running.
@@ -58,7 +66,14 @@ pub async fn status(State(state): State<AppState>) -> ApiResult<FaceStatus> {
             .unwrap_or_else(PoisonError::into_inner)
             .photo_contents(location.root_name())?;
         let counts = counts(&photos, faces.as_ref())?;
-        Ok(Json(FaceStatus { analysis, counts }))
+        Ok(Json(FaceStatus {
+            analysis,
+            counts,
+            models: ModelNames {
+                finding: DETECTOR,
+                recognising: RECOGNISER,
+            },
+        }))
     })
     .await
 }
@@ -334,6 +349,7 @@ mod tests {
             json!({
                 "analysis": { "state": "idle" },
                 "counts": counts,
+                "models": { "finding": "YuNet", "recognising": "AuraFace" },
             })
         );
 

@@ -10,6 +10,9 @@ use rten_tensor::{NdTensor, Tensor};
 
 use crate::models::{self, ModelError, ModelFile};
 
+/// As its authors call it.
+pub const NAME: &str = "AuraFace";
+
 /// huggingface.co/fal/AuraFace-v1. InsightFace has a model under the same name,
 /// closed to commercial use: the hash tells them apart.
 const FILE: ModelFile = ModelFile {

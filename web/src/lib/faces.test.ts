@@ -82,6 +82,7 @@ const status = (
   analysis: FaceAnalysis = { state: 'idle' },
 ): FaceStatus => ({
   analysis,
+  models: { finding: 'A', recognising: 'B' },
   counts: { analysed: 0, remaining: 0, faces: 0, groups: 0, alone: 0, waiting: 0, ...counts },
 })
 

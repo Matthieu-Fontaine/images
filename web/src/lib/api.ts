@@ -157,6 +157,8 @@ export interface Correction {
 
 export interface FaceStatus {
   analysis: FaceAnalysis
+  /** Names of the models: one finds the faces, the other tells people apart. */
+  models: { finding: string; recognising: string }
   counts: {
     /** Photos, here and below. */
     analysed: number

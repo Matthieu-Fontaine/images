@@ -276,6 +276,8 @@ components/faces     the "Visages" tab, with lib/faces.ts
   | `face_detection_yunet_2026may.onnx` | github.com/opencv/opencv_zoo, `models/face_detection_yunet` | MIT |
   | `glintr100.onnx` | huggingface.co/fal/AuraFace-v1 | Apache 2.0 |
 
+  The tab gives their names, which come from the server (`NAME` in `faces/detector.rs` and `faces/recogniser.rs`): changing a model changes what is shown.
+
   Shipping them with the application would mean shipping their licences too.
 - **Engine**: `rten` 0.24, entirely in Rust. Later versions need a more recent Rust than ours; on both models, 0.28 gave the same numbers at the same speed.
 - **For each photo**: read the original, check its hash, decode it upright, look for faces in a copy reduced to 1,280 pixels, then cut each face out of the full-size photo, turned upright. Faces under 40 pixels are left out.
@@ -398,7 +400,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
-| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed` |
+| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed`. Also `models`, the names of the one that finds faces and of the one that recognises them |
 | `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
 | `GET /api/faces/groups` | Groups of the library, faces alone included, the largest first, then names that are only in others: `number`, `name`, number of photos, and `portrait` with the hash of a photo and the frame of the face |

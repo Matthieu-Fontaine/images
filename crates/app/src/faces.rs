@@ -19,7 +19,9 @@ use recogniser::Recogniser;
 
 pub use analysis::{FaceCounts, counts};
 pub use background::{AnalysisStatus, FaceAnalyser};
+pub use detector::NAME as DETECTOR;
 pub use groups::{Area, FaceGroup, Person, clean_name, groups, people};
+pub use recogniser::NAME as RECOGNISER;
 pub use store::{Correction, FaceStore, FaceStoreError};
 
 /// A face, and the numbers that describe it: close for two photos of the same
