@@ -110,8 +110,8 @@ export function withLatest(shown: Portrait[], latest: Portrait | null): Portrait
 }
 
 /** "3 visages retirés de « Camille »" */
-export function correctionText({ kind, before, after, faces }: Correction): string {
-  switch (kind) {
+export function correctionText({ action, before, after, faces }: Correction): string {
+  switch (action) {
     case 'name':
       if (after === null) return `Nom ${quoted(before ?? '')} retiré`
       return before === null

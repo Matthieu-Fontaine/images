@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use photo_core::inventory::JOURNAL_FOLDER;
 
 use super::*;
+use crate::history::{self, Event};
 use crate::scan::tests::Fixture;
 use crate::test_support::{TestFolder, TestPhoto};
 
@@ -627,15 +628,20 @@ fn moves_and_imports_share_the_history_page_after_page() {
     drop(connection);
 
     let history = library.history();
-    let first = history.events(Cursor::default()).unwrap();
-    let mut before = Cursor::default();
+    let page = |operation, import| {
+        let operations = history.operations(operation).unwrap();
+        history::page(operations, history.imports(import).unwrap(), Vec::new())
+    };
+    let first = page(None, None);
+    let (mut last_operation, mut last_import) = (None, None);
     for event in &first {
         match event {
-            Event::Move(operation) => before.operation = Some(operation.id),
-            Event::Import(import) => before.import = Some(import.id),
+            Event::Move(operation) => last_operation = Some(operation.id),
+            Event::Import(import) => last_import = Some(import.id),
+            Event::Correction(_) => panic!("{event:?}"),
         }
     }
-    let rest = history.events(before).unwrap();
+    let rest = page(last_operation, last_import);
     assert_eq!((first.len(), rest.len()), (20, 10));
     let dates: Vec<_> = first
         .iter()
@@ -643,6 +649,7 @@ fn moves_and_imports_share_the_history_page_after_page() {
         .map(|event| match event {
             Event::Move(operation) => &operation.started_at,
             Event::Import(import) => &import.started_at,
+            Event::Correction(_) => panic!("{event:?}"),
         })
         .collect();
     // Strictly: nothing twice, nothing out of order.

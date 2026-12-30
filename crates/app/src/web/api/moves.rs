@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, blocking, location};
 use crate::arrange::{
-    self, ArrangeError, Cursor, Entry, Event, Folder, Forecast, History, ImportedFile, MoveError,
-    Relocation, Report, Undoable,
+    self, ArrangeError, Entry, Folder, Forecast, History, ImportedFile, MoveError, Relocation,
+    Report, Undoable,
 };
+use crate::faces::FaceStore;
+use crate::history::{self, Event};
 use crate::scan::Location;
 use crate::store::PhotoPlace;
 use crate::web::AppState;
@@ -343,18 +345,31 @@ pub struct HistoryQuery {
     before: Option<i64>,
     /// Last import of the previous page.
     before_import: Option<i64>,
+    /// Last correction of the previous page.
+    before_correction: Option<i64>,
 }
 
-/// What was moved or imported, latest first.
+/// What was moved or imported, and said of the faces, latest first.
 pub async fn history(
     State(state): State<AppState>,
     Query(query): Query<HistoryQuery>,
 ) -> ApiResult<Vec<Event>> {
-    let before = Cursor {
-        operation: query.before,
-        import: query.before_import,
-    };
-    read_history(state, move |history| history.events(before)).await
+    let faces_dir = state.faces.faces_dir().to_owned();
+    let Json((operations, imports)) = read_history(state, move |history| {
+        Ok((
+            history.operations(query.before)?,
+            history.imports(query.before_import)?,
+        ))
+    })
+    .await?;
+    blocking(move || {
+        let corrections = FaceStore::open_existing(&faces_dir)?
+            .map(|faces| faces.corrections(query.before_correction))
+            .transpose()?
+            .unwrap_or_default();
+        Ok(Json(history::page(operations, imports, corrections)))
+    })
+    .await
 }
 
 /// The files of one import.

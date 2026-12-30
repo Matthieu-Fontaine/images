@@ -3,6 +3,7 @@
 mod arrange;
 mod faces;
 mod ffmpeg;
+mod history;
 mod import;
 mod media;
 mod models;

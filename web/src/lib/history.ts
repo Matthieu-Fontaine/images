@@ -1,4 +1,5 @@
 import type {
+  Correction,
   HistoryCursor,
   HistoryEntry,
   HistoryEvent,
@@ -6,7 +7,7 @@ import type {
   Operation,
   PastImport,
 } from './api.ts'
-import { count } from './text.ts'
+import { count, localDateAndTime } from './text.ts'
 
 /** Photos that undoing would try to bring back. */
 export const remaining = (operation: Operation) =>
@@ -53,8 +54,15 @@ export function importOutcome({ state, reason }: ImportedFile): string {
   return 'interruption : la copie est à vérifier'
 }
 
+export const correctionNotes = ({ undone_at }: Correction) =>
+  undone_at === null ? '' : `annulé le ${localDateAndTime(undone_at)}`
+
+/** The only correction that can be undone: the latest that still stands. */
+export const undoable = (events: HistoryEvent[]) =>
+  events.find((event) => event.kind === 'correction' && event.undone_at === null)
+
 /** Where the next page starts. */
 export function lastOf(events: HistoryEvent[]): HistoryCursor {
   const last = (kind: HistoryEvent['kind']) => events.filter((event) => event.kind === kind).at(-1)?.id
-  return { move: last('move'), import: last('import') }
+  return { move: last('move'), import: last('import'), correction: last('correction') }
 }

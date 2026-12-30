@@ -153,15 +153,19 @@ export interface Person {
   frames: Area[]
 }
 
-/** What the user last said of the groups. */
+/** What the user said of the groups. */
 export interface Correction {
   id: number
-  kind: 'name' | 'join' | 'remove' | 'give'
+  action: 'name' | 'join' | 'remove' | 'give'
   /** Names of the group before and after; null if it had none. */
   before: string | null
   after: string | null
   /** How many have changed group. */
   faces: number
+  /** `YYYY-MM-DDTHH:MM:SSZ`, UTC. Null if it was made before the dates were kept. */
+  made_at: string | null
+  /** Null as long as it stands. */
+  undone_at: string | null
 }
 
 export interface FaceStatus {
@@ -335,13 +339,17 @@ export interface ImportedFile {
   reason: string | null
 }
 
-/** Moves and imports are numbered apart. */
-export type HistoryEvent = ({ kind: 'move' } & Operation) | ({ kind: 'import' } & PastImport)
+/** Each kind is numbered apart. */
+export type HistoryEvent =
+  | ({ kind: 'move' } & Operation)
+  | ({ kind: 'import' } & PastImport)
+  | ({ kind: 'correction' } & Correction)
 
-/** The last move and the last import already known, if any. */
+/** The last one of each kind already known, if any. */
 export interface HistoryCursor {
   move?: number | undefined
   import?: number | undefined
+  correction?: number | undefined
 }
 
 export interface UndoResult {
@@ -539,6 +547,7 @@ export function getHistory(before: HistoryCursor = {}) {
   const query = new URLSearchParams()
   if (before.move !== undefined) query.set('before', String(before.move))
   if (before.import !== undefined) query.set('before_import', String(before.import))
+  if (before.correction !== undefined) query.set('before_correction', String(before.correction))
   return get<HistoryEvent[]>(`/history?${query}`)
 }
 export const getImportedFiles = (id: number) => get<ImportedFile[]>(`/history/imports/${id}`)

@@ -127,6 +127,7 @@ core/recovery            what an interruption left, from what the disk shows
 app/arrange              operations and recovery
 app/arrange/destination  folder meant by the user, what a move would do
 app/arrange/journal      SQLite journal, shared with the imports, and the updates of its format
+app/history              one list of the moves, the imports and what was said of the faces
 app/arrange/history      reads the journal: moves and imports, and what can be undone
 app/arrange/files        the only code allowed to move the user's files
 app/store/moves          where photos are, for the index
@@ -227,7 +228,7 @@ For each file, in this order:
 - **No undo**: it would mean deleting.
 - **Then a scan**, which receives the reservation directly. It reads the new files a third time, to keep the import independent from the index.
 - **Journal**: held during the whole import, which stops a second instance, but the history cannot be read meanwhile: the page says so instead of asking.
-- **History**: moves and imports are numbered apart, in their own tables. `History::events` merges the two lists by date, each keeping its own order, so that a clock set back neither hides nor repeats a line. A page therefore starts after the last move *and* the last import of the previous one.
+- **History**: moves and imports are numbered apart, in their own tables. `history::page` merges them by date with the corrections of the faces, each list keeping its own order, so that a clock set back neither hides nor repeats a line. A page therefore starts after the last event *of each kind* of the previous one.
 
 Tried with the real application: killed in the middle of a 700 MB video on Windows, and with a full disk on Linux. A real power cut was not tried.
 
@@ -311,7 +312,8 @@ Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000,
 ### Corrections
 
 - **Four actions**, one row each in `correction`: a name given, changed or removed, a union, faces taken out of a group (each is then alone), and faces given to someone else.
-- **Undo**: the latest first, without limit, even after a restart. `corrected_face` and `corrected_name` keep what the correction replaced. Undoing puts it back and forgets the correction; there is no redo. Rejected: undoing any of them in any order, since a later one may depend on it.
+- **Undo**: the latest first, without limit, even after a restart. `corrected_face` and `corrected_name` keep what the correction replaced. Undoing puts it back and deletes these details, but the row stays, with `undone_at`; there is no redo. Rejected: undoing any of them in any order, since a later one may depend on it.
+- **History**: the corrections are shown with the moves and imports, whatever the open folder, since faces are common to all. Those made before migration 5 have no date and come last. Rejected: copying them to `.photo-journal`, which belongs to one library. Groupings made by a computation are not shown: the user did not decide them.
 - **A computation never undoes a correction**: a face taken out of a group is refused by it (`refusal`), even through another group. The refusal goes when the correction is undone.
 - **When groups are joined**, by the user or by a computation, the refusals of one apply to the whole. After a computation, the corrections that name the number that is gone are rewritten with the one that stays, so that they can still be undone.
 - **Numbers are not reused** as long as a face, a name, a refusal or a correction holds them.
@@ -411,11 +413,11 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `PUT /api/faces/groups/{number}/name` `{"name":text}` | Names a group; an empty name takes it away. Refused if another group has it |
 | `POST /api/faces/groups/{number}/join` `{"into":number}` | Moves its faces to another group, which keeps its name |
 | `POST /api/faces/groups/{number}/remove` `{"photos":[hash],"name":text}` | These photos do not show this person. With a name, their faces go to the group of that name, made if needed; with `null`, each is then alone |
-| `GET /api/faces/corrections/latest` | The correction that can be undone, or `null`: `id`, `kind` (`name`, `join`, `remove` or `give`), names `before` and `after`, number of `faces` moved |
+| `GET /api/faces/corrections/latest` | The correction that can be undone, or `null`: `id`, `action` (`name`, `join`, `remove` or `give`), names `before` and `after`, number of `faces` moved, dates `made_at` (`null` if unknown) and `undone_at` |
 | `POST /api/faces/corrections/{id}/undo` | Undoes it. Refused if it is not the latest |
 | `GET /api/faces/photos/{hash}` | Who is on a photo, from left to right: `number` of the group, `name`, and `frames`. Empty if the photo is not analysed |
 | `GET /api/faces/portraits/{hash}?left=&top=&width=&height=` | Square picture of a face, cut out of the original. The frame is in shares of the sides of the upright photo |
-| `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
+| `GET /api/history?before=&before_import=&before_correction=` | Moves, imports and corrections of the faces, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |
 | `GET /api/history/{id}` | Photos of one move |
 | `POST /api/history/{id}/undo` | Undoes what still can be. Answers with what came back, and why the rest did not |
@@ -454,7 +456,7 @@ Photos are selected in a folder or in the timeline, or moved one by one from the
 - **In the timeline**, it can span weeks, folders and kinds of files, so part of it is often out of sight. The summary before a move therefore lists every folder the files would leave, from the paths the server gives, not from those the page loaded earlier. For the same reason Shift+click stays within a week, and a week can be selected whole but not the entire timeline. `App.svelte` keeps the selection, which survives a visit to another screen.
 - **In the viewer**, a photo that leaves the open folder gives way to the one that took its place, and the viewer closes when none is left. In the timeline and on the map it stays, with its new folder. The dialogs are inside the one of the viewer, or they would be under it: the viewer must ignore their clicks and keys. The gallery also loads again the group of the photo shown, which can be far from what is on screen behind.
 
-The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move or an import.
+The dialog has three states: choice of the folder, summary, and result if some photos were refused. A new name is only sent for the photos the user ticked. `lib/moves.ts` and `lib/selection.ts` hold what can be tested without a browser. The history is drawn the same way as the duplicates, 20 events at a time; `HistoryLine.svelte` draws a move, an import or a correction, which has no list of files to open.
 
 The "Importer" tab shows the state kept by the server, so an import goes on when another tab is open or the page is loaded again; the name of the tab then gives the progress. `App.svelte` asks for that state before the one of the scan: a copy that has just ended has already started its scan, and the gallery is loaded again when both are over. `ImportProgress.svelte` draws one bar for the whole and one for the file being read, since a video can take minutes. The server only gives bytes; `lib/pace.ts` works out the pace over the last 10 seconds and the time left. The chosen folders are kept by the page only. The user may erase the source because of the result, so it repeats what was left out. `DiskBrowser.svelte` is shared with the choice of the library. `lib/import.ts` holds what can be tested without a browser.
 

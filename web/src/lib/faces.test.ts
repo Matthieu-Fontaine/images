@@ -138,8 +138,8 @@ test('each face found is shown once, the latest first', () => {
 })
 
 test('the latest correction is told in a few words', () => {
-  const text = (kind: Correction['kind'], before: string | null, after: string | null, faces = 0) =>
-    correctionText({ id: 1, kind, before, after, faces }).replaceAll('\u00a0', ' ')
+  const text = (action: Correction['action'], before: string | null, after: string | null, faces = 0) =>
+    correctionText({ id: 1, action, before, after, faces, made_at: null, undone_at: null }).replaceAll('\u00a0', ' ')
   assert.equal(text('name', null, 'Léa'), 'Nom « Léa » donné')
   assert.equal(text('name', 'Lea', 'Léa'), '« Lea » renommé en « Léa »')
   assert.equal(text('name', 'Léa', null), 'Nom « Léa » retiré')
