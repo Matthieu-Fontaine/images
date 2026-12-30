@@ -14,8 +14,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
 
-  import Icon, { type IconName } from './Icon.svelte'
+  import type { IconName } from './Icon.svelte'
   import RunningLight from './RunningLight.svelte'
+  import Working from './Working.svelte'
 
   interface Props {
     view: View
@@ -23,6 +24,8 @@
     importLabel: string
     /** Same, for the search for faces. */
     facesLabel: string
+    /** Whether something is being done in a tab, which may not be the open one. */
+    working: (view: View) => boolean
     problems: number
     /** Whether the application answers. */
     answering: boolean
@@ -30,7 +33,7 @@
     /** Under the menu: the library and its scan. */
     children: Snippet
   }
-  let { view, importLabel, facesLabel, problems, answering, onopen, children }: Props = $props()
+  let { view, importLabel, facesLabel, working, problems, answering, onopen, children }: Props = $props()
 </script>
 
 {#snippet item(target: View, icon: IconName, label: string, number?: number)}
@@ -40,7 +43,7 @@
     aria-current={view === target ? 'page' : undefined}
     onclick={() => onopen(target)}
   >
-    <Icon name={icon} />
+    <Working name={icon} active={working(target)} />
     <span class="label">{label}</span>
     {#if number}<span class="number">{number.toLocaleString('fr-FR')}</span>{/if}
   </button>

@@ -284,7 +284,8 @@ components/faces     the "Visages" tab, with lib/faces.ts
 - **By content**: a photo moved, renamed or copied is not analysed again. An edited one is; the faces of its old version stay in the file and are no longer counted.
 - **`.local/visages/faces.sqlite`** serves every library. All it says is about the content of photos: one analysed in a folder is known in the folder around it, and a name given in one is there in the other. It is apart from `.local/data` because names cannot be rebuilt: it has to be backed up, and copied to another computer. It is created by the first analysis, once the models are loaded. Nothing is written in the library. `METHOD` in `faces/store.rs` must be increased when a model or a setting changes, since descriptions given by two methods cannot be compared. Names would then have to be carried over to the new groups.
 - **Library not reserved**: an analysis can take hours. Scans and moves go on meanwhile, because the place of each photo is asked for just before reading it. Photos that arrive during an analysis are left for the next one.
-- **Interruption**: each photo is saved in one transaction. The next analysis only does what is missing. A photo that fails, even by a crash of the model, is listed and tried again next time; an unreachable library stops everything.
+- **Several photos at once**: `photo_analysis::run` keeps every core but one busy, each with one photo, from reading to description. The models are kept on one core each: they can use all of them, but badly. Answers are saved by a single thread, in the order in which they are ready. Everything is done by the processor: the engine does not use the graphics card. Rejected for now: ONNX Runtime, which can, but is a C++ library to install, different on each system, for a search that is long only once.
+- **Interruption**: each photo is saved in one transaction. After a stop, the photos under way are finished and kept. The next analysis only does what is missing. A photo that fails, even by a crash of the model, is listed and tried again next time; an unreachable library stops everything.
 - **Opening the index** must not write when its format is up to date: the analysis is the first feature that opens it while a scan writes, and SQLite then refuses at once.
 - **What the tab shows** is limited to the photos of the open library. Someone with a name who is only in others is sent without a photo: the page does not show them, but knows that the name is taken.
 
@@ -322,6 +323,7 @@ Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000,
 - **Portraits** are cut out of the original at each request and kept by the browser only. A thumbnail is too coarse: someone at the back of a group would be ten pixels wide. The address holds the content of the photo and the frame, so what it gives never changes. The portrait of a group is a face seen clearly and large enough.
 - **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded. One opens like any group, so that it can be given a name.
 - **Photos of a person** are asked for at once and arranged by week in the page. Identical copies are shown once, unlike in the timeline: the question is who is on the photo, not where the files are.
+- **Faces found** arrive one by one during a search. The state of the analysis holds the largest face of the latest photo (`latest`); the page adds it to the row every 3 seconds, because each portrait means reading an original.
 - **The menu follows the search** whatever the open tab: "Visages (45 %)". The percentage counts photos, and stays at 99 % while faces are grouped, whose duration is not known.
 
 ### Who is on a photo
@@ -330,7 +332,7 @@ The details beside the photo in the viewer list the people on it, from left to r
 
 ### Trial
 
-On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alone, about 0.35 s per photo, 511 MB of memory at most, and 23 MB once finished.
+On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alone, about 0.16 s per photo with a release build on 8 cores, down from 0.36 s when photos were analysed one by one.
 
 ## Decisions
 
@@ -400,7 +402,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
-| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed`. Also `models`, the names of the one that finds faces and of the one that recognises them |
+| `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress and the `latest` face found, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed`. Also `models`, the names of the one that finds faces and of the one that recognises them |
 | `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
 | `GET /api/faces/groups` | Groups of the library, faces alone included, the largest first, then names that are only in others: `number`, `name`, number of photos, and `portrait` with the hash of a photo and the frame of the face |
@@ -425,6 +427,8 @@ The page names photos by their identifier in the index, never by a path on the d
 ## Interface
 
 `web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature, and `components/layout/` what they share: the sidebar, the header of a screen (`ViewHeader.svelte`) and the icons, drawn in `Icon.svelte` rather than taken from a library. `lib/` holds what can be tested without a browser. The colours are variables at the top of `app.css`; a component never names a colour of its own, except over a photo. The fonts are those of the system.
+
+Work under way is shown in the same way everywhere: a ring around the icon (`Working.svelte`, in the menu and on the card of the library) and a light on the bar (`ProgressBar.svelte`). Both stand still when the system asks for less motion.
 
 The page asks for the status every five seconds, every second while the library is in use. When nothing answers, `send()` in `lib/api.ts` throws `NoAnswer`, and the light at the bottom of the menu (`RunningLight.svelte`) turns red. An error the application did send is not a stopped application: it stays in the banner. The banner also says that nothing answers when the menu is not on screen, or when a command got no answer.
 

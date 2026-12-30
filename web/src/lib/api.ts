@@ -174,7 +174,14 @@ export interface FaceStatus {
 export type FaceAnalysis =
   | { state: 'idle' }
   /** `total` is 0 while the models are being loaded. */
-  | { state: 'running'; finished: number; total: number; faces: number }
+  | {
+      state: 'running'
+      finished: number
+      total: number
+      faces: number
+      /** One of the faces just found. */
+      latest: Portrait | null
+    }
   | { state: 'grouping' }
   | {
       state: 'done'

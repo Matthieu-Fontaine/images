@@ -7,6 +7,8 @@
   import { count, folderName } from '../../lib/text'
   import { missingReason, totalOf } from '../../lib/totals'
   import Icon from '../layout/Icon.svelte'
+  import ProgressBar from '../layout/ProgressBar.svelte'
+  import Working from '../layout/Working.svelte'
 
   interface Props {
     library: Library
@@ -32,7 +34,7 @@
 
 <section aria-label="Bibliothèque">
   <div class="name">
-    <span class="disk"><Icon name="disk" size={18} /></span>
+    <span class="disk"><Working name="disk" size={18} active={progress !== null} /></span>
     <strong title={library.root}>{folderName(library.root)}</strong>
     {#if !progress}
       <button
@@ -55,7 +57,7 @@
     {#if progress}
       <p role="status">{progress.text}</p>
       <!-- Without a value, the bar shows an unknown duration. -->
-      <progress max={progress.max} value={progress.value} aria-label={progress.label}></progress>
+      <ProgressBar label={progress.label} max={progress.max} value={progress.value} />
       <button onclick={onstop}>Arrêter</button>
     {:else}
       <p role="status">
@@ -129,10 +131,6 @@
 
   .missing {
     color: var(--warning);
-  }
-
-  progress {
-    width: 100%;
   }
 
   .details button {

@@ -12,6 +12,7 @@
   } from '../../lib/api'
   import { analysisStep, importStep, listedPart } from '../../lib/import'
   import { percent } from '../../lib/pace'
+  import ProgressBar from '../layout/ProgressBar.svelte'
   import ImportProgress from './ImportProgress.svelte'
   import ImportResult from './ImportResult.svelte'
   import PhoneChoice from './PhoneChoice.svelte'
@@ -97,9 +98,9 @@
     {:else}
       <p role="status">{analysisStep(status.progress)}</p>
       {#if part === null}
-        <progress aria-label="Recherche"></progress>
+        <div class="bar"><ProgressBar label="Recherche" /></div>
       {:else}
-        <progress max="1" value={part} aria-label="Recherche"></progress>
+        <div class="bar"><ProgressBar label="Recherche" max={1} value={part} /></div>
         <p>Environ {percent(part, 1)}&nbsp;%, d'après la dernière recherche sur ce téléphone.</p>
       {/if}
       <p>Rien n'est copié pour l'instant.</p>
@@ -201,10 +202,8 @@
     color: var(--danger);
   }
 
-  progress {
-    width: 100%;
+  .bar {
     margin-bottom: 1rem;
-    accent-color: var(--accent);
   }
 
   footer {
