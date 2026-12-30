@@ -112,22 +112,27 @@ pub fn analyse(
 /// Finds the group of the faces that have none. Returns `false` if it was
 /// stopped before the end: nothing is saved, and the next call starts again.
 pub fn group(faces: &mut FaceStore, stop: &AtomicBool) -> FaceResult<bool> {
-    // Done again if the user has named or joined groups meanwhile: what they said
-    // must be taken into account, and never undone.
+    // Done again if the user has corrected groups meanwhile: what they said must
+    // be taken into account, and never undone.
     loop {
         let version = faces.version()?;
-        let named = faces.named_groups()?;
+        let known = faces.known_groups()?;
         let (ids, to_group) = faces.faces_to_group()?;
-        let Some(groups) = group_faces(&to_group, &named, &|| stop.load(Ordering::Relaxed)) else {
+        let Some(groups) = group_faces(&to_group, &known, &|| stop.load(Ordering::Relaxed)) else {
             return Ok(false);
         };
-        let changed = ids
-            .into_iter()
-            .zip(&to_group)
-            .zip(groups)
-            .filter(|((_, face), group)| face.group != Some(*group))
-            .map(|((id, _), group)| (id, group));
-        if faces.save_groups(changed, version)? {
+        let mut changed = Vec::new();
+        let mut joined = Vec::new();
+        for ((id, face), group) in ids.into_iter().zip(&to_group).zip(groups) {
+            if face.group == Some(group) {
+                continue;
+            }
+            changed.push((id, group));
+            joined.extend(face.group.map(|before| (before, group)));
+        }
+        joined.sort_unstable();
+        joined.dedup();
+        if faces.save_groups(changed.into_iter(), &joined, version)? {
             return Ok(true);
         }
     }

@@ -159,7 +159,7 @@ mod tests {
         let (ids, _) = store.faces_to_group().unwrap();
         assert!(
             store
-                .save_groups(ids.into_iter().zip(groups), known)
+                .save_groups(ids.into_iter().zip(groups), &[], known)
                 .unwrap()
         );
         (folder, store)
@@ -235,7 +235,7 @@ mod tests {
         let known = store.version().unwrap();
         let (ids, _) = store.faces_to_group().unwrap();
         store
-            .save_groups(ids.into_iter().map(|id| (id, 1)), known)
+            .save_groups(ids.into_iter().map(|id| (id, 1)), &[], known)
             .unwrap();
         let groups = groups(&sizes(&["small", "unclear", "good"]), &store).unwrap();
         let portrait = groups[0].portrait.as_ref().unwrap();

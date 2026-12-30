@@ -5,24 +5,28 @@
 //! given in one is there in the other. In a folder of its own, away from the
 //! index: names cannot be rebuilt.
 
-use std::collections::{HashMap, HashSet};
+mod corrections;
+
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use photo_core::face::Frame;
-use photo_core::face_grouping::FaceToGroup;
+use photo_core::face_grouping::{FaceToGroup, KnownGroups};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
 
 use super::Face;
+pub use corrections::Correction;
 
 /// Applied in order, once each. A migration used in a real library is never
 /// edited: changing the format means adding a file.
-const MIGRATIONS: [&str; 3] = [
+const MIGRATIONS: [&str; 4] = [
     include_str!("store/0001_faces.sql"),
     include_str!("store/0002_groups.sql"),
     include_str!("store/0003_names.sql"),
+    include_str!("store/0004_corrections.sql"),
 ];
 
 /// To be increased when the models or their settings change: descriptions given
@@ -45,6 +49,10 @@ pub enum FaceStoreError {
     NameTaken(String),
     #[error("ce groupe n'existe plus : il a été réuni à un autre")]
     UnknownGroup,
+    #[error("ces photos ne sont plus dans ce groupe")]
+    NoLongerInGroup,
+    #[error("ce n'est plus la dernière correction : la liste a changé depuis son affichage")]
+    NotTheLatest,
     #[error("erreur dans le fichier des visages : {0}")]
     Database(#[from] rusqlite::Error),
 }
@@ -135,6 +143,14 @@ impl FaceStore {
     /// Those of photos that are not in the open library too: they are in another,
     /// or on a disk that is unplugged.
     pub fn faces_to_group(&self) -> Result<(Vec<i64>, Vec<FaceToGroup>)> {
+        let mut refused: HashMap<i64, Vec<i64>> = HashMap::new();
+        let mut statement = self
+            .connection
+            .prepare("SELECT face, group_number FROM refusal")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            refused.entry(row.get(0)?).or_default().push(row.get(1)?);
+        }
         let mut statement = self.connection.prepare(
             "SELECT face.id, hash, group_number, description
              FROM face JOIN photo ON photo.hash = face.photo
@@ -143,10 +159,12 @@ impl FaceStore {
         let mut rows = statement.query([METHOD])?;
         let (mut ids, mut faces) = (Vec::new(), Vec::new());
         while let Some(row) = rows.next()? {
-            ids.push(row.get(0)?);
+            let id = row.get(0)?;
+            ids.push(id);
             faces.push(FaceToGroup {
                 photo: *stored_hash(row.get(1)?)?.as_bytes(),
                 group: row.get(2)?,
+                refused: refused.remove(&id).unwrap_or_default(),
                 description: numbers(row.get_ref(3)?.as_blob().map_err(rusqlite::Error::from)?),
             });
         }
@@ -158,12 +176,14 @@ impl FaceStore {
         Ok(data_version(&self.connection)?)
     }
 
-    /// Gives faces the number of their group, all at once. Returns `false`, and
+    /// Gives faces the number of their group, all at once. `joined` lists the groups
+    /// that are now part of another, with the number of the whole. Returns `false`, and
     /// does nothing, if another connection has written since `version` was asked
     /// for: the user may have named or joined groups.
     pub fn save_groups(
         &mut self,
         groups: impl Iterator<Item = (i64, i64)>,
+        joined: &[(i64, i64)],
         version: i64,
     ) -> Result<bool> {
         // Nobody else can write from here on.
@@ -179,6 +199,9 @@ impl FaceStore {
             for (face, group) in groups {
                 update.execute([face, group])?;
             }
+        }
+        for (joined, kept) in joined {
+            corrections::follow_union(&transaction, *joined, *kept)?;
         }
         transaction.commit()?;
         Ok(true)
@@ -229,55 +252,11 @@ impl FaceStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn named_groups(&self) -> Result<HashSet<i64>> {
-        Ok(self.names()?.into_keys().collect())
-    }
-
-    /// Gives a group this name, or takes its name away. Two groups never have
-    /// the same name, whatever the capital letters.
-    pub fn rename(&mut self, group: i64, name: Option<&str>) -> Result<()> {
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_group(&transaction, group)?;
-        if let Some(name) = name {
-            let mut others =
-                transaction.prepare("SELECT name FROM group_name WHERE group_number <> ?1")?;
-            let mut rows = others.query([group])?;
-            while let Some(row) = rows.next()? {
-                let other: String = row.get(0)?;
-                // Not left to SQLite, which ignores the case of A to Z only.
-                if other.to_lowercase() == name.to_lowercase() {
-                    return Err(FaceStoreError::NameTaken(other));
-                }
-            }
-        }
-        transaction.execute("DELETE FROM group_name WHERE group_number = ?1", [group])?;
-        if let Some(name) = name {
-            transaction.execute(
-                "INSERT INTO group_name (group_number, name) VALUES (?1, ?2)",
-                params![group, name],
-            )?;
-        }
-        Ok(transaction.commit()?)
-    }
-
-    /// The faces of `joined` become faces of `kept`, which keeps its name.
-    pub fn join(&mut self, joined: i64, kept: i64) -> Result<()> {
-        let transaction = self
-            .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        check_group(&transaction, joined)?;
-        check_group(&transaction, kept)?;
-        if joined == kept {
-            return Ok(());
-        }
-        transaction.execute(
-            "UPDATE face SET group_number = ?2 WHERE group_number = ?1",
-            [joined, kept],
-        )?;
-        transaction.execute("DELETE FROM group_name WHERE group_number = ?1", [joined])?;
-        Ok(transaction.commit()?)
+    pub fn known_groups(&self) -> Result<KnownGroups> {
+        Ok(KnownGroups {
+            named: self.names()?.into_keys().collect(),
+            last_number: corrections::last_number(&self.connection)?,
+        })
     }
 
     /// Keeps the faces of a photo, in place of what an older method found.
@@ -329,17 +308,6 @@ fn prepare(connection: &Connection) -> rusqlite::Result<()> {
 
 fn data_version(connection: &Connection) -> rusqlite::Result<i64> {
     connection.pragma_query_value(None, "data_version", |row| row.get(0))
-}
-
-/// The page may show a group that has since been joined to another.
-fn check_group(connection: &Connection, group: i64) -> Result<()> {
-    let exists: bool = connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM face WHERE group_number = ?1)
-             OR EXISTS (SELECT 1 FROM group_name WHERE group_number = ?1)",
-        [group],
-        |row| row.get(0),
-    )?;
-    exists.then_some(()).ok_or(FaceStoreError::UnknownGroup)
 }
 
 fn stored_hash(hash: String) -> Result<blake3::Hash> {
@@ -408,7 +376,7 @@ mod tests {
         let version = store.version().unwrap();
         assert!(
             store
-                .save_groups(ids.into_iter().zip([5, 8]), version)
+                .save_groups(ids.into_iter().zip([5, 8]), &[], version)
                 .unwrap()
         );
         assert!(!store.has_new_faces().unwrap());
@@ -429,7 +397,7 @@ mod tests {
         let (ids, _) = store.faces_to_group().unwrap();
         let version = store.version().unwrap();
         store
-            .save_groups(ids.into_iter().zip([1, 2]), version)
+            .save_groups(ids.into_iter().zip([1, 2]), &[], version)
             .unwrap();
         store
     }
@@ -486,10 +454,18 @@ mod tests {
         let version = store.version().unwrap();
         let mut page = FaceStore::open_existing(folder.path()).unwrap().unwrap();
         page.join(2, 1).unwrap();
-        assert!(!store.save_groups([(1, 2)].into_iter(), version).unwrap());
+        assert!(
+            !store
+                .save_groups([(1, 2)].into_iter(), &[], version)
+                .unwrap()
+        );
         assert_eq!(store.faces_of_group(1).unwrap().len(), 2);
         let version = store.version().unwrap();
-        assert!(store.save_groups([(1, 2)].into_iter(), version).unwrap());
+        assert!(
+            store
+                .save_groups([(1, 2)].into_iter(), &[], version)
+                .unwrap()
+        );
     }
 
     #[test]

@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, blocking, location};
 use crate::faces::{
-    AnalysisStatus, Area, FaceCounts, FaceGroup, FaceStore, FaceStoreError, clean_name, counts,
-    groups,
+    AnalysisStatus, Area, Correction, FaceCounts, FaceGroup, FaceStore, FaceStoreError, clean_name,
+    counts, groups,
 };
 use crate::store::GalleryPhoto;
 use crate::web::AppState;
@@ -22,7 +22,9 @@ use crate::{media, originals};
 impl From<FaceStoreError> for ApiError {
     fn from(error: FaceStoreError) -> Self {
         let status = match error {
-            FaceStoreError::NameTaken(_) => StatusCode::CONFLICT,
+            FaceStoreError::NameTaken(_)
+            | FaceStoreError::NoLongerInGroup
+            | FaceStoreError::NotTheLatest => StatusCode::CONFLICT,
             FaceStoreError::UnknownGroup => StatusCode::NOT_FOUND,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         };
@@ -164,7 +166,7 @@ pub struct Union {
     into: i64,
 }
 
-/// Only on the word of the user: nothing can separate the two again yet.
+/// Only on the word of the user.
 pub async fn join(
     State(state): State<AppState>,
     Path(number): Path<i64>,
@@ -172,6 +174,55 @@ pub async fn join(
 ) -> Result<StatusCode, ApiError> {
     blocking(move || {
         existing(&state)?.join(number, union.into)?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+pub struct OtherPerson {
+    /// Hashes.
+    photos: Vec<String>,
+    /// Who it is, if the user knows.
+    name: Option<String>,
+}
+
+/// These photos do not show the person of the group.
+pub async fn take_out(
+    State(state): State<AppState>,
+    Path(number): Path<i64>,
+    Json(other): Json<OtherPerson>,
+) -> Result<StatusCode, ApiError> {
+    blocking(move || {
+        let photos: Vec<_> = other
+            .photos
+            .iter()
+            .filter_map(|hash| blake3::Hash::from_hex(hash).ok())
+            .collect();
+        let name = clean_name(other.name.as_deref().unwrap_or_default())
+            .map_err(|message| ApiError::new(StatusCode::BAD_REQUEST, message))?;
+        existing(&state)?.take_out(number, &photos, name.as_deref())?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+}
+
+/// The one that can be undone, if any.
+pub async fn latest_correction(State(state): State<AppState>) -> ApiResult<Option<Correction>> {
+    blocking(move || {
+        let faces = FaceStore::open_existing(state.faces.faces_dir())?;
+        let latest = faces.map(|faces| faces.latest_correction()).transpose()?;
+        Ok(Json(latest.flatten()))
+    })
+    .await
+}
+
+pub async fn undo(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<StatusCode, ApiError> {
+    blocking(move || {
+        existing(&state)?.undo(id)?;
         Ok(StatusCode::NO_CONTENT)
     })
     .await
@@ -400,6 +451,38 @@ mod tests {
         // Twice on the photo of the union.
         let photos = app.json("/api/faces/groups/1").await;
         assert_eq!(photos[1]["frames"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn photos_are_taken_out_of_a_group_and_put_back() {
+        let app = analysed().await;
+        let photos = app.json("/api/faces/groups/1").await;
+        let hashes = json!([photos[0]["hash"], photos[2]["hash"]]);
+        let remove = "/api/faces/groups/1/remove";
+        let latest = "/api/faces/corrections/latest";
+        assert_eq!(app.json(latest).await, Value::Null);
+
+        let body = json!({ "photos": [photos[1]["hash"]], "name": null });
+        assert_eq!(change(&app, "POST", remove, body).await, 204);
+        assert_eq!(summary(&app).await[0], json!([1, null, 2]));
+        let body = json!({ "photos": hashes, "name": " Léa " });
+        assert_eq!(change(&app, "POST", remove, body.clone()).await, 204);
+        assert_eq!(summary(&app).await[0][1], "Léa");
+        // A second click: the group is empty.
+        assert_eq!(change(&app, "POST", remove, body).await, 404);
+
+        for (kind, expected) in [
+            ("give", json!([1, null, 2])),
+            ("remove", json!([1, null, 3])),
+        ] {
+            let correction = app.json(latest).await;
+            assert_eq!(correction["kind"], kind);
+            let undo = format!("/api/faces/corrections/{}/undo", correction["id"]);
+            assert_eq!(change(&app, "POST", &undo, Value::Null).await, 204);
+            assert_eq!(summary(&app).await[0], expected);
+            assert_eq!(change(&app, "POST", &undo, Value::Null).await, 409);
+        }
+        assert_eq!(app.json(latest).await, Value::Null);
     }
 
     #[tokio::test]

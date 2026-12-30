@@ -20,7 +20,7 @@ use recogniser::Recogniser;
 pub use analysis::{FaceCounts, counts};
 pub use background::{AnalysisStatus, FaceAnalyser};
 pub use groups::{Area, FaceGroup, clean_name, groups};
-pub use store::{FaceStore, FaceStoreError};
+pub use store::{Correction, FaceStore, FaceStoreError};
 
 /// A face, and the numbers that describe it: close for two photos of the same
 /// person, far for two people.

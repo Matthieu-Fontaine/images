@@ -18,8 +18,19 @@ pub struct FaceToGroup {
     pub photo: PhotoKey,
     /// Group given by an earlier call. `None` for a new face.
     pub group: Option<i64>,
+    /// Groups of other people, by the word of the user.
+    pub refused: Vec<i64>,
     /// Of length 1, and as long for every face.
     pub description: Vec<f32>,
+}
+
+/// What is known of the groups besides their faces.
+#[derive(Debug, Clone, Default)]
+pub struct KnownGroups {
+    pub named: HashSet<i64>,
+    /// New groups get larger numbers. Some numbers may have no face any more, and
+    /// still mean something.
+    pub last_number: i64,
 }
 
 /// Gives the group of each face, in the same order. A face like no other is
@@ -29,17 +40,17 @@ pub struct FaceToGroup {
 /// - Faces already grouped stay together and keep their number. A new face can
 ///   join their group, or show that two of them are one. The number that stays
 ///   is the one with a name, or else the older.
-/// - Two groups of `named` are never joined: only the user can say that two
-///   names are one person. These numbers are never given to another group, even
-///   when none of their faces is there.
+/// - Two groups that have a name are never joined: only the user can say that two
+///   names are one person.
+/// - A face never joins a group it was refused, even through another.
 ///
 /// Returns `None` as soon as `interrupted` says so.
 pub fn group_faces(
     faces: &[FaceToGroup],
-    named: &HashSet<i64>,
+    known: &KnownGroups,
     interrupted: &dyn Fn() -> bool,
 ) -> Option<Vec<i64>> {
-    let mut groups = Groups::new(faces, named);
+    let mut groups = Groups::new(faces, &known.named);
     // Earlier groups are already apart from one another, so only those with a
     // new face can be joined to something.
     let mut waiting = groups.with_new_faces.clone();
@@ -71,13 +82,16 @@ pub fn group_faces(
             }
         }
     }
-    Some(groups.numbers(faces.len(), named))
+    Some(groups.numbers(faces.len(), known.last_number))
 }
 
 struct Group {
     /// `None` for a group that has only new faces.
     number: Option<i64>,
     has_name: bool,
+    /// Every number its parts had, and every group they were refused.
+    numbers: Vec<i64>,
+    refused: Vec<i64>,
     /// Places in the list of faces.
     faces: Vec<usize>,
     /// Sorted.
@@ -97,7 +111,16 @@ impl Group {
     /// third than both were, which the search relies on.
     fn may_join(&self, other: &Self) -> bool {
         let two_names = self.has_name && other.has_name;
-        !two_names && !self.shares_a_photo_with(other)
+        !two_names
+            && !self.refuses(other)
+            && !other.refuses(self)
+            && !self.shares_a_photo_with(other)
+    }
+
+    fn refuses(&self, other: &Self) -> bool {
+        self.refused
+            .iter()
+            .any(|number| other.numbers.contains(number))
     }
 
     fn shares_a_photo_with(&self, other: &Self) -> bool {
@@ -107,6 +130,12 @@ impl Group {
             (&other.photos, &self.photos)
         };
         few.iter().any(|photo| many.binary_search(photo).is_ok())
+    }
+
+    fn absorb(&mut self, other: &Self) {
+        self.numbers.extend(&other.numbers);
+        self.refused.extend(&other.refused);
+        self.add(&other.faces, &other.photos, &other.sum);
     }
 
     fn add(&mut self, faces: &[usize], photos: &[PhotoKey], sum: &[f32]) {
@@ -144,6 +173,8 @@ impl Groups {
                 all.push(Some(Group {
                     number: face.group,
                     has_name: face.group.is_some_and(|number| named.contains(&number)),
+                    numbers: face.group.into_iter().collect(),
+                    refused: Vec::new(),
                     faces: Vec::new(),
                     photos: Vec::new(),
                     sum: vec![0.0; face.description.len()],
@@ -151,6 +182,7 @@ impl Groups {
             }
             if let Some(group) = &mut all[place] {
                 group.add(&[index], &[face.photo], &face.description);
+                group.refused.extend(&face.refused);
             }
         }
         // The first face is the first treated.
@@ -204,7 +236,7 @@ impl Groups {
         if let Some(group) = self.all[joined].take()
             && let Some(kept) = &mut self.all[kept]
         {
-            kept.add(&group.faces, &group.photos, &group.sum);
+            kept.absorb(&group);
         }
         self.settle(joined);
         kept
@@ -220,17 +252,16 @@ impl Groups {
 
     /// Number of the group of each face. New groups come after the others, in
     /// the order of their first face.
-    fn numbers(self, faces: usize, named: &HashSet<i64>) -> Vec<i64> {
+    fn numbers(self, faces: usize, last_number: i64) -> Vec<i64> {
         let mut groups: Vec<Group> = self.all.into_iter().flatten().collect();
         groups.sort_by_key(|group| group.faces.iter().min().copied());
-        let known = groups.iter().filter_map(|group| group.number);
-        let mut next = known.chain(named.iter().copied()).max();
+        let known = groups.iter().filter_map(|group| group.number).max();
+        let mut last = known.map_or(last_number, |number| number.max(last_number));
         let mut numbers = vec![0; faces];
         for group in groups {
             let number = group.number.unwrap_or_else(|| {
-                let number = next.map_or(1, |last| last + 1);
-                next = Some(number);
-                number
+                last += 1;
+                last
             });
             for face in group.faces {
                 numbers[face] = number;
@@ -267,6 +298,7 @@ mod tests {
         FaceToGroup {
             photo: [photo; 32],
             group: None,
+            refused: Vec::new(),
             description: vec![cosine, sine],
         }
     }
@@ -283,7 +315,11 @@ mod tests {
     }
 
     fn group_with_names(faces: &[FaceToGroup], named: &[i64]) -> Vec<i64> {
-        group_faces(faces, &named.iter().copied().collect(), &|| false).unwrap()
+        let known = KnownGroups {
+            named: named.iter().copied().collect(),
+            last_number: 0,
+        };
+        group_faces(faces, &known, &|| false).unwrap()
     }
 
     #[test]
@@ -344,20 +380,40 @@ mod tests {
     }
 
     #[test]
-    fn a_name_without_any_face_keeps_its_number() {
-        assert_eq!(group_with_names(&[face(1, 0.0)], &[4]), [5]);
+    fn a_number_without_any_face_is_not_given_again() {
+        let known = KnownGroups {
+            last_number: 4,
+            ..KnownGroups::default()
+        };
+        let numbers = group_faces(&[face(1, 0.0)], &known, &|| false);
+        assert_eq!(numbers.unwrap(), [5]);
+    }
+
+    #[test]
+    fn a_face_never_joins_a_group_it_was_refused() {
+        let refusing = FaceToGroup {
+            refused: vec![1],
+            ..known(3, 1.0, 5)
+        };
+        let faces = [known(1, 0.0, 1), known(2, 40.0, 2), refusing];
+        // The new face joins 1, 2 and 5, one after the other.
+        let new = face(4, 10.0);
+        let numbers = group(&[&faces[..], &[new]].concat());
+        assert_ne!(numbers[0], numbers[2]);
+        // Even through a group that is close to both.
+        assert_eq!(numbers.iter().collect::<HashSet<_>>().len(), 2);
     }
 
     #[test]
     fn stops_when_asked() {
         let faces = [face(1, 0.0), face(2, 10.0)];
-        assert_eq!(group_faces(&faces, &HashSet::new(), &|| true), None);
+        assert_eq!(group_faces(&faces, &KnownGroups::default(), &|| true), None);
     }
 
     /// The plain method, too slow for a real library: looks at every pair of
     /// groups before each union.
-    fn plain_grouping(faces: &[FaceToGroup], named: &HashSet<i64>) -> Vec<i64> {
-        let mut groups = Groups::new(faces, named);
+    fn plain_grouping(faces: &[FaceToGroup], known: &KnownGroups) -> Vec<i64> {
+        let mut groups = Groups::new(faces, &known.named);
         loop {
             let mut best: Option<(f32, usize, usize)> = None;
             for one in 0..faces.len() {
@@ -375,7 +431,7 @@ mod tests {
             }
             match best {
                 Some((_, one, other)) => groups.join(one, other),
-                None => return groups.numbers(faces.len(), named),
+                None => return groups.numbers(faces.len(), known.last_number),
             };
         }
     }
@@ -392,6 +448,7 @@ mod tests {
             (state >> 40) as f32 / (1u64 << 24) as f32 - 0.5
         };
         let (mut joined, mut kept_apart) = (0, 0);
+        let nothing = KnownGroups::default();
         for _ in 0..40 {
             // Eight people, seen with more or less noise, two or so per photo.
             let people: Vec<Vec<f32>> = (0..8)
@@ -407,23 +464,30 @@ mod tests {
                     FaceToGroup {
                         photo: [(index / 2) as u8; 32],
                         group: None,
+                        refused: Vec::new(),
                         description,
                     }
                 })
                 .collect();
             let numbers = group(&faces);
-            assert_eq!(numbers, plain_grouping(&faces, &HashSet::new()));
+            assert_eq!(numbers, plain_grouping(&faces, &nothing));
             joined += faces.len() - *numbers.iter().max().unwrap() as usize;
 
             // Six faces are already known, one per group, and four have a name.
+            // Two faces were taken out of one of them.
             let mut faces = faces;
             for (index, number) in (1..=6).enumerate() {
                 faces[index * 7].group = Some(number);
             }
-            let named = HashSet::from([1, 2, 3, 4]);
-            let numbers = group_faces(&faces, &named, &|| false).unwrap();
-            assert_eq!(numbers, plain_grouping(&faces, &named));
-            kept_apart += usize::from(numbers != plain_grouping(&faces, &HashSet::new()));
+            faces[20].refused = vec![1, 6];
+            faces[21].refused = vec![5];
+            let known = KnownGroups {
+                named: HashSet::from([1, 2, 3, 4]),
+                last_number: 6,
+            };
+            let numbers = group_faces(&faces, &known, &|| false).unwrap();
+            assert_eq!(numbers, plain_grouping(&faces, &known));
+            kept_apart += usize::from(numbers != plain_grouping(&faces, &nothing));
         }
         // Otherwise the comparison would prove nothing.
         assert!(joined > 500, "{joined}");
