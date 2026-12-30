@@ -217,6 +217,8 @@
           {library}
           scan={status.scan}
           busy={inUse}
+          working={inUse || isAnalysing(status.faces)}
+          {revision}
           onstart={() => run(startScan)}
           onstop={() => run(stopScan)}
           onchange={() => (choosing = true)}

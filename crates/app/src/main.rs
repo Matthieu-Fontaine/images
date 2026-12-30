@@ -10,6 +10,7 @@ mod originals;
 mod phone;
 mod photo_analysis;
 mod scan;
+mod storage;
 mod store;
 #[cfg(test)]
 mod test_support;

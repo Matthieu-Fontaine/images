@@ -1,5 +1,5 @@
-import type { FileCounts } from './api.ts'
-import { count, countOf } from './text.ts'
+import type { FileCounts, Storage } from './api.ts'
+import { count, countOf, fileSize } from './text.ts'
 
 /** How many files can be used, out of all those on the disk. */
 export const totalOf = ({ ready, unread, failed }: FileCounts, noun: string) =>
@@ -15,3 +15,16 @@ export function missingReason(photos: FileCounts, videos: FileCounts): string {
   ].filter(Boolean)
   return reasons.join('\n')
 }
+
+export const applicationSize = ({ application }: Storage) =>
+  Object.values(application).reduce((sum, bytes) => sum + bytes, 0)
+
+/** What the application keeps, one line each. */
+export const applicationDetails = ({ application }: Storage) =>
+  [
+    `Miniatures : ${fileSize(application.thumbnails)}`,
+    `Modèles de reconnaissance : ${fileSize(application.models)}`,
+    `Visages et noms : ${fileSize(application.faces)}`,
+    `Index : ${fileSize(application.index)}`,
+    'Pour tous les dossiers déjà ouverts',
+  ].join('\n')

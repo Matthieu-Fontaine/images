@@ -402,6 +402,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
+| `GET /api/storage` | Bytes taken on the disk by the photos, by the videos, and by the application: `thumbnails`, `index`, `faces` and `models` |
 | `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress and the `latest` face found, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed`. Also `models`, the names of the one that finds faces and of the one that recognises them |
 | `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
@@ -427,6 +428,8 @@ The page names photos by their identifier in the index, never by a path on the d
 ## Interface
 
 `web/src/App.svelte` asks for the status and chooses what to show; `components/` holds the screens, one folder for each feature, and `components/layout/` what they share: the sidebar, the header of a screen (`ViewHeader.svelte`) and the icons, drawn in `Icon.svelte` rather than taken from a library. `lib/` holds what can be tested without a browser. The colours are variables at the top of `app.css`; a component never names a colour of its own, except over a photo. The fonts are those of the system.
+
+The card of the library, under the menu, gives the room taken on the disk. The photos and the videos come from the index: every file present, copies included. The application (`app/storage`) goes through its own folders, which is too long to be asked for with the status: the page asks at the start, when the files may have changed, when a task starts or ends, and every minute meanwhile. The journal in the library is left out: a few tens of kilobytes.
 
 Work under way is shown in the same way everywhere: a ring around the icon (`Working.svelte`, in the menu and on the card of the library) and a light on the bar (`ProgressBar.svelte`). Both stand still when the system asks for less motion.
 

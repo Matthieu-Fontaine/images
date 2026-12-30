@@ -26,6 +26,15 @@ export interface FileCounts {
   failed: number
 }
 
+/** Room taken on the disk, in bytes. */
+export interface Storage {
+  /** Every file present, copies included. */
+  photos: number
+  videos: number
+  /** For all the folders ever opened. */
+  application: { thumbnails: number; index: number; faces: number; models: number }
+}
+
 /** Numbers of photos. */
 export interface Positions {
   located: number
@@ -575,6 +584,7 @@ export const getLatestCorrection = () => get<Correction | null>('/faces/correcti
 /** Only the latest can be undone, then the one before. */
 export const undoCorrection = (id: number) => send('POST', `/faces/corrections/${id}/undo`)
 
+export const getStorage = () => get<Storage>('/storage')
 export const chooseLibrary = (path: string) => send('PUT', '/library', { path })
 export const startScan = () => send('POST', '/scan')
 export const stopScan = () => send('POST', '/scan/stop')
