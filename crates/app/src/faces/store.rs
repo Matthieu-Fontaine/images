@@ -22,11 +22,12 @@ pub use corrections::Correction;
 
 /// Applied in order, once each. A migration used in a real library is never
 /// edited: changing the format means adding a file.
-const MIGRATIONS: [&str; 4] = [
+const MIGRATIONS: [&str; 5] = [
     include_str!("store/0001_faces.sql"),
     include_str!("store/0002_groups.sql"),
     include_str!("store/0003_names.sql"),
     include_str!("store/0004_corrections.sql"),
+    include_str!("store/0005_correction_dates.sql"),
 ];
 
 /// To be increased when the models or their settings change: descriptions given

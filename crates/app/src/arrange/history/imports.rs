@@ -3,7 +3,8 @@
 use rusqlite::params;
 use serde::Serialize;
 
-use super::{History, PAGE, Result};
+use super::{History, Result};
+use crate::history::PAGE;
 
 /// One import, as shown in the history.
 #[derive(Debug, PartialEq, Eq, Serialize)]

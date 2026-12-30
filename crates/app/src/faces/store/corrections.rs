@@ -1,23 +1,31 @@
 //! What the user says of the groups. Each action is recorded with what it
 //! replaces, and can be undone: the latest first, so that everything is then as
-//! it was before.
+//! it was before. Once undone, it stays in the history.
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 
 use super::{FaceStore, FaceStoreError, Result};
+use crate::history::PAGE;
+
+const COLUMNS: &str = "id, kind, name_before, name_after, faces, made_at, undone_at";
 
 /// An action of the user, in terms the page can turn into a sentence.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Correction {
     pub id: i64,
     /// `name`, `join`, `remove` or `give`.
-    pub kind: String,
+    pub action: String,
     /// Names of the group before and after. `None` if it had none.
     pub before: Option<String>,
     pub after: Option<String>,
     /// How many have changed group.
     pub faces: i64,
+    /// UTC, `YYYY-MM-DDTHH:MM:SSZ`. `None` if it was made before the dates were
+    /// kept.
+    pub made_at: Option<String>,
+    /// `None` as long as it stands.
+    pub undone_at: Option<String>,
 }
 
 impl FaceStore {
@@ -26,20 +34,25 @@ impl FaceStore {
         Ok(self
             .connection
             .query_row(
-                "SELECT id, kind, name_before, name_after, faces FROM correction
-                 ORDER BY id DESC LIMIT 1",
+                &format!(
+                    "SELECT {COLUMNS} FROM correction WHERE undone_at IS NULL
+                     ORDER BY id DESC LIMIT 1"
+                ),
                 [],
-                |row| {
-                    Ok(Correction {
-                        id: row.get(0)?,
-                        kind: row.get(1)?,
-                        before: row.get(2)?,
-                        after: row.get(3)?,
-                        faces: row.get(4)?,
-                    })
-                },
+                correction,
             )
             .optional()?)
+    }
+
+    /// One page of the history, latest first, with those that were undone;
+    /// `before` gives the following page.
+    pub fn corrections(&self, before: Option<i64>) -> Result<Vec<Correction>> {
+        let mut statement = self.connection.prepare(&format!(
+            "SELECT {COLUMNS} FROM correction WHERE ?1 IS NULL OR id < ?1
+             ORDER BY id DESC LIMIT ?2"
+        ))?;
+        let rows = statement.query_map(params![before, PAGE], correction)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Gives a group this name, or takes its name away. Two groups never have
@@ -159,8 +172,11 @@ impl FaceStore {
     /// latest. Faces that have joined a group since then stay in it.
     pub fn undo(&mut self, id: i64) -> Result<()> {
         let change = self.change()?;
-        let latest: Option<i64> =
-            change.query_row("SELECT max(id) FROM correction", [], |row| row.get(0))?;
+        let latest: Option<i64> = change.query_row(
+            "SELECT max(id) FROM correction WHERE undone_at IS NULL",
+            [],
+            |row| row.get(0),
+        )?;
         if latest != Some(id) {
             return Err(FaceStoreError::NotTheLatest);
         }
@@ -180,8 +196,15 @@ impl FaceStore {
              WHERE correction = ?1 AND name IS NOT NULL",
             [id],
         )?;
-        // Its details go with it.
-        change.execute("DELETE FROM correction WHERE id = ?1", [id])?;
+        // Its details have served: kept, they would still hold faces apart.
+        for table in ["corrected_face", "corrected_name", "refusal"] {
+            change.execute(&format!("DELETE FROM {table} WHERE correction = ?1"), [id])?;
+        }
+        change.execute(
+            "UPDATE correction SET undone_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE id = ?1",
+            [id],
+        )?;
         Ok(change.commit()?)
     }
 
@@ -191,6 +214,18 @@ impl FaceStore {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?)
     }
+}
+
+fn correction(row: &Row) -> rusqlite::Result<Correction> {
+    Ok(Correction {
+        id: row.get("id")?,
+        action: row.get("kind")?,
+        before: row.get("name_before")?,
+        after: row.get("name_after")?,
+        faces: row.get("faces")?,
+        made_at: row.get("made_at")?,
+        undone_at: row.get("undone_at")?,
+    })
 }
 
 /// The largest number ever given to a group that still means something. One that
@@ -229,7 +264,8 @@ fn record(
     after: Option<&str>,
 ) -> Result<i64> {
     change.execute(
-        "INSERT INTO correction (kind, name_before, name_after, faces) VALUES (?1, ?2, ?3, 0)",
+        "INSERT INTO correction (kind, name_before, name_after, faces, made_at)
+         VALUES (?1, ?2, ?3, 0, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
         params![kind, before, after],
     )?;
     Ok(change.last_insert_rowid())
@@ -321,6 +357,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::atomic::AtomicBool;
 
+    use super::super::MIGRATIONS;
     use super::*;
     use crate::faces::analysis::group;
     use crate::faces::tests::face;
@@ -403,7 +440,7 @@ mod tests {
         let (_folder, mut store) = store(&[("a", 1), ("b", 1), ("c", 2)]);
         let latest = |store: &FaceStore| {
             let latest = store.latest_correction().unwrap().unwrap();
-            (latest.kind, latest.before, latest.after, latest.faces)
+            (latest.action, latest.before, latest.after, latest.faces)
         };
         let text = |text: &str| Some(text.to_owned());
         store.rename(1, Some("Léa")).unwrap();
@@ -423,6 +460,55 @@ mod tests {
         let before = store.latest_correction().unwrap();
         store.rename(2, Some("Léa")).unwrap();
         assert_eq!(store.latest_correction().unwrap(), before);
+    }
+
+    #[test]
+    fn what_was_undone_stays_in_the_history() {
+        let (_folder, mut store) = store(&[("a", 1), ("b", 1), ("c", 2)]);
+        store.rename(1, Some("Léa")).unwrap();
+        store.take_out(1, &[hash("a")], None).unwrap();
+        undo_latest(&mut store);
+        store.join(2, 1).unwrap();
+
+        let all = store.corrections(None).unwrap();
+        let said: Vec<_> = all
+            .iter()
+            .map(|one| (one.action.as_str(), one.undone_at.is_some()))
+            .collect();
+        assert_eq!(said, [("join", false), ("remove", true), ("name", false)]);
+        assert!(all.iter().all(|one| one.made_at.is_some()));
+        assert_eq!(store.corrections(Some(all[0].id)).unwrap(), all[1..]);
+
+        // The one already undone is passed over.
+        undo_latest(&mut store);
+        undo_latest(&mut store);
+        assert_eq!(store.latest_correction().unwrap(), None);
+        assert!(store.names().unwrap().is_empty());
+        assert_eq!(store.corrections(None).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_correction_older_than_the_dates_is_kept_and_can_be_undone() {
+        let folder = TestFolder::new();
+        let old = Connection::open(folder.path().join("faces.sqlite")).unwrap();
+        for migration in &MIGRATIONS[..4] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.execute_batch(
+            "INSERT INTO group_name VALUES (1, 'Léa');
+             INSERT INTO correction (kind, name_after, faces) VALUES ('name', 'Léa', 0);
+             INSERT INTO corrected_name VALUES (1, 1, NULL);
+             PRAGMA user_version = 4;",
+        )
+        .unwrap();
+        drop(old);
+
+        let mut store = FaceStore::open_existing(folder.path()).unwrap().unwrap();
+        let known = store.corrections(None).unwrap();
+        assert_eq!((known.len(), &known[0].made_at), (1, &None));
+        undo_latest(&mut store);
+        assert!(store.names().unwrap().is_empty());
+        assert!(store.corrections(None).unwrap()[0].undone_at.is_some());
     }
 
     #[test]

@@ -544,18 +544,27 @@ mod tests {
         // A second click: the group is empty.
         assert_eq!(change(&app, "POST", remove, body).await, 404);
 
-        for (kind, expected) in [
+        for (action, expected) in [
             ("give", json!([1, null, 2])),
             ("remove", json!([1, null, 3])),
         ] {
             let correction = app.json(latest).await;
-            assert_eq!(correction["kind"], kind);
+            assert_eq!(correction["action"], action);
             let undo = format!("/api/faces/corrections/{}/undo", correction["id"]);
             assert_eq!(change(&app, "POST", &undo, Value::Null).await, 204);
             assert_eq!(summary(&app).await[0], expected);
             assert_eq!(change(&app, "POST", &undo, Value::Null).await, 409);
         }
         assert_eq!(app.json(latest).await, Value::Null);
+
+        // Undone, but not forgotten.
+        let history = app.json("/api/history").await;
+        assert_eq!(history.as_array().unwrap().len(), 2);
+        assert_eq!(history[0]["kind"], "correction");
+        assert_eq!(history[0]["after"], "Léa");
+        assert!(history[1]["made_at"].is_string() && history[1]["undone_at"].is_string());
+        let next = format!("/api/history?before_correction={}", history[0]["id"]);
+        assert_eq!(app.json(&next).await, json!([history[1]]));
     }
 
     #[tokio::test]

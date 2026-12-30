@@ -21,7 +21,7 @@ use journal::{Journal, Plan, Settlement};
 
 pub use destination::{Folder, Forecast, find_folder, forecast, subfolders};
 pub use files::MoveError;
-pub use history::{Cursor, Entry, Event, History, ImportedFile, Undoable};
+pub use history::{Entry, History, ImportedFile, Operation, PastImport, Undoable};
 pub use journal::JournalError;
 
 /// A photo, and where the user wants it.

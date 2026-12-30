@@ -1,9 +1,11 @@
-<!-- What was moved or imported, latest first, with a way back for the moves. -->
+<!-- What was moved, imported or said of the faces, latest first, with a way back. -->
 <script lang="ts">
-  import { getHistory, type HistoryEvent, type Operation } from '../../lib/api'
-  import { lastOf, remaining } from '../../lib/history'
+  import { getHistory, undoCorrection, type HistoryEvent, type Operation } from '../../lib/api'
+  import { correctionText } from '../../lib/faces'
+  import { correctionNotes, lastOf, remaining, undoable } from '../../lib/history'
   import ViewHeader from '../layout/ViewHeader.svelte'
   import HistoryImport from './HistoryImport.svelte'
+  import HistoryLine from './HistoryLine.svelte'
   import HistoryOperation from './HistoryOperation.svelte'
   import UndoDialog from './UndoDialog.svelte'
 
@@ -26,9 +28,16 @@
   let hasMore = $state(false)
   let error = $state('')
   let undoing = $state.raw<Operation | null>(null)
+  /** Why a correction could not be undone. */
+  let refusal = $state('')
+  let sending = $state(false)
+  /** Changes when a correction has been undone here. */
+  let undone = $state(0)
+  const latest = $derived(undoable(events ?? []))
 
   $effect(() => {
     void revision
+    void undone
     if (copying) return
     // A slow answer must not replace a more recent one.
     let outdated = false
@@ -45,6 +54,19 @@
     )
     return () => (outdated = true)
   })
+
+  async function undo(correction: number) {
+    sending = true
+    refusal = ''
+    try {
+      await undoCorrection(correction)
+    } catch (failure) {
+      refusal = (failure as Error).message
+    }
+    sending = false
+    // Even after a refusal: the list was then out of date.
+    undone++
+  }
 
   async function showMore() {
     const known = events
@@ -64,7 +86,7 @@
 
 <ViewHeader
   title="Historique"
-  text="Les déplacements et les importations faits avec l'application. Un déplacement peut être annulé, même après un redémarrage. Une importation ne le peut pas : l'application ne supprime aucun fichier."
+  text="Les déplacements, les importations, et les noms et corrections des visages. Un déplacement peut être annulé, même après un redémarrage. Les actions sur les visages aussi, en commençant par la dernière. Une importation ne le peut pas : l'application ne supprime aucun fichier."
 />
 <div class="page">
   {#if copying}
@@ -74,15 +96,28 @@
   {:else if error}
     <p class="error" role="alert">{error}</p>
   {/if}
+  {#if refusal}<p class="error" role="alert">{refusal}</p>{/if}
   {#if events && !copying}
     {#if events.length === 0}
-      <p>Aucun déplacement ni importation pour l'instant.</p>
+      <p>Aucune action pour l'instant.</p>
     {:else}
       <ul>
         {#each events as event (`${event.kind} ${event.id}`)}
           <li>
             {#if event.kind === 'import'}
               <HistoryImport imported={event} />
+            {:else if event.kind === 'correction'}
+              <HistoryLine
+                title={correctionText(event)}
+                startedAt={event.made_at}
+                notes={correctionNotes(event)}
+              >
+                {#snippet action()}
+                  {#if event === latest}
+                    <button disabled={sending} onclick={() => undo(event.id)}>Annuler</button>
+                  {/if}
+                {/snippet}
+              </HistoryLine>
             {:else}
               <HistoryOperation
                 operation={event}

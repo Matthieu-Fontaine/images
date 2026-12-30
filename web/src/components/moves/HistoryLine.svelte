@@ -1,4 +1,4 @@
-<!-- One line of the history. Its files are requested when it is opened. -->
+<!-- One line of the history. Its files, if it has any, are requested when it is opened. -->
 <script lang="ts" module>
   /** One file, with what became of it. */
   export interface Row {
@@ -15,14 +15,14 @@
 
   interface Props {
     title: string
-    /** `YYYY-MM-DDTHH:MM:SSZ`, UTC. */
-    startedAt: string
+    /** `YYYY-MM-DDTHH:MM:SSZ`, UTC; null if it is not known. */
+    startedAt: string | null
     /** What the user should know besides the title; can be empty. */
     notes: string
-    /** Called again when what it reads changes. */
-    load: () => Promise<Row[]>
+    /** Called again when what it reads changes. Without it, the line does not open. */
+    load?: () => Promise<Row[]>
     /** Where the files come from and go to. */
-    folders: Snippet
+    folders?: Snippet
     /** Button at the end of the line. */
     action?: Snippet
   }
@@ -36,7 +36,7 @@
   let error = $state('')
 
   $effect(() => {
-    if (!open) return
+    if (!open || !load) return
     // A slow answer must not replace a more recent one.
     let outdated = false
     load().then(
@@ -53,38 +53,44 @@
   })
 </script>
 
+{#snippet heading()}
+  <strong>{title}</strong>
+  <span class="date">{startedAt === null ? 'date inconnue' : localDateAndTime(startedAt)}</span>
+  {#if folders}<span class="folders">{@render folders()}</span>{/if}
+  {#if notes}<span class="notes">{notes}</span>{/if}
+{/snippet}
+
 <div class="line">
-  <details bind:open>
-    <summary>
-      <strong>{title}</strong>
-      <span class="date">{localDateAndTime(startedAt)}</span>
-      <span class="folders">{@render folders()}</span>
-      {#if notes}<span class="notes">{notes}</span>{/if}
-    </summary>
-    {#if error}
-      <p role="alert">{error}</p>
-    {:else}
-      <table>
-        <thead>
-          <tr><th>Départ</th><th>Arrivée</th><th>Résultat</th></tr>
-        </thead>
-        <tbody>
-          {#each rows.slice(0, limit) as row}
-            <tr>
-              <td>{row.source}</td>
-              <td>{row.destination}</td>
-              <td>{row.outcome}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-      {#if rows.length > limit}
-        <button onclick={() => (limit += PAGE)}>
-          Afficher plus ({count(rows.length - limit, 'fichier restant', 'fichiers restants')})
-        </button>
+  {#if load}
+    <details bind:open>
+      <summary>{@render heading()}</summary>
+      {#if error}
+        <p role="alert">{error}</p>
+      {:else}
+        <table>
+          <thead>
+            <tr><th>Départ</th><th>Arrivée</th><th>Résultat</th></tr>
+          </thead>
+          <tbody>
+            {#each rows.slice(0, limit) as row}
+              <tr>
+                <td>{row.source}</td>
+                <td>{row.destination}</td>
+                <td>{row.outcome}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if rows.length > limit}
+          <button onclick={() => (limit += PAGE)}>
+            Afficher plus ({count(rows.length - limit, 'fichier restant', 'fichiers restants')})
+          </button>
+        {/if}
       {/if}
-    {/if}
-  </details>
+    </details>
+  {:else}
+    <div class="closed">{@render heading()}</div>
+  {/if}
   {@render action?.()}
 </div>
 
@@ -98,9 +104,19 @@
     background: var(--surface);
   }
 
-  details {
+  details,
+  .closed {
     flex: 1;
     min-width: 0;
+  }
+
+  /* As if it had the arrow of the lines that open. */
+  .closed {
+    padding-left: 1rem;
+  }
+
+  .closed .notes {
+    padding-left: 0;
   }
 
   .line > :global(button),

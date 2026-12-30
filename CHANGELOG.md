@@ -2,6 +2,15 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Correctif : actions sur les visages dans l'Historique - 2026-12-30
+
+### Corrigé
+- L'Historique montre aussi les noms donnés aux visages, les groupes réunis et les photos retirées ou données à quelqu'un d'autre, avec leur date. La dernière de ces actions peut y être annulée, puis la précédente. Une action annulée reste affichée, avec la date de son annulation.
+
+### À savoir
+- Ces actions sont affichées quel que soit le dossier ouvert.
+- Celles faites avant ce correctif sont en bas de la liste, avec « date inconnue ». Celles qui avaient déjà été annulées n'ont pas été gardées.
+
 ## Espace disque occupé, dans le menu - 2026-12-30
 
 ### Ajouté
