@@ -2,6 +2,25 @@
 
 Par fonctionnalité, la plus récente en premier.
 
+## Visages - 2026-12-30
+
+### À savoir
+- La recherche a besoin de deux modèles à placer dans `.local/models` ; s'il en manque un, l'onglet dit lequel. Tout est calculé sur l'ordinateur et les photos sont seulement lues.
+- Compter environ 0,35 seconde par photo sur le PC. La recherche peut être arrêtée et reprise.
+- Les visages, les noms et les corrections sont dans `.local/visages`, pour tous les dossiers ouverts. Rien ne peut recréer les noms : à inclure dans les sauvegardes.
+- Une même personne à des âges éloignés peut former plusieurs groupes, à réunir en leur donnant le même nom.
+- Les vidéos et les photos HEIC ne sont pas analysées.
+- Une photo supprimée disparaît de l'onglet après un scan, mais ses visages restent dans le fichier : l'application ne peut pas la distinguer d'un disque débranché.
+
+### Ajouté
+- Onglet Visages : les visages qui se ressemblent sont réunis en groupes, à nommer. Le menu donne le pourcentage de la recherche.
+- Photos d'une personne, semaine par semaine, avec un cadre autour de son visage.
+- Donner un nom déjà pris propose de réunir les deux groupes. Deux groupes nommés ne sont jamais réunis automatiquement.
+- Corrections : retirer des photos d'un groupe, ou dire qui c'est. Une nouvelle recherche ne les défait jamais.
+- Annulation de toutes les corrections, de la dernière à la première, même après un redémarrage.
+- En plein écran, le panneau d'informations donne les personnes présentes. En survoler une l'encadre, un clic ouvre ses photos.
+- L'onglet indique les modèles utilisés : YuNet et AuraFace.
+
 ## Importation depuis le téléphone - 2026-12-29
 
 ### À savoir
