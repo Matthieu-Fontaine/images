@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use photo_core::face::Frame;
 use photo_core::face_grouping::{FaceToGroup, KnownGroups};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, Params, TransactionBehavior, params};
 
 use super::Face;
 pub use corrections::Correction;
@@ -219,13 +219,29 @@ impl FaceStore {
 
     /// The first and the last number are included.
     fn faces_between(&self, first: i64, last: i64) -> Result<Vec<GroupedFace>> {
-        let mut statement = self.connection.prepare(
+        self.faces_where(
+            "group_number BETWEEN ?2 AND ?3 ORDER BY group_number, face.photo, left",
+            params![METHOD, first, last],
+        )
+    }
+
+    /// Those of this photo that have a group, from left to right.
+    pub fn faces_of_photo(&self, photo: &blake3::Hash) -> Result<Vec<GroupedFace>> {
+        let photo = photo.to_hex();
+        self.faces_where(
+            "group_number IS NOT NULL AND face.photo = ?2 ORDER BY left",
+            params![METHOD, photo.as_str()],
+        )
+    }
+
+    /// `condition` can also give an order. The first parameter is the method.
+    fn faces_where(&self, condition: &str, parameters: impl Params) -> Result<Vec<GroupedFace>> {
+        let mut statement = self.connection.prepare(&format!(
             "SELECT hash, group_number, left, top, width, height, score
              FROM face JOIN photo ON photo.hash = face.photo
-             WHERE method = ?1 AND group_number BETWEEN ?2 AND ?3
-             ORDER BY group_number, face.photo, left",
-        )?;
-        let mut rows = statement.query([METHOD, first, last])?;
+             WHERE method = ?1 AND {condition}"
+        ))?;
+        let mut rows = statement.query(parameters)?;
         let mut faces = Vec::new();
         while let Some(row) = rows.next()? {
             faces.push(GroupedFace {

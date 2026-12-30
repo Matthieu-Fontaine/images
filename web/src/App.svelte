@@ -164,6 +164,10 @@
       openView('map')
     },
     openDuplicates: () => openView('duplicates'),
+    openPerson(group) {
+      openGroup = group
+      openView('faces')
+    },
   })
 
   function chosen() {

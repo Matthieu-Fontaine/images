@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{ApiError, ApiResult, blocking, location};
 use crate::faces::{
-    AnalysisStatus, Area, Correction, FaceCounts, FaceGroup, FaceStore, FaceStoreError, clean_name,
-    counts, groups,
+    AnalysisStatus, Area, Correction, FaceCounts, FaceGroup, FaceStore, FaceStoreError, Person,
+    clean_name, counts, groups, people,
 };
 use crate::store::GalleryPhoto;
 use crate::web::AppState;
@@ -136,6 +136,21 @@ pub async fn one(
             photo,
         });
         Ok(Json(photos.collect()))
+    })
+    .await
+}
+
+/// Who is on a photo, for the full screen.
+pub async fn people_on(
+    State(state): State<AppState>,
+    Path(hash): Path<String>,
+) -> ApiResult<Vec<Person>> {
+    blocking(move || {
+        let hash = blake3::Hash::from_hex(&hash)
+            .map_err(|_| ApiError::new(StatusCode::NOT_FOUND, "Photo introuvable."))?;
+        let faces = FaceStore::open_existing(state.faces.faces_dir())?;
+        let people = faces.map(|faces| people(&hash, &faces)).transpose()?;
+        Ok(Json(people.unwrap_or_default()))
     })
     .await
 }
@@ -316,7 +331,10 @@ mod tests {
         });
         assert_eq!(
             status,
-            json!({ "analysis": { "state": "idle" }, "counts": counts })
+            json!({
+                "analysis": { "state": "idle" },
+                "counts": counts,
+            })
         );
 
         assert_eq!(start(&app).await, StatusCode::ACCEPTED);
@@ -451,6 +469,45 @@ mod tests {
         // Twice on the photo of the union.
         let photos = app.json("/api/faces/groups/1").await;
         assert_eq!(photos[1]["frames"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_photo_says_who_is_on_it() {
+        let app = analysed().await;
+        let path = |hash: &Value| format!("/api/faces/photos/{}", hash.as_str().unwrap());
+        let photos = app.json("/api/faces/groups/1").await;
+        let name = json!({ "name": "Léa" });
+        change(&app, "PUT", "/api/faces/groups/2/name", name).await;
+
+        let both = app.json(&path(&photos[1]["hash"])).await;
+        let mut who: Vec<_> = both
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|person| (person["number"].as_i64(), person["name"].as_str()))
+            .collect();
+        who.sort_unstable();
+        assert_eq!(who, [(Some(1), None), (Some(2), Some("Léa"))]);
+
+        // Twice in the photo, as in a mirror: one person.
+        change(
+            &app,
+            "POST",
+            "/api/faces/groups/1/join",
+            json!({ "into": 2 }),
+        )
+        .await;
+        let one = app.json(&path(&photos[1]["hash"])).await;
+        assert_eq!(one.as_array().unwrap().len(), 1);
+        assert_eq!(one[0]["frames"].as_array().unwrap().len(), 2);
+
+        // Not analysed.
+        let unknown = json!(blake3::hash(b"unknown").to_hex().to_string());
+        assert_eq!(app.json(&path(&unknown)).await, json!([]));
+        assert_eq!(
+            app.send("GET", "/api/faces/photos/x", None).await.status(),
+            404
+        );
     }
 
     #[tokio::test]

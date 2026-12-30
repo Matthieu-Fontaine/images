@@ -65,6 +65,34 @@ pub struct FaceGroup {
     pub portrait: Option<Portrait>,
 }
 
+/// Someone on a photo.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Person {
+    /// Number of their group.
+    pub number: i64,
+    pub name: Option<String>,
+    /// Where they are: once, except with a mirror or in a collage.
+    pub frames: Vec<Area>,
+}
+
+/// Who is on this photo, from left to right. Nobody if it is not analysed yet.
+pub fn people(photo: &blake3::Hash, store: &FaceStore) -> Result<Vec<Person>> {
+    let mut names = store.names()?;
+    let mut people: Vec<Person> = Vec::new();
+    for face in store.faces_of_photo(photo)? {
+        let frame = face.frame.into();
+        match people.iter_mut().find(|person| person.number == face.group) {
+            Some(person) => person.frames.push(frame),
+            None => people.push(Person {
+                number: face.group,
+                name: names.remove(&face.group),
+                frames: vec![frame],
+            }),
+        }
+    }
+    Ok(people)
+}
+
 /// Every group with a photo in the library or a name, the largest first.
 /// `sizes` gives the width and height of each photo of the library.
 pub fn groups(
@@ -163,6 +191,27 @@ mod tests {
                 .unwrap()
         );
         (folder, store)
+    }
+
+    #[test]
+    fn people_are_told_from_left_to_right() {
+        let folder = TestFolder::new();
+        let mut store = FaceStore::open(folder.path()).unwrap();
+        // The third has no group yet.
+        for (photo, lefts) in [("a", [0.5, 0.1, 0.3]), ("other", [0.2, 0.4, 0.6])] {
+            store.save(&hash(photo), &lefts.map(face)).unwrap();
+        }
+        let version = store.version().unwrap();
+        let groups = [(1, 7), (2, 8), (4, 9)].into_iter();
+        assert!(store.save_groups(groups, &[], version).unwrap());
+        store.rename(8, Some("Léa")).unwrap();
+
+        let found: Vec<_> = people(&hash("a"), &store)
+            .unwrap()
+            .into_iter()
+            .map(|person| (person.number, person.name, person.frames[0].left))
+            .collect();
+        assert_eq!(found, [(8, Some("Léa".to_owned()), 0.1), (7, None, 0.5)]);
     }
 
     fn sizes(photos: &[&str]) -> HashMap<blake3::Hash, (u32, u32)> {

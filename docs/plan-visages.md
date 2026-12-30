@@ -58,7 +58,7 @@ Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils
 - [x] 3. **Regroupement** : seuil 0,32, jamais deux visages d'une même photo. Les nouveaux visages rejoignent les groupes existants.
 - [x] 4. **Interface** : groupes, noms, photos d'une personne. Donner un nom déjà pris propose de réunir les deux groupes ; deux groupes nommés ne sont jamais réunis automatiquement.
 - [x] 5. **Corrections** : retirer des photos d'un groupe ou les donner à quelqu'un d'autre. Toutes les corrections, noms et réunions compris, s'annulent de la dernière à la première, même après un redémarrage.
-- [ ] 6. **Plein écran** : personnes présentes sur la photo.
+- [x] 6. **Plein écran** : personnes présentes sur la photo, dans le panneau d'informations. En survoler une l'encadre, un clic ouvre ses photos.
 
 ## Limites
 - **Enfants** : une même personne à des âges éloignés formera sans doute plusieurs groupes, à fusionner. Pas mesuré.

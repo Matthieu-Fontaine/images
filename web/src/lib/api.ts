@@ -135,6 +135,15 @@ export interface Portrait {
   frame: Area
 }
 
+/** Someone on a photo. */
+export interface Person {
+  /** Number of their group. */
+  number: number
+  name: string | null
+  /** Several with a mirror or in a collage. */
+  frames: Area[]
+}
+
 /** What the user last said of the groups. */
 export interface Correction {
   id: number
@@ -542,6 +551,9 @@ export const getPhotosOfGroup = (group: number) => get<Photo[]>(`/faces/groups/$
 /** An empty name takes it away. */
 export const renameGroup = (group: number, name: string) =>
   send('PUT', `/faces/groups/${group}/name`, { name })
+/** From left to right. */
+export const getPeople = (photo: Photo) => get<Person[]>(`/faces/photos/${photo.hash}`)
+
 /** The faces of this group go to the other one, which keeps its name. */
 export const joinGroup = (group: number, into: number) =>
   send('POST', `/faces/groups/${group}/join`, { into })

@@ -62,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .route("/faces/groups/{number}/remove", post(faces::take_out))
         .route("/faces/corrections/latest", get(faces::latest_correction))
         .route("/faces/corrections/{id}/undo", post(faces::undo))
+        .route("/faces/photos/{hash}", get(faces::people_on))
         .route("/faces/portraits/{hash}", get(faces::portrait))
         .route("/history", get(moves::history))
         .route("/history/{id}", get(moves::operation))

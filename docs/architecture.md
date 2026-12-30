@@ -251,7 +251,7 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 
 ## Faces
 
-*See [plan-visages.md](plan-visages.md). Showing who is on a photo in full screen is not written yet.*
+*See [plan-visages.md](plan-visages.md).*
 
 ```
 core/face            geometry: distinct faces, frames, alignment
@@ -321,6 +321,10 @@ Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000,
 - **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded. One opens like any group, so that it can be given a name.
 - **Photos of a person** are asked for at once and arranged by week in the page. Identical copies are shown once, unlike in the timeline: the question is who is on the photo, not where the files are.
 - **The menu follows the search** whatever the open tab: "Visages (45 %)". The percentage counts photos, and stays at 99 % while faces are grouped, whose duration is not known.
+
+### Who is on a photo
+
+The details beside the photo in the viewer list the people on it, from left to right. Pointing at one draws a frame on the photo; nothing is drawn otherwise. A click opens the group in the tab, where names and corrections already are. Rejected: naming in the viewer, a second way to do the same thing. Someone who is there twice is listed once, with two frames.
 
 ### Trial
 
@@ -404,6 +408,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/faces/groups/{number}/remove` `{"photos":[hash],"name":text}` | These photos do not show this person. With a name, their faces go to the group of that name, made if needed; with `null`, each is then alone |
 | `GET /api/faces/corrections/latest` | The correction that can be undone, or `null`: `id`, `kind` (`name`, `join`, `remove` or `give`), names `before` and `after`, number of `faces` moved |
 | `POST /api/faces/corrections/{id}/undo` | Undoes it. Refused if it is not the latest |
+| `GET /api/faces/photos/{hash}` | Who is on a photo, from left to right: `number` of the group, `name`, and `frames`. Empty if the photo is not analysed |
 | `GET /api/faces/portraits/{hash}?left=&top=&width=&height=` | Square picture of a face, cut out of the original. The frame is in shares of the sides of the upright photo |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |
@@ -430,7 +435,7 @@ The timeline only draws what is on screen. `lib/layout.ts` computes the place of
 
 The folders use the same component, `Gallery.svelte`, with a single group; `lib/folders.ts` rebuilds the tree from the list of folders that contain photos. That list includes the photos not read yet: a first scan lasts long, and a folder absent until its turn comes looks forgotten. A folder without a photo of its own borrows the cover of its subfolders.
 
-The viewer (`PhotoViewer.svelte`) shows the neighbours of a photo and its details. It goes to a folder, the map or the duplicates through `lib/navigation.ts`, a Svelte context set by `App.svelte`: the viewer is deep in three screens, and passing functions through each of them would say nothing more.
+The viewer (`PhotoViewer.svelte`) shows the neighbours of a photo and its details. It goes to a folder, the map, the duplicates or a person through `lib/navigation.ts`, a Svelte context set by `App.svelte`: the viewer is deep in three screens, and passing functions through each of them would say nothing more.
 
 The duplicates come from the hashes already in the index: no file is read again to list them. The list is loaded again when a scan ends, not during it, so that groups do not move under the pointer. `lib/duplicates.ts` decides when to say that it is incomplete. Groups are drawn 100 at a time, and each asks for its copies when it is drawn: seeing where they are is the purpose of the screen.
 

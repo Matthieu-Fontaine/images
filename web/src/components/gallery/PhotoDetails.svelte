@@ -1,9 +1,17 @@
 <!-- What is known of the photo or video shown, with ways to the other screens. -->
 <script lang="ts">
-  import { getFileDetails, type FileDetails, type Photo } from '../../lib/api'
+  import {
+    getFileDetails,
+    getPeople,
+    type Area,
+    type FileDetails,
+    type Person,
+    type Photo,
+  } from '../../lib/api'
   import { getArranging } from '../../lib/arranging'
   import { getNavigation } from '../../lib/navigation'
   import { count, duration, fileName, fileSize, folderOf, fullDate } from '../../lib/text'
+  import Face from '../faces/Face.svelte'
   import Icon from '../layout/Icon.svelte'
 
   interface Props {
@@ -13,8 +21,10 @@
     onmove: () => void
     /** Called before showing another screen. */
     onleave: () => void
+    /** Where the person under the mouse is, to show it on the photo. */
+    pointed: Area[]
   }
-  let { photo, failed, onmove, onleave }: Props = $props()
+  let { photo, failed, onmove, onleave, pointed = $bindable() }: Props = $props()
 
   const navigation = getNavigation()
   const arranging = getArranging()
@@ -33,6 +43,24 @@
       () => {},
     )
     return () => (outdated = true)
+  })
+
+  let people = $state.raw<Person[]>([])
+
+  $effect(() => {
+    let outdated = false
+    people = []
+    if (photo.is_video) return
+    getPeople(photo).then(
+      (answer) => {
+        if (!outdated) people = answer
+      },
+      () => {},
+    )
+    return () => {
+      outdated = true
+      pointed = []
+    }
   })
 
   const folder = $derived(folderOf(photo.path))
@@ -70,6 +98,24 @@
     <p class="warning">Image incomplète : la fin du fichier manque</p>
   {/if}
 
+  {#if people.length > 0}
+    <section aria-label="Personnes">
+      {#each people as { number, name, frames } (number)}
+        <button
+          class="person"
+          title={name === null ? 'Voir ses photos ou lui donner un nom' : `Voir les photos de ${name}`}
+          onclick={() => leave(() => navigation.openPerson(number))}
+          onmouseenter={() => (pointed = frames)}
+          onmouseleave={() => (pointed = [])}
+          onfocus={() => (pointed = frames)}
+          onblur={() => (pointed = [])}
+        >
+          <Face portrait={frames[0] ? { photo: photo.hash, frame: frames[0] } : null} />
+          <span class={{ unnamed: name === null }}>{name ?? 'Sans nom'}</span>
+        </button>
+      {/each}
+    </section>
+  {/if}
   <div class="fact">
     <Icon name="image" />
     <div>
@@ -168,6 +214,31 @@
   .fact div {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    --size: 2.75rem;
+  }
+
+  .person {
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.8rem;
+    color: var(--text);
+    text-align: left;
+  }
+
+  .person > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .unnamed {
+    color: var(--muted);
+    font-weight: 400;
   }
 
   button {
