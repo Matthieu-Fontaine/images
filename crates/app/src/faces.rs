@@ -36,8 +36,9 @@ pub struct Face {
     pub description: Vec<f32>,
 }
 
-/// Finds and describes faces. A trait so that tests need no model.
-pub trait FaceFinder {
+/// Finds and describes faces, in several photos at once. A trait so that tests
+/// need no model.
+pub trait FaceFinder: Sync {
     /// The error only concerns this photo.
     fn find(&self, photo: &RgbImage) -> Result<Vec<Face>, String>;
 }

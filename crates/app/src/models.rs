@@ -5,9 +5,10 @@
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use photo_core::display_path::display_path;
-use rten::Model;
+use rten::{Model, RunOptions, ThreadPool};
 
 /// Relative to the current folder, like the data of the application.
 pub const FOLDER: &str = ".local/models";
@@ -33,6 +34,17 @@ pub enum ModelError {
     Unexpected(&'static str),
     #[error("le modèle {name} ne peut pas être utilisé ({reason})")]
     Unusable { name: &'static str, reason: String },
+}
+
+thread_local! {
+    static ONE_CORE: Arc<ThreadPool> = Arc::new(ThreadPool::with_num_threads(1));
+}
+
+/// Keeps a model on one core. By itself it would use all of them, and badly:
+/// several photos at once, each on its core, go twice as fast. It also leaves
+/// the other cores alone.
+pub fn on_one_core() -> RunOptions {
+    RunOptions::default().with_thread_pool(Some(ONE_CORE.with(Arc::clone)))
 }
 
 /// Reads a model and checks that it is the expected one.

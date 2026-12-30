@@ -9,23 +9,24 @@ use std::thread::{self, JoinHandle};
 use photo_core::display_path::display_path;
 use serde::Serialize;
 
-use super::analysis::{self, Report};
+use super::analysis::{self, Progress, Report};
 use super::{FaceStore, LoadFinder};
 use crate::models::ModelError;
+use crate::photo_analysis;
 use crate::scan::Location;
 use crate::store::Store;
 
 /// What the interface displays about the analysis.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum AnalysisStatus {
     #[default]
     Idle,
     Running {
-        finished: usize,
+        #[serde(flatten)]
+        progress: Progress,
         /// 0 while the models are being loaded.
         total: usize,
-        faces: usize,
     },
     /// Putting together the faces that look alike, once all are known.
     Grouping,
@@ -96,9 +97,8 @@ impl FaceAnalyser {
                 return false;
             }
             *status = AnalysisStatus::Running {
-                finished: 0,
+                progress: Progress::default(),
                 total: 0,
-                faces: 0,
             };
         }
         self.stop.store(false, Ordering::Relaxed);
@@ -168,20 +168,17 @@ fn analyse_library(
     let photos = store.photo_contents(location.root_name()).map_err(failed)?;
     let photos = analysis::remaining(photos, &faces).map_err(failed)?;
     let total = photos.len();
-    let mut show = |finished, faces| {
-        *lock(status) = AnalysisStatus::Running {
-            finished,
-            total,
-            faces,
-        };
+    let mut show = |progress| {
+        *lock(status) = AnalysisStatus::Running { progress, total };
     };
-    show(0, 0);
+    show(Progress::default());
     let mut report = analysis::analyse(
         &store,
         &mut faces,
         location,
         &photos,
         finder.as_ref(),
+        photo_analysis::ordinary_workers(),
         stop,
         &mut show,
     )
