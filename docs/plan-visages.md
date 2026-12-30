@@ -57,13 +57,14 @@ Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils
 - [x] 2. **Analyse** : visages, empreintes, enregistrement, arrêt et reprise.
 - [x] 3. **Regroupement** : seuil 0,32, jamais deux visages d'une même photo. Les nouveaux visages rejoignent les groupes existants.
 - [x] 4. **Interface** : groupes, noms, photos d'une personne. Donner un nom déjà pris propose de réunir les deux groupes ; deux groupes nommés ne sont jamais réunis automatiquement.
-- [ ] 5. **Corrections**, avec annulation.
+- [x] 5. **Corrections** : retirer des photos d'un groupe ou les donner à quelqu'un d'autre. Toutes les corrections, noms et réunions compris, s'annulent de la dernière à la première, même après un redémarrage.
 - [ ] 6. **Plein écran** : personnes présentes sur la photo.
 
 ## Limites
 - **Enfants** : une même personne à des âges éloignés formera sans doute plusieurs groupes, à fusionner. Pas mesuré.
 - **Miroirs et montages** : une personne présente deux fois sur une photo est à réunir à la main.
-- **Réunion de deux groupes** : définitive jusqu'à l'étape Corrections.
+- **Annulation** : dans l'ordre seulement, et sans « rétablir ».
+- **Photo supprimée** : elle disparaît de l'onglet après un scan, mais ses visages restent dans le fichier. L'application ne peut pas distinguer une photo supprimée d'un disque débranché ou d'une photo rangée dans un autre dossier.
 - **Vidéos et photos HEIC** : non analysées.
 - **Photo modifiée** : son contenu change, elle est analysée comme une nouvelle photo.
 - **Sauvegarde** : `.local/visages` contient les noms, que rien ne peut recréer. À inclure dans les sauvegardes, et à copier pour changer d'ordinateur.

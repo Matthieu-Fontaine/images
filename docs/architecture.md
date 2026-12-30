@@ -251,7 +251,7 @@ Tried with the real application: killed in the middle of a 700 MB video on Windo
 
 ## Faces
 
-*See [plan-visages.md](plan-visages.md). Taking a face out of a group and undoing a union are not written yet.*
+*See [plan-visages.md](plan-visages.md). Showing who is on a photo in full screen is not written yet.*
 
 ```
 core/face            geometry: distinct faces, frames, alignment
@@ -261,6 +261,7 @@ app/photo_analysis   goes through photos, for any recognition
 app/faces/detector   finds faces, with YuNet
 app/faces/recogniser describes a face with 512 numbers, with AuraFace
 app/faces/store      faces.sqlite, one for all the libraries
+  store/corrections  what the user says of the groups, and its undo
 app/faces/analysis   which photos remain, what became of them, then the groups
 app/faces/background runs it for the page, one at a time
 app/faces/groups     the groups as the page shows them
@@ -301,13 +302,23 @@ Measured with invented faces: 0.5 s for 2,500, 3 s for 5,000, 16.5 s for 10,000,
 
 - **A name belongs to a group number**, in the table `group_name`. No two groups have the same one, whatever the capital letters. It stays even when no photo of the group is left.
 - **Two named groups are never joined by a computation**: only the user can say that two names are one person. When a named group is joined to another, the named number stays, even if it is newer. The number of a name is never given to another group.
-- **Union by name**: typing the name of another group asks whether it is the same person, then moves the faces of one to the other. It is definitive for now.
+- **Union by name**: typing the name of another group asks whether it is the same person, then moves the faces of one to the other.
 - **Naming during a grouping**: `save_groups` refuses a result computed before the latest change made through another connection (`PRAGMA data_version`), and the grouping starts again. Rejected: refusing names meanwhile.
+
+### Corrections
+
+- **Four actions**, one row each in `correction`: a name given, changed or removed, a union, faces taken out of a group (each is then alone), and faces given to someone else.
+- **Undo**: the latest first, without limit, even after a restart. `corrected_face` and `corrected_name` keep what the correction replaced. Undoing puts it back and forgets the correction; there is no redo. Rejected: undoing any of them in any order, since a later one may depend on it.
+- **A computation never undoes a correction**: a face taken out of a group is refused by it (`refusal`), even through another group. The refusal goes when the correction is undone.
+- **When groups are joined**, by the user or by a computation, the refusals of one apply to the whole. After a computation, the corrections that name the number that is gone are rewritten with the one that stays, so that they can still be undone.
+- **Numbers are not reused** as long as a face, a name, a refusal or a correction holds them.
+- **A name whose last face is taken out is removed**, otherwise it would stay taken with nobody behind it. Undo brings it back.
+- **A photo that is gone** is neither shown nor counted after the next scan, but its faces stay in the file: the disk may be absent, or the photo in another folder. If it comes back, so do its faces and their name, without an analysis.
 
 ### Tab
 
 - **Portraits** are cut out of the original at each request and kept by the browser only. A thumbnail is too coarse: someone at the back of a group would be ten pixels wide. The address holds the content of the photo and the frame, so what it gives never changes. The portrait of a group is a face seen clearly and large enough.
-- **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded.
+- **Order**: names first, then groups to name, the largest first. Groups of two or three photos come after a click, unless there are few groups; faces alone are folded. One opens like any group, so that it can be given a name.
 - **Photos of a person** are asked for at once and arranged by week in the page. Identical copies are shown once, unlike in the timeline: the question is who is on the photo, not where the files are.
 - **The menu follows the search** whatever the open tab: "Visages (45 %)". The percentage counts photos, and stays at 99 % while faces are grouped, whose duration is not known.
 
@@ -390,6 +401,9 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `GET /api/faces/groups/{number}` | Photos of a group, latest first, as in the gallery, with the `frames` of the person |
 | `PUT /api/faces/groups/{number}/name` `{"name":text}` | Names a group; an empty name takes it away. Refused if another group has it |
 | `POST /api/faces/groups/{number}/join` `{"into":number}` | Moves its faces to another group, which keeps its name |
+| `POST /api/faces/groups/{number}/remove` `{"photos":[hash],"name":text}` | These photos do not show this person. With a name, their faces go to the group of that name, made if needed; with `null`, each is then alone |
+| `GET /api/faces/corrections/latest` | The correction that can be undone, or `null`: `id`, `kind` (`name`, `join`, `remove` or `give`), names `before` and `after`, number of `faces` moved |
+| `POST /api/faces/corrections/{id}/undo` | Undoes it. Refused if it is not the latest |
 | `GET /api/faces/portraits/{hash}?left=&top=&width=&height=` | Square picture of a face, cut out of the original. The frame is in shares of the sides of the upright photo |
 | `GET /api/history?before=&before_import=` | Moves and imports, latest first, 20 at a time. `kind` tells them apart |
 | `GET /api/history/imports/{id}` | Files of one import |
