@@ -20,11 +20,12 @@ export const applicationSize = ({ application }: Storage) =>
   Object.values(application).reduce((sum, bytes) => sum + bytes, 0)
 
 /** What the application keeps, one line each. */
-export const applicationDetails = ({ application }: Storage) =>
+export const applicationDetails = ({ application, folder }: Storage) =>
   [
     `Miniatures : ${fileSize(application.thumbnails)}`,
     `Modèles de reconnaissance : ${fileSize(application.models)}`,
     `Visages et noms : ${fileSize(application.faces)}`,
     `Index : ${fileSize(application.index)}`,
     'Pour tous les dossiers déjà ouverts',
+    `Rangé dans ${folder}`,
   ].join('\n')

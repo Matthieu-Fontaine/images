@@ -21,10 +21,21 @@ crates/app/    photo-app: everything that touches the outside world
   scan         inventory and processing; in the background, excluded by a move
   web          HTTP server: JSON API, protection, embedded interface
 web/           Svelte + TypeScript interface
-.local/        index, thumbnails, models, names of faces, temporary files; ignored by Git
+.local/        index, thumbnails, models and names of faces of `cargo run`, temporary files; ignored by Git
 ```
 
 `photo-app` depends on `photo-core`, never the reverse. `photo-core` does not declare any web, database or system crate, so the compiler rejects code that mixes them.
+
+## Data folders
+
+`app/folders` decides where the application keeps its own files, in four folders: `data` (index, thumbnails, phones), `visages` (faces and names), `models` and `ffmpeg`. They are together:
+
+- in `.local`, in the project, for `cargo run`, even if the program is started from elsewhere;
+- in `%LOCALAPPDATA%\photo-app` on Windows and `~/.local/share/photo-app` on Linux (or in `XDG_DATA_HOME`) for the released version (`--release`).
+
+Never relative to the current folder: with a double click on the program it is another one, and the application would start all over again. Elsewhere in this document, `.local` stands for either. The two versions share the photos and the `.photo-journal` of each library, but neither the index nor the names. They cannot run together, since they use the same port.
+
+The folder in use is printed at the start, and shown in the menu when pointing at "Application".
 
 ## File safety
 
@@ -103,7 +114,7 @@ Measured on the development PC with 35,000 located photos: first circles after 2
 
 ### FFmpeg
 
-A separate program, found in `.local/ffmpeg` (or its `bin` folder, as in the Windows archive), else in the `PATH`. `PHOTO_FFMPEG_DIR` replaces the first folder. It is looked for at each scan, so installing it needs no restart.
+A separate program, found in the `ffmpeg` folder of the application (or its `bin` folder, as in the Windows archive), else in the `PATH`. `PHOTO_FFMPEG_DIR` replaces the first folder. It is looked for at each scan, so installing it needs no restart.
 
 - **Optional**: without it, the scan ends normally and says how many videos have no thumbnail. `details_checked` is separate from `status`, so the next scan with FFmpeg completes them without hashing them again.
 - **Originals**: FFmpeg gets the path of the original, opens it for reading and answers through a pipe. It is never given a file to write. `-protocol_whitelist file` stops a file that is really a playlist from reaching the Internet.
@@ -127,6 +138,7 @@ core/recovery            what an interruption left, from what the disk shows
 app/arrange              operations and recovery
 app/arrange/destination  folder meant by the user, what a move would do
 app/arrange/journal      SQLite journal, shared with the imports, and the updates of its format
+app/folders              where the application keeps its own files
 app/history              one list of the moves, the imports and what was said of the faces
 app/arrange/history      reads the journal: moves and imports, and what can be undone
 app/arrange/files        the only code allowed to move the user's files
@@ -349,7 +361,7 @@ On the development PC with 85 real photos: 128 faces, 23 groups and 58 faces alo
 | Name taken at the destination | The photo stays; a free name is offered, which the user confirms | Renaming without asking |
 | Undo | Any move of the history | The latest one only |
 | Thumbnails | JPEG files named by hash | Stored in SQLite: very large database |
-| Local data | `.local/data` and `.local/tmp`, configurable | `%LOCALAPPDATA%`: the owner prefers the project folder |
+| Local data | `.local` in the project for `cargo run`; `%LOCALAPPDATA%\photo-app`, or `~/.local/share/photo-app` on Linux, for the released version. See [Data folders](#data-folders) | A folder relative to the current one, the first choice: with a double click, everything started again. The same folder for both: trials would change the real names |
 | Playback of videos | Pieces of 4 MB | Streaming the file: one more library; the whole file: too much memory |
 | Details of videos | FFmpeg, installed apart and optional | Decoders in Rust: none known for all these formats |
 | Folder choice | Folder browser in the page | Native dialog: unusable on a headless Raspberry Pi |
@@ -404,7 +416,7 @@ All answers are JSON, except thumbnails, photos and videos. Errors have the form
 | `POST /api/import/phones/analysis` `{"phone":id}` | Same as the analysis of folders, for a whole phone |
 | `POST /api/import/copy` | Copies what the latest analysis found new, then scans. An analysis serves only once |
 | `POST /api/import/stop` | Stops the analysis or the copy |
-| `GET /api/storage` | Bytes taken on the disk by the photos, by the videos, and by the application: `thumbnails`, `index`, `faces` and `models` |
+| `GET /api/storage` | Bytes taken on the disk by the photos, by the videos, and by the application: `thumbnails`, `index`, `faces` and `models`. `folder` is where the index is |
 | `GET /api/faces` | Photos analysed and remaining, number of faces, of groups of two or more and of faces alone, and state of the analysis: `idle`, `running` with its progress and the `latest` face found, `grouping`, `done` with the report, `missing_model` with the file and the folder, or `failed`. Also `models`, the names of the one that finds faces and of the one that recognises them |
 | `POST /api/faces/analysis` | Looks for faces in the photos not analysed yet, then groups them. Refused if an analysis is running |
 | `POST /api/faces/analysis/stop` | Stops it after the photo being analysed |
@@ -521,6 +533,6 @@ cargo run -p photo-app                  # http://127.0.0.1:8420
 cargo run -p photo-app -- scan <folder> # scan from the terminal
 ```
 
-`PHOTO_DATA_DIR` replaces `.local/data`, which is relative to the current folder, and faces then go to its `visages` folder; `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces `.local/ffmpeg`. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
+`PHOTO_DATA_DIR` replaces the `data` folder, and faces then go to its `visages` folder; `PHOTO_PORT` replaces 8420, and `PHOTO_FFMPEG_DIR` replaces the `ffmpeg` folder. Set the first two to try a version while another one is in use: otherwise the trial would talk to the other one and change its library.
 
 For Linux checks from WSL, set `CARGO_TARGET_DIR=$HOME/.cache/photo-manager-target` first: build files on the Windows disk are slow to access from WSL. Build the interface before a release build, because it is embedded at compile time.

@@ -13,13 +13,15 @@ test('the total includes what is not read and what cannot be shown', () => {
 
 test('the room taken by the application is added up and detailed', () => {
   const application = { thumbnails: 1024 ** 3, index: 1024, faces: 2048, models: 1024 ** 2 }
-  const storage = { photos: 5, videos: 7, application }
+  const storage = { photos: 5, videos: 7, application, folder: 'C:\\data' }
   assert.equal(applicationSize(storage), 1024 ** 3 + 1024 ** 2 + 3 * 1024)
-  assert.deepEqual(applicationDetails(storage).split('\n').slice(0, 4), [
+  assert.deepEqual(applicationDetails(storage).split('\n'), [
     'Miniatures : 1 Go',
     'Modèles de reconnaissance : 1 Mo',
     'Visages et noms : 2 Ko',
     'Index : 1 Ko',
+    'Pour tous les dossiers déjà ouverts',
+    'Rangé dans C:\\data',
   ])
 })
 

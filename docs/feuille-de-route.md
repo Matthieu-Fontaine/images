@@ -121,7 +121,7 @@ Pour le moment, les fonctionnalités sont conçues et essayées sur PC, sans pre
 Liste des points mis de côté, à compléter au fil du travail. Rien n'est commencé, et chaque point sera discuté avant.
 
 ### Vidéos
-- [ ] **FFmpeg** : le télécharger et le livrer avec l'application, dans `.local/ffmpeg`. En attendant, les vidéos se lisent, mais sans miniature, sans durée et à la date du fichier. Le scan suivant les complétera sans les relire en entier.
+- [ ] **FFmpeg** : le télécharger et le livrer avec l'application, dans son dossier `ffmpeg`. En attendant, les vidéos se lisent, mais sans miniature, sans durée et à la date du fichier. Le scan suivant les complétera sans les relire en entier.
 - [ ] **Anciens formats** (avi, mpg, wmv, mov MJPEG, H.263 ; 430 vidéos) : le navigateur ne les lit pas. Conversion temporaire, sans toucher aux originaux : à décider.
 - [ ] **HEVC** (710 vidéos) : une vidéo d'essai se lit dans Edge sur le PC. À vérifier avec de vraies vidéos.
 - [ ] **Structure inhabituelle ou abîmée** (17 vidéos) : à regarder au cas par cas.

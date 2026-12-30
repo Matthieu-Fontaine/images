@@ -10,8 +10,7 @@ use std::sync::Arc;
 use photo_core::display_path::display_path;
 use rten::{Model, RunOptions, ThreadPool};
 
-/// Relative to the current folder, like the data of the application.
-pub const FOLDER: &str = ".local/models";
+use crate::folders::UnknownFolder;
 
 /// A model this version of the application knows how to use.
 pub struct ModelFile {
@@ -34,6 +33,8 @@ pub enum ModelError {
     Unexpected(&'static str),
     #[error("le modèle {name} ne peut pas être utilisé ({reason})")]
     Unusable { name: &'static str, reason: String },
+    #[error(transparent)]
+    UnknownFolder(#[from] UnknownFolder),
 }
 
 thread_local! {

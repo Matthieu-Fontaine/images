@@ -33,6 +33,8 @@ export interface Storage {
   videos: number
   /** For all the folders ever opened. */
   application: { thumbnails: number; index: number; faces: number; models: number }
+  /** Where the application keeps the index. */
+  folder: string
 }
 
 /** Numbers of photos. */

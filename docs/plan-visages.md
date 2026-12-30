@@ -67,4 +67,4 @@ Ces chiffres ne départagent pas les modèles : l'échantillon est petit, et ils
 - **Photo supprimée** : elle disparaît de l'onglet après un scan, mais ses visages restent dans le fichier. L'application ne peut pas distinguer une photo supprimée d'un disque débranché ou d'une photo rangée dans un autre dossier.
 - **Vidéos et photos HEIC** : non analysées.
 - **Photo modifiée** : son contenu change, elle est analysée comme une nouvelle photo.
-- **Sauvegarde** : `.local/visages` contient les noms, que rien ne peut recréer. À inclure dans les sauvegardes, et à copier pour changer d'ordinateur.
+- **Sauvegarde** : `%LOCALAPPDATA%\photo-app\visages` (`.local/visages` avec `cargo run`) contient les noms, que rien ne peut recréer. À inclure dans les sauvegardes, et à copier pour changer d'ordinateur.
